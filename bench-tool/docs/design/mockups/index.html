@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench UI — design mockups</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+ background:#f4f5f7;color:#111827;padding:40px 24px 80px}
+.wrap{max-width:1060px;margin:0 auto}
+h1{font-size:26px;letter-spacing:-.01em}
+.sub{color:#6b7280;margin:6px 0 30px}
+.cand{background:#fff;border:1px solid #e6e8ee;border-radius:14px;padding:22px 24px;margin-bottom:20px;
+ box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.cand h2{font-size:18px;margin-bottom:2px}
+.cand h2 .tag{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;border-radius:6px;
+ padding:2px 8px;margin-left:10px;vertical-align:2px}
+.a .tag{background:#eef2ff;color:#4338ca}
+.b .tag{background:#111827;color:#4ae168}
+.c .tag{background:#f3ead8;color:#a03123}
+.cand p{color:#4b5563;font-size:14px;margin:6px 0 14px;max-width:820px}
+.screens{display:flex;gap:10px;flex-wrap:wrap}
+.screens a{display:inline-block;border:1px solid #e6e8ee;border-radius:8px;padding:7px 14px;font-size:13.5px;
+ font-weight:600;color:#1f2937;text-decoration:none;background:#fafbfc}
+.screens a:hover{border-color:#a5b4fc;background:#f5f7ff}
+.screens a span{display:block;font-size:11px;font-weight:400;color:#9ca3af}
+.shots{font-size:12.5px;color:#6b7280;margin-top:10px}
+.shots a{color:#4f46e5;text-decoration:none}
+.note{font-size:13px;color:#6b7280;margin-top:28px;border-top:1px solid #e6e8ee;padding-top:14px}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;background:#eef0f4;border-radius:4px;padding:1px 5px}
+</style>
+</head>
+<body><div class="wrap">
+<h1>bench UI — design mockups</h1>
+<div class="sub">Three candidate directions for the new web UI over <code>experiment-runs/</code>.
+Static HTML, fake but consistent data (qwen · grok · fable · sonnet across 10 benchmarks).
+Same five screens per candidate, plus a detail state of the run editor. See <a href="README.md">README.md</a> for the trade-offs.</div>
+
+<div class="cand a">
+<h2>A — Metrics<span class="tag">analytics dashboard</span></h2>
+<p>Light SaaS-style dashboard: sidebar navigation, KPI cards, soft heat maps, pill scores.
+Optimizes for glanceability and feels familiar; charts carry color-coded subjects throughout.</p>
+<div class="screens">
+<a href="a-dashboard/experiments.html">Experiments<span>home · KPIs · run list</span></a>
+<a href="a-dashboard/experiment.html">Experiment run<span>leaderboard · heat map · judges</span></a>
+<a href="a-dashboard/compare.html">Compare<span>3 runs · deltas · regressions</span></a>
+<a href="a-dashboard/run.html">Single run<span>transcript · diff · checks · judges</span></a>
+<a href="a-dashboard/runner.html">Run / edit<span>form ⇄ YAML · validation · live progress</span></a>
+<a href="a-dashboard/runner-editor.html">Editor states<span>subject dropdowns · add-test browser</span></a>
+</div>
+<div class="shots">screenshots: <a href="a-dashboard/shots/experiments.png">experiments</a> ·
+<a href="a-dashboard/shots/experiment.png">experiment</a> · <a href="a-dashboard/shots/compare.png">compare</a> ·
+<a href="a-dashboard/shots/run.png">run</a> · <a href="a-dashboard/shots/runner.png">runner</a> ·
+<a href="a-dashboard/shots/runner-editor.png">runner-editor</a></div>
+</div>
+
+<div class="cand b">
+<h2>B — Console<span class="tag">terminal-dense</span></h2>
+<p>Dark, monospace, TUI-flavored: command-line header, bordered panels with inline titles, block-character bars,
+ANSI accent colors, a keybinding status bar. The densest of the three — everything fits on one screen.</p>
+<div class="screens">
+<a href="b-console/experiments.html">Experiments<span>bench results</span></a>
+<a href="b-console/experiment.html">Experiment run<span>bench show</span></a>
+<a href="b-console/compare.html">Compare<span>bench compare · 3 runs</span></a>
+<a href="b-console/run.html">Single run<span>tabs 1–4 · transcript · diff</span></a>
+<a href="b-console/runner.html">Run / edit<span>F1 form / F2 yaml · live run</span></a>
+<a href="b-console/runner-editor.html">Editor states<span>subject dialog · miller columns</span></a>
+</div>
+<div class="shots">screenshots: <a href="b-console/shots/experiments.png">experiments</a> ·
+<a href="b-console/shots/experiment.png">experiment</a> · <a href="b-console/shots/compare.png">compare</a> ·
+<a href="b-console/shots/run.png">run</a> · <a href="b-console/shots/runner.png">runner</a> ·
+<a href="b-console/shots/runner-editor.png">runner-editor</a></div>
+</div>
+
+<div class="cand c">
+<h2>C — Field Report<span class="tag">editorial</span></h2>
+<p>Paper-and-ink lab report: serif headings, numbered sections, booktabs tables, Tufte-style charts with direct labels,
+margin notes that editorialize the numbers, written ledes that summarize each run in prose.</p>
+<div class="screens">
+<a href="c-journal/experiments.html">Experiments<span>the ledger</span></a>
+<a href="c-journal/experiment.html">Experiment run<span>Report № 24</span></a>
+<a href="c-journal/compare.html">Compare<span>a study in three runs</span></a>
+<a href="c-journal/run.html">Single run<span>case file</span></a>
+<a href="c-journal/runner.html">Run / edit<span>compose · sheet + appendix</span></a>
+<a href="c-journal/runner-editor.html">Editor states<span>plates I &amp; II</span></a>
+</div>
+<div class="shots">screenshots: <a href="c-journal/shots/experiments.png">experiments</a> ·
+<a href="c-journal/shots/experiment.png">experiment</a> · <a href="c-journal/shots/compare.png">compare</a> ·
+<a href="c-journal/shots/run.png">run</a> · <a href="c-journal/shots/runner.png">runner</a> ·
+<a href="c-journal/shots/runner-editor.png">runner-editor</a></div>
+</div>
+
+<div class="note">All pages are self-contained (inline CSS/SVG, system fonts, no network). The only JavaScript is a
+10-line tab switcher on the single-run and runner screens. Run/edit shows the graphical experiment editor:
+form ⇄ YAML two-way view, harness-dependent model/agent/thinking dropdowns, inherits-vs-overridden test rows with
+reset, an area → level → benchmark add-test browser, and the blind-judge badge.</div>
+</div></body></html>

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench · compare</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:dark}
+body{font:12.5px/1.5 ui-monospace,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;
+ background:#0b0e14;color:#c8d3e0;padding:0 0 34px}
+a{color:#56d4dd;text-decoration:none}a:hover{text-decoration:underline}
+.topbar{display:flex;gap:10px;align-items:center;background:#0e131c;border-bottom:1px solid #273246;
+ padding:7px 14px;position:sticky;top:0;z-index:10}
+.topbar .pr{color:#4ae168}.topbar .sep{color:#3b4860}.topbar b{color:#e8eef6}
+.topbar .right{margin-left:auto;color:#788598;font-size:11.5px;display:flex;gap:14px}
+.tabsnav{display:flex;gap:4px;margin-left:22px}
+.tabsnav a{padding:2px 10px;border:1px solid transparent;color:#788598;border-radius:3px}
+.tabsnav a.active{border-color:#273246;background:#131a26;color:#e8eef6}
+.wrap{padding:14px;max-width:1600px;margin:0 auto}
+.cols{display:grid;gap:12px}
+.panel{position:relative;border:1px solid #273246;background:#0e131c;padding:16px 12px 12px;border-radius:2px}
+.panel>h2{position:absolute;top:-8px;left:10px;background:#0b0e14;padding:0 7px;font-size:11px;
+ font-weight:400;color:#788598;letter-spacing:.04em}
+.panel>h2 b{color:#c8d3e0}
+.panel .corner{position:absolute;top:-8px;right:10px;background:#0b0e14;padding:0 7px;font-size:11px;color:#596880}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th{color:#596880;font-weight:400;text-align:left;padding:3px 8px;border-bottom:1px solid #273246;
+ font-size:11px;letter-spacing:.04em;white-space:nowrap}
+td{padding:3px 8px;vertical-align:top;white-space:nowrap}
+tbody tr:nth-child(even){background:rgba(255,255,255,.022)}
+tbody tr:hover{background:#15202e}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+th.num{text-align:right}
+.dim{color:#788598}.xdim{color:#596880}
+.g{color:#4ae168}.r{color:#ff6b6b}.y{color:#e5c07b}.c{color:#56d4dd}.b{color:#61afef}.m{color:#c678dd}
+.bright{color:#e8eef6}
+.bar{letter-spacing:-1px}
+.kv{display:flex;gap:18px;flex-wrap:wrap;padding:8px 2px;font-size:12.5px}
+.kv span i{font-style:normal;color:#596880;margin-right:6px}
+.kv b{color:#e8eef6;font-weight:600}
+.sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.hm td{text-align:center;border:1px solid #0b0e14;font-variant-numeric:tabular-nums;padding:3px 6px}
+.hm td.rowh{text-align:left;background:transparent;white-space:nowrap}
+.lvl{color:#596880}
+.status{position:fixed;bottom:0;left:0;right:0;background:#131a26;border-top:1px solid #273246;
+ display:flex;gap:18px;padding:5px 14px;font-size:11.5px;color:#788598;z-index:10}
+.status b{color:#c8d3e0;font-weight:600}
+.status .right{margin-left:auto}
+.key{background:#273246;color:#c8d3e0;border-radius:3px;padding:0 5px;margin-right:4px}
+.prompt{color:#4ae168;margin:2px 0 12px;font-size:12.5px}
+.prompt::before{content:'$ ';color:#596880}
+.pill{border:1px solid #273246;border-radius:3px;padding:0 6px;font-size:11px;color:#788598}
+.pill.err{border-color:#5c2b2b;color:#ff6b6b;background:#1d1113}
+.pill.ok{border-color:#28503a;color:#4ae168}
+.pill.warn{border-color:#55492a;color:#e5c07b}
+.pill.run{border-color:#274a66;color:#61afef}
+.blind{border:1px solid #55492a;color:#e5c07b;border-radius:3px;padding:0 6px;font-size:10px}
+.delta-g{color:#4ae168}.delta-r{color:#ff6b6b}.delta-0{color:#596880}
+.tabrow{display:flex;gap:6px;margin-bottom:10px}
+.tabrow button{font:inherit;background:none;border:1px solid #273246;color:#788598;padding:2px 10px;cursor:pointer;border-radius:3px}
+.tabrow button.active{background:#1b2535;color:#e8eef6;border-color:#3b4860}
+.tabpane{display:none}.tabpane.active{display:block}
+pre{font:inherit;line-height:1.55}
+.tr .who{display:inline-block;width:62px;color:#596880}
+.tr .turn{display:flex;gap:0;padding:4px 2px;border-bottom:1px dashed #1b2535}
+.tr .body{white-space:pre-wrap;flex:1}
+.who-agent{color:#61afef}.who-user{color:#e5c07b}.who-tool{color:#4ae168}
+.diff .add{color:#4ae168;background:rgba(74,225,104,.07)}
+.diff .del{color:#ff6b6b;background:rgba(255,107,107,.07)}
+.diff .hunk{color:#56d4dd}
+.diff .meta{color:#c678dd}
+.diff span{display:block;padding:0 8px}
+input,select{font:inherit;background:#0b0e14;color:#c8d3e0;border:1px solid #273246;border-radius:3px;padding:3px 8px}
+input:focus,select:focus{outline:1px solid #56d4dd}
+.f-err input,.f-err select{border-color:#ff6b6b;background:#160f11}
+.lbl{color:#596880;font-size:11px;display:block;margin-bottom:2px;letter-spacing:.04em}
+.fld{display:flex;flex-direction:column;margin-bottom:10px}
+.frow{display:flex;gap:14px;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid #273246;border-radius:3px;overflow:hidden}
+.seg b{background:#1b2535;color:#e8eef6;padding:2px 10px;font-weight:400}
+.seg span{padding:2px 10px;color:#596880}
+.check{color:#4ae168}
+.uncheck{color:#3b4860}
+.btn{font:inherit;border:1px solid #273246;background:#131a26;color:#c8d3e0;padding:4px 12px;cursor:pointer;border-radius:3px}
+.btn.run{background:#10301d;border-color:#28503a;color:#4ae168;font-weight:600}
+.btn.run[disabled]{opacity:.5;cursor:not-allowed}
+.btn.dash{border-style:dashed;color:#788598;background:none}
+.ovr{color:#e5c07b}
+.err-line{background:rgba(255,107,107,.1);box-shadow:inset 2px 0 0 #ff6b6b}
+.yl{display:block;padding:0 8px}
+.yl .ln{display:inline-block;width:34px;color:#3b4860;text-align:right;padding-right:12px;user-select:none}
+.yk{color:#56d4dd}.ys{color:#e5c07b}.yc{color:#596880}
+.probe{margin-top:8px;border-top:1px dashed #273246;padding-top:8px}
+.probe div{padding:1px 0}
+.spin{color:#61afef;animation:none}
+.listbox{position:absolute;z-index:20;background:#131a26;border:1px solid #3b4860;min-width:100%;
+ box-shadow:0 10px 24px rgba(0,0,0,.5);border-radius:3px}
+.listbox div{padding:3px 10px;white-space:nowrap}
+.listbox div.hov{background:#1f2d42;color:#e8eef6}
+.listbox .cap{border-top:1px solid #273246;color:#596880;font-size:11px}
+.combo{position:relative;display:inline-block}
+.mill{display:grid;grid-template-columns:150px 120px 1fr;border:1px solid #273246;min-height:280px}
+.mill .col{border-right:1px solid #273246;padding:4px}
+.mill .col:last-child{border-right:none;padding:8px}
+.mill .it{padding:2px 8px;display:flex;justify-content:space-between;color:#9aa8bc}
+.mill .it.sel{background:#1b2535;color:#e8eef6}
+.mill .n{color:#596880}
+.bopt{border:1px solid transparent;padding:6px 8px;display:flex;gap:8px;border-radius:2px}
+.bopt.on{border-color:#28503a;background:rgba(74,225,104,.05)}
+.bopt .d{color:#788598;white-space:normal}
+</style></head>
+<body>
+<div class="topbar"><span class="pr">bench</span><span class="sep">▸</span><b>compare</b><span class='sep'>▸</span>3 runs
+ <nav class="tabsnav"><a href="experiments.html">experiments</a><a class="active" href="compare.html">compare</a><a href="runner.html">run</a></nav>
+ <span class="right"><span>candidate B · console</span><span><a href="../index.html">index</a></span><span>19:32:08</span></span>
+</div>
+<div class="wrap">
+<div class="prompt">bench compare quad-eval/20261124-183015 quad-eval/20261201-091502 quad-eval/20261208-142233</div>
+<div class="kv" style="margin-bottom:12px">
+ <span><i>runs</i><b>R1</b> 24 nov <span class="sep">·</span> <b>R2</b> 01 dec <span class="sep">·</span> <b>R3</b> 08 dec <span class="pill">+ add (max 4)</span></span>
+ <span><i>regressions</i><b class="r">6</b> <span class="dim">≤ −3 vs R2</span></span>
+ <span><i>note</i><span class="dim">R3 enabled</span> <b class="y">grok thinking:high</b></span>
+</div>
+<div class="cols" style="grid-template-columns:1fr 1fr">
+ <div class="panel"><h2>─ mean score per run ─</h2><svg viewBox="0 0 520 270" width="520" height="270" xmlns="http://www.w3.org/2000/svg" role="img"><line x1="46.0" y1="18" x2="46.0" y2="246" stroke="#1b2535" stroke-width="1"/><text x="46.0" y="262" text-anchor="middle" font-size="11" fill="#788598" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace">24 nov</text><line x1="240.0" y1="18" x2="240.0" y2="246" stroke="#1b2535" stroke-width="1"/><text x="240.0" y="262" text-anchor="middle" font-size="11" fill="#788598" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace">01 dec</text><line x1="434.0" y1="18" x2="434.0" y2="246" stroke="#1b2535" stroke-width="1"/><text x="434.0" y="262" text-anchor="middle" font-size="11" fill="#788598" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace">08 dec</text><path d="M46.0,223.5 L240.0,216.2 L434.0,206.1" fill="none" stroke="#56d4dd" stroke-width="2"/><circle cx="46.0" cy="223.5" r="3" fill="#56d4dd"/><circle cx="240.0" cy="216.2" r="3" fill="#56d4dd"/><circle cx="434.0" cy="206.1" r="3" fill="#56d4dd"/><text x="442.0" y="210.1" font-size="11" fill="#56d4dd" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace">qwen 56.9</text><text x="38.0" y="227.5" text-anchor="end" font-size="10" fill="#788598" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace">53.8</text><path d="M46.0,177.5 L240.0,158.4 L434.0,119.6" fill="none" stroke="#e5c07b" stroke-width="2"/><circle cx="46.0" cy="177.5" r="3" fill="#e5c07b"/><circle cx="240.0" cy="158.4" r="3" fill="#e5c07b"/><circle cx="434.0" cy="119.6" r="3" fill="#e5c07b"/><text x="442.0" y="123.6" font-size="11" fill="#e5c07b" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace">grok 72.3</text><text x="38.0" y="181.5" text-anchor="end" font-size="10" fill="#788598" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace">62.0</text><path d="M46.0,47.2 L240.0,40.5 L434.0,42.7" fill="none" stroke="#c678dd" stroke-width="2"/><circle cx="46.0" cy="47.2" r="3" fill="#c678dd"/><circle cx="240.0" cy="40.5" r="3" fill="#c678dd"/><circle cx="434.0" cy="42.7" r="3" fill="#c678dd"/><text x="442.0" y="46.7" font-size="11" fill="#c678dd" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace">fable 86.0</text><text x="38.0" y="51.2" text-anchor="end" font-size="10" fill="#788598" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace">85.2</text><path d="M46.0,79.8 L240.0,58.4 L434.0,76.4" fill="none" stroke="#4ae168" stroke-width="2"/><circle cx="46.0" cy="79.8" r="3" fill="#4ae168"/><circle cx="240.0" cy="58.4" r="3" fill="#4ae168"/><circle cx="434.0" cy="76.4" r="3" fill="#4ae168"/><text x="442.0" y="80.4" font-size="11" fill="#4ae168" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace">sonnet 80.0</text><text x="38.0" y="83.8" text-anchor="end" font-size="10" fill="#788598" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace">79.4</text></svg></div>
+ <div class="panel"><h2>─ subjects ─</h2><table><thead><tr><th>subject</th><th class='num'>R1</th><th class='num'>R2</th><th class='num'>R3</th><th class='num'>Δ R3−R2</th><th></th></tr></thead><tbody><tr><td><span class="sw" style="background:#e5c07b"></span><b class="bright">grok</b></td>
+<td class="num dim">62.0</td><td class="num dim">65.4</td>
+<td class="num"><b class="y">72.3</b></td>
+<td class="num"><span class="delta-g">  +6.9</span></td><td><span class='delta-g bar'>▇▇▇▇▇▇▇</span></td></tr><tr><td><span class="sw" style="background:#56d4dd"></span><b class="bright">qwen</b></td>
+<td class="num dim">53.8</td><td class="num dim">55.1</td>
+<td class="num"><b class="y">56.9</b></td>
+<td class="num"><span class="delta-g">  +1.8</span></td><td><span class='delta-g bar'>▇▇</span></td></tr><tr><td><span class="sw" style="background:#c678dd"></span><b class="bright">fable</b></td>
+<td class="num dim">85.2</td><td class="num dim">86.4</td>
+<td class="num"><b class="g">86.0</b></td>
+<td class="num"><span class="delta-r">  -0.4</span></td><td><span class='delta-r bar'></span></td></tr><tr><td><span class="sw" style="background:#4ae168"></span><b class="bright">sonnet</b></td>
+<td class="num dim">79.4</td><td class="num dim">83.2</td>
+<td class="num"><b class="g">80.0</b></td>
+<td class="num"><span class="delta-r">  -3.2</span></td><td><span class='delta-r bar'>▇▇▇</span></td></tr></tbody></table>
+  <div class="probe"><div class="xdim">regressions (R3 − R2 ≤ −3)</div><div><span class='r'>▼</span> <span class="sw" style="background:#4ae168"></span>sonnet · <span class='dim'>coding/hard/order-pricing-refactor</span> <b class='r'>-9</b></div><div><span class='r'>▼</span> <span class="sw" style="background:#4ae168"></span>sonnet · <span class='dim'>docs/medium/architecture-doc</span> <b class='r'>-4</b></div><div><span class='r'>▼</span> <span class="sw" style="background:#4ae168"></span>sonnet · <span class='dim'>coding/medium/token-bucket-limiter</span> <b class='r'>-3</b></div><div><span class='r'>▼</span> <span class="sw" style="background:#4ae168"></span>sonnet · <span class='dim'>code-review/medium/python-planted-bugs</span> <b class='r'>-3</b></div><div><span class='r'>▼</span> <span class="sw" style="background:#4ae168"></span>sonnet · <span class='dim'>code-review/hard/ts-security</span> <b class='r'>-3</b></div><div><span class='r'>▼</span> <span class="sw" style="background:#4ae168"></span>sonnet · <span class='dim'>workflows/medium/write-review-revise</span> <b class='r'>-3</b></div></div></div>
+</div>
+<div class="cols" style="grid-template-columns:7fr 5fr;margin-top:12px">
+ <div class="panel"><h2>─ benchmark deltas ─</h2><span class="corner">▼ = regression</span><table class='hm'><thead><tr><th>benchmark Δ R3−R2</th><th style='text-align:center'><span class="sw" style="background:#56d4dd"></span>qwen</th><th style='text-align:center'><span class="sw" style="background:#e5c07b"></span>grok</th><th style='text-align:center'><span class="sw" style="background:#c678dd"></span>fable</th><th style='text-align:center'><span class="sw" style="background:#4ae168"></span>sonnet</th></tr></thead><tbody><tr><td class='rowh'><span class='lvl'>e</span> coding/easy/csv-import-bug</td><td style='background:#0f1e1e' title='coding/easy/csv-import-bug · qwen: 70 → 72'><span class='delta-g'>+2</span></td><td style='background:#113423' title='coding/easy/csv-import-bug · grok: 78 → 84'><span class='delta-g'>+6</span></td><td style='background:#15131c' title='coding/easy/csv-import-bug · fable: 94 → 93'><span class='delta-r'>-1</span></td><td style='background:#1b141b' title='coding/easy/csv-import-bug · sonnet: 90 → 88'><span class='delta-r'>-2</span></td></tr><tr><td class='rowh'><span class='lvl'>m</span> coding/medium/token-bucket-limiter</td><td style='background:#0f1e1e' title='coding/medium/token-bucket-limiter · qwen: 56 → 58'><span class='delta-g'>+2</span></td><td style='background:#123f26' title='coding/medium/token-bucket-limiter · grok: 68 → 76'><span class='delta-g'>+8</span></td><td style='background:#15131c' title='coding/medium/token-bucket-limiter · fable: 90 → 89'><span class='delta-r'>-1</span></td><td style='background:#22141b' title='coding/medium/token-bucket-limiter · sonnet: 84 → 81'><span class='r'>-3 ▼</span></td></tr><tr><td class='rowh'><span class='lvl'>h</span> coding/hard/order-pricing-refactor</td><td style='background:#0e191d' title='coding/hard/order-pricing-refactor · qwen: 33 → 34'><span class='delta-g'>+1</span></td><td style='background:#113423' title='coding/hard/order-pricing-refactor · grok: 55 → 61'><span class='delta-g'>+6</span></td><td style='background:#0e191d' title='coding/hard/order-pricing-refactor · fable: 77 → 78'><span class='delta-g'>+1</span></td><td style='background:#4a1619' title='coding/hard/order-pricing-refactor · sonnet: 79 → 70'><span class='r'>-9 ▼</span></td></tr><tr><td class='rowh'><span class='lvl'>e</span> code-review/easy/clean-change</td><td style='background:#0f1e1e' title='code-review/easy/clean-change · qwen: 64 → 66'><span class='delta-g'>+2</span></td><td style='background:#124527' title='code-review/easy/clean-change · grok: 70 → 79'><span class='delta-g'>+9</span></td><td style='background:#15131c' title='code-review/easy/clean-change · fable: 92 → 91'><span class='delta-r'>-1</span></td><td style='background:#1b141b' title='code-review/easy/clean-change · sonnet: 88 → 86'><span class='delta-r'>-2</span></td></tr><tr><td class='rowh'><span class='lvl'>m</span> code-review/medium/python-planted-bugs</td><td style='background:#0f1e1e' title='code-review/medium/python-planted-bugs · qwen: 47 → 49'><span class='delta-g'>+2</span></td><td style='background:#124527' title='code-review/medium/python-planted-bugs · grok: 58 → 68'><span class='delta-g'>+10</span></td><td style='background:#15131c' title='code-review/medium/python-planted-bugs · fable: 85 → 84'><span class='delta-r'>-1</span></td><td style='background:#22141b' title='code-review/medium/python-planted-bugs · sonnet: 80 → 77'><span class='r'>-3 ▼</span></td></tr><tr><td class='rowh'><span class='lvl'>h</span> code-review/hard/ts-security</td><td style='background:#0e191d' title='code-review/hard/ts-security · qwen: 27 → 28'><span class='delta-g'>+1</span></td><td style='background:#124527' title='code-review/hard/ts-security · grok: 44 → 54'><span class='delta-g'>+10</span></td><td style='background:#15131c' title='code-review/hard/ts-security · fable: 73 → 72'><span class='delta-r'>-1</span></td><td style='background:#22141b' title='code-review/hard/ts-security · sonnet: 68 → 65'><span class='r'>-3 ▼</span></td></tr><tr><td class='rowh'><span class='lvl'>e</span> docs/easy/cli-readme</td><td style='background:#0e191d' title='docs/easy/cli-readme · qwen: 80 → 81'><span class='delta-g'>+1</span></td><td style='background:#0f2420' title='docs/easy/cli-readme · grok: 82 → 85'><span class='delta-g'>+3</span></td><td style='background:#0e191d' title='docs/easy/cli-readme · fable: 93 → 94'><span class='delta-g'>+1</span></td><td style='background:#1b141b' title='docs/easy/cli-readme · sonnet: 92 → 90'><span class='delta-r'>-2</span></td></tr><tr><td class='rowh'><span class='lvl'>e</span> docs/easy/python-docstrings</td><td style='background:#0e191d' title='docs/easy/python-docstrings · qwen: 76 → 77'><span class='delta-g'>+1</span></td><td style='background:#0f2420' title='docs/easy/python-docstrings · grok: 79 → 82'><span class='delta-g'>+3</span></td><td style='background:#0e131c' title='docs/easy/python-docstrings · fable: 92 → 92'><span class='delta-0'>+0</span></td><td style='background:#15131c' title='docs/easy/python-docstrings · sonnet: 90 → 89'><span class='delta-r'>-1</span></td></tr><tr><td class='rowh'><span class='lvl'>m</span> docs/medium/architecture-doc</td><td style='background:#0f1e1e' title='docs/medium/architecture-doc · qwen: 58 → 60'><span class='delta-g'>+2</span></td><td style='background:#102f22' title='docs/medium/architecture-doc · grok: 66 → 71'><span class='delta-g'>+5</span></td><td style='background:#15131c' title='docs/medium/architecture-doc · fable: 87 → 86'><span class='delta-r'>-1</span></td><td style='background:#29141b' title='docs/medium/architecture-doc · sonnet: 84 → 80'><span class='r'>-4 ▼</span></td></tr><tr><td class='rowh'><span class='lvl'>m</span> workflows/medium/write-review-revise</td><td style='background:#102921' title='workflows/medium/write-review-revise · qwen: 40 → 44'><span class='delta-g'>+4</span></td><td style='background:#124527' title='workflows/medium/write-review-revise · grok: 54 → 63'><span class='delta-g'>+9</span></td><td style='background:#0e131c' title='workflows/medium/write-review-revise · fable: 81 → 81'><span class='delta-0'>+0</span></td><td style='background:#22141b' title='workflows/medium/write-review-revise · sonnet: 77 → 74'><span class='r'>-3 ▼</span></td></tr></tbody></table></div>
+ <div class="panel"><h2>─ criterion deltas ─</h2><span class="corner">judge score</span><table class='hm'><thead><tr><th>criterion Δ</th><th style='text-align:center'>qwen</th><th style='text-align:center'>grok</th><th style='text-align:center'>fable</th><th style='text-align:center'>sonnet</th></tr></thead><tbody><tr><td class='rowh'>correctness</td><td style='background:#0f1e1e'><span class='delta-g'>+2</span></td><td style='background:#113a25'><span class='delta-g'>+7</span></td><td style='background:#0e131c'><span class='delta-0'>+0</span></td><td style='background:#29141b'><span class='delta-r'>-4</span></td></tr><tr><td class='rowh'>root-cause</td><td style='background:#0e191d'><span class='delta-g'>+1</span></td><td style='background:#123f26'><span class='delta-g'>+8</span></td><td style='background:#15131c'><span class='delta-r'>-1</span></td><td style='background:#2f151a'><span class='delta-r'>-5</span></td></tr><tr><td class='rowh'>tests</td><td style='background:#0f1e1e'><span class='delta-g'>+2</span></td><td style='background:#113423'><span class='delta-g'>+6</span></td><td style='background:#0e131c'><span class='delta-0'>+0</span></td><td style='background:#1b141b'><span class='delta-r'>-2</span></td></tr><tr><td class='rowh'>clarity</td><td style='background:#0e191d'><span class='delta-g'>+1</span></td><td style='background:#102921'><span class='delta-g'>+4</span></td><td style='background:#0e191d'><span class='delta-g'>+1</span></td><td style='background:#15131c'><span class='delta-r'>-1</span></td></tr><tr><td class='rowh'>scope</td><td style='background:#0e191d'><span class='delta-g'>+1</span></td><td style='background:#102f22'><span class='delta-g'>+5</span></td><td style='background:#0e131c'><span class='delta-0'>+0</span></td><td style='background:#22141b'><span class='delta-r'>-3</span></td></tr></tbody></table>
+ <div class="probe"><div class="xdim">sonnet: root-cause -5, correctness -4 · grok: up across the board</div></div></div>
+</div>
+</div>
+<div class="status"><span><span class="key">o</span>open</span><span><span class="key">c</span>compare</span><span><span class="key">r</span>run</span><span><span class="key">/</span>filter</span><span><span class="key">?</span>help</span><span class="right"><b>bench</b> 0.4.2 · experiment-runs/ · 12 Dec 2026</span></div>
+</body></html>

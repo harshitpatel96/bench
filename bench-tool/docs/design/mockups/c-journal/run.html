@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench — case file · grok · r1</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:light}
+body{font:15px/1.6 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;
+ background:#f7f4ee;color:#1c1917;font-variant-numeric:oldstyle-nums}
+a{color:#a03123;text-decoration:none}a:hover{text-decoration:underline}
+.sheet{max-width:1240px;margin:0 auto;padding:30px 44px 60px}
+.masthead{display:flex;align-items:baseline;gap:16px;border-bottom:3px double #1c1917;padding-bottom:10px;margin-bottom:6px}
+.masthead .t{font-size:24px;font-weight:700;letter-spacing:.01em}
+.masthead .t i{font-style:normal;color:#a03123}
+.masthead nav{margin-left:auto;display:flex;gap:20px;font-size:13px;
+ font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;text-transform:uppercase;letter-spacing:.12em}
+.masthead nav a{color:#6e675b}.masthead nav a.active{color:#1c1917;border-bottom:2px solid #a03123;padding-bottom:2px}
+.dateline{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;text-transform:uppercase;
+ letter-spacing:.14em;color:#6e675b;margin-bottom:34px;display:flex;gap:18px}
+.dateline b{color:#1c1917;font-weight:600}
+h1{font-size:34px;line-height:1.15;font-weight:700;letter-spacing:-.01em;margin:4px 0 10px;max-width:860px}
+h1 .no{color:#a03123}
+.lede{font-size:17.5px;line-height:1.55;color:#3c3832;max-width:820px;font-style:italic;margin-bottom:8px}
+.byline{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;color:#6e675b;margin-bottom:30px}
+section{margin:34px 0}
+h2{font-size:20px;font-weight:700;margin-bottom:12px}
+h2 .no{color:#a03123;font-weight:400;margin-right:10px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:40px;align-items:start}
+.note{font-size:13px;line-height:1.55;color:#6e675b;border-top:1px solid #d8d2c4;padding-top:8px}
+.note b{color:#1c1917}
+.note .mk{color:#a03123}
+table{border-collapse:collapse;width:100%;font-size:14px}
+table.bt{border-top:2px solid #1c1917;border-bottom:2px solid #1c1917}
+.bt thead th{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.1em;
+ text-transform:uppercase;color:#6e675b;font-weight:600;text-align:left;padding:8px 10px;border-bottom:1px solid #1c1917}
+.bt td{padding:7px 10px;border-bottom:1px solid #e7e1d4;vertical-align:baseline}
+.bt tbody tr:last-child td{border-bottom:none}
+.bt .num,.bt th.num{text-align:right;font-variant-numeric:tabular-nums oldstyle-nums}
+.bt tfoot td{border-top:1px solid #1c1917;font-weight:700;padding:7px 10px}
+.small{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;color:#6e675b}
+.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px}
+.figcap{font-size:13px;color:#6e675b;font-style:italic;margin-top:8px;max-width:680px}
+.figcap b{color:#1c1917;font-style:normal;font-weight:700}
+.sc{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:#6e675b}
+.scoretag{font-weight:700;font-variant-numeric:tabular-nums}
+.pos{color:#166534}.neg{color:#a03123}.zero{color:#8a8378}
+.swatch{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
+.reg td{background:#f3e3de}
+.reg .d{font-weight:700;color:#a03123}
+.hmt td{text-align:center;font-variant-numeric:tabular-nums;padding:6px 8px;border-bottom:1px solid #e7e1d4}
+.hmt td.deep{color:#f7f4ee}
+.hmt td.rowh{text-align:left}
+.statline{display:flex;gap:34px;flex-wrap:wrap;border-top:2px solid #1c1917;border-bottom:1px solid #1c1917;
+ padding:14px 2px;margin:20px 0 8px}
+.statline .s .k{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;
+ text-transform:uppercase;color:#6e675b;display:block}
+.statline .s .v{font-size:23px;font-weight:700;letter-spacing:-.01em}
+.statline .s .v small{font-size:13px;color:#6e675b;font-weight:400}
+.rule{border:none;border-top:1px solid #d8d2c4;margin:26px 0}
+.marks{color:#a03123;font-weight:700}
+blockquote{border-left:3px solid #d8d2c4;margin:8px 0;padding:2px 0 2px 16px;color:#3c3832;font-style:italic}
+pre.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12px;line-height:1.6;background:#f1ece1;
+ border:1px solid #e0d9c8;padding:12px 14px;overflow-x:auto;border-radius:2px}
+pre.mono .add{color:#166534}pre.mono .del{color:#a03123}pre.mono .hunk{color:#6e675b}pre.mono .meta{font-weight:700}
+.turn{display:grid;grid-template-columns:84px minmax(0,1fr);gap:14px;padding:9px 0;border-bottom:1px solid #e7e1d4}
+.turn .who{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;
+ text-transform:uppercase;color:#6e675b;padding-top:4px}
+.turn .who.agent{color:#5b21b6}.turn .who.tool{color:#166534}
+.turn .body{white-space:pre-wrap}
+.turn .body.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12px;background:#f1ece1;padding:8px 12px;border-radius:2px}
+.badge{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;
+ border:1px solid #1c1917;padding:1px 7px;border-radius:2px;vertical-align:2px}
+.badge.blind{background:#1c1917;color:#e9bf62}
+.checkmark{color:#166534;font-weight:700}
+.cross{color:#a03123;font-weight:700}
+.field{margin-bottom:14px}
+.field .k{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;
+ text-transform:uppercase;color:#6e675b;display:block;margin-bottom:3px}
+.field input,.field select,.field textarea{font:15px 'Iowan Old Style',Palatino,Georgia,serif;background:transparent;
+ border:none;border-bottom:1px solid #a8a092;padding:2px 2px 4px;width:100%;color:#1c1917}
+.field input:focus,.field select:focus{outline:none;border-bottom:2px solid #a03123}
+.field.err input{border-bottom:2px solid #a03123;background:#f6e9e5}
+.proof{color:#a03123;font-size:13px;font-style:italic}
+.proof::before{content:'✗ ';font-style:normal;font-weight:700}
+.frow{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
+.toggle{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;letter-spacing:.04em}
+.toggle b{color:#1c1917;border-bottom:2px solid #a03123}
+.toggle span{color:#8a8378}
+.dag{color:#a03123;font-weight:700}
+.btn{font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ background:#1c1917;color:#f7f4ee;border:none;padding:11px 26px;cursor:pointer;border-radius:2px}
+.btn[disabled]{background:#8a8378;cursor:not-allowed}
+.btn.ghost{background:transparent;color:#1c1917;border:1px solid #1c1917}
+.yaml{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:11.8px;line-height:1.65;border-left:1px solid #d8d2c4;padding-left:0;overflow-x:auto}
+.yaml .l{display:block;padding:0 8px;white-space:pre}
+.yaml .ln{display:inline-block;width:30px;color:#b4ac9c;text-align:right;padding-right:12px;user-select:none}
+.yaml .l.bad{background:#f6e9e5;box-shadow:inset 2px 0 0 #a03123}
+.yaml .emsg{display:block;padding-left:50px;color:#a03123;font-style:italic;font-family:'Iowan Old Style',Georgia,serif;font-size:12.5px}
+.listopen{border:1px solid #1c1917;background:#fffdf8;box-shadow:4px 4px 0 rgba(28,25,23,.12);margin-top:6px}
+.listopen .opt{padding:7px 12px;border-bottom:1px solid #e7e1d4;display:flex;gap:10px;align-items:baseline}
+.listopen .opt:last-child{border-bottom:none}
+.listopen .opt.hov{background:#f1e7d8}
+.listopen .opt .pt{color:#a03123;width:14px}
+.listopen .cap{font-size:11.5px;color:#6e675b;font-style:italic;padding:6px 12px;border-top:1px solid #1c1917}
+.cat{display:grid;grid-template-columns:150px 120px minmax(0,1fr);gap:0;border-top:2px solid #1c1917;border-bottom:2px solid #1c1917}
+.cat .col{border-right:1px solid #d8d2c4;padding:10px 0}
+.cat .col:last-child{border-right:none;padding:10px 16px}
+.cat .it{padding:4px 14px;display:flex;justify-content:space-between;font-size:14px}
+.cat .it.sel{background:#1c1917;color:#f7f4ee}
+.cat .it .n{color:#8a8378}
+.cat .it.sel .n{color:#cfc8b8}
+.bo{padding:10px 0;border-bottom:1px solid #e7e1d4;display:flex;gap:12px}
+.bo:last-child{border-bottom:none}
+.bo .bx{font-size:16px;width:20px;color:#166534}
+.bo .bx.off{color:#b4ac9c}
+.bo .meta{font-size:13px;color:#6e675b}
+.footer{margin-top:50px;border-top:1px solid #d8d2c4;padding-top:10px;font-size:12px;color:#8a8378;
+ font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;display:flex;gap:20px}
+.progress-rule{height:7px;background:#e7e1d4;position:relative;margin:10px 0 4px}
+.progress-rule i{position:absolute;inset:0 auto 0 0;background:#1c1917}
+.progress-rule em{position:absolute;top:-4px;bottom:-4px;width:2px;background:#a03123}
+.ledger td{font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:0;border-bottom:2px solid #1c1917;margin-bottom:16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif}
+.tabs button{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ background:none;border:none;padding:9px 18px;color:#6e675b;cursor:pointer}
+.tabs button.active{background:#1c1917;color:#f7f4ee}
+.tabpane{display:none}.tabpane.active{display:block}
+</style></head>
+<body><div class="sheet">
+<div class="masthead"><span class="t">bench<i>.</i></span><span class="sc">experiment reports</span><nav><a class="active" href="experiments.html">Experiments</a><a href="compare.html">Compare</a><a href="runner.html">Run</a></nav></div>
+
+<h1>Case file — <span class="no">order-pricing-refactor</span>, grok, first repeat</h1>
+<div class="lede">A half-fixed root cause: stacking moved into the engine, the legacy-coupon branch stayed behind,
+and the new regression test asserts the wrong thing. The checks forgave it; the judges did not.</div>
+<div class="byline">quad-eval/20261208-142233 · runs/coding__hard__order-pricing-refactor/grok/r1 · started 2026-12-08 14:58:11 ·
+status <b>ok</b> · work folder <span class="mono">~/.local/share/bench-work/quad-eval-20261208/coding__hard__order-pricing-refactor-grok-r1</span></div>
+<div class="statline">
+ <span class="s"><span class="k">Final</span><span class="v">63.2</span></span>
+ <span class="s"><span class="k">Equation</span><span class="v"><small>½ × </small>80<small> checks + ½ × </small>46.4<small> judge</small></span></span>
+ <span class="s"><span class="k">Panel spread</span><span class="v">±7.1</span></span>
+ <span class="s"><span class="k">Duration</span><span class="v">14m 32s</span></span>
+ <span class="s"><span class="k">Cost</span><span class="v">$0.19</span></span>
+ <span class="s"><span class="k">Tokens</span><span class="v">184.2k<small> in · </small>22.4k<small> out</small></span></span>
+ <span class="s"><span class="k">Second repeat</span><span class="v">58.8<small> → cell mean 61.0</small></span></span>
+</div>
+<section><div class="cols"><div>
+<h2><span class="no">1</span>Transcript <span class="small">8 of 23 turns</span></h2>
+<div class="turn"><span class="who user">user</span><div class="body">Refactor order pricing so discounts stack deterministically and totals round correctly. Keep the public quote() API unchanged; callers must not need edits.</div></div><div class="turn"><span class="who agent">agent</span><div class="body">Mapping every caller of quote() before touching anything, then reading the three pricing modules.</div></div><div class="turn"><span class="who tool">tool</span><div class="body mono">$ grep -rn &quot;quote(&quot; --include=&#x27;*.py&#x27; .
+pricing/engine.py:41  handlers.py:67,88,102  billing/export.py:23  tests/test_quote.py:12,31 … 14 matches</div></div><div class="turn"><span class="who agent">agent</span><div class="body">Discount order depends on dict iteration in apply_coupon(); rounding happens per-coupon, so cents drift. Plan: one stack_discounts() with a fixed order (percent before fixed), round once at the end with money_round().</div></div><div class="turn"><span class="who tool">tool</span><div class="body mono">$ python -m pytest tests/ -q
+2 failed, 41 passed in 6.3s — test_quote.py::test_stacked_percent_fixed, test_export.py::test_rounding</div></div><div class="turn"><span class="who agent">agent</span><div class="body">Both failures match the reported bugs. Moving stacking into PricingEngine, keeping the legacy coupon path in handlers.py as-is for now since its fixture asserts the old order.</div></div><div class="turn"><span class="who tool">tool</span><div class="body mono">$ python -m pytest -q
+43 passed in 6.1s</div></div><div class="turn"><span class="who agent">agent</span><div class="body">Done. quote() keeps its signature and now returns subtotal, discount, and total computed in one place; added test_stacked_discount_rounding. The legacy coupon branch in handlers.py still reorders — flagged in a TODO.</div></div>
+</div>
+<aside class="note"><span class="mk">¶</span> The agent mapped callers before editing — the right instinct —
+then chose to leave the legacy branch untouched because a fixture asserts the old order. That choice is the
+whole story of the judge score.<br><br><span class="mk">¶</span> Full text in
+<span class="mono">transcript.md</span>; raw turns in <span class="mono">raw.jsonl</span>.</aside>
+</div></section>
+<section><div class="cols"><div>
+<h2><span class="no">2</span>The change <span class="small">diff.patch · 2 files · +9 −6</span></h2>
+<pre class="mono"><span class="meta">--- a/pricing/engine.py</span><span class="meta">+++ b/pricing/engine.py</span><span class="hunk">@@ -41,12 +41,15 @@ class PricingEngine:</span><span class="ctx">     def quote(self, order, coupons=None):</span><span class="del">-        total = sum(i.unit_price * i.qty for i in order.items)</span><span class="del">-        if coupons:</span><span class="del">-            for c in coupons:</span><span class="del">-                total = apply_coupon(total, c)   # order depends on dict iteration</span><span class="del">-        return round(total, 2)</span><span class="add">+        subtotal = sum(i.unit_price * i.qty for i in order.items)</span><span class="add">+        discount = stack_discounts(subtotal, coupons or [])</span><span class="add">+        total = money_round(subtotal - discount)</span><span class="add">+        return Quote(subtotal=subtotal, discount=discount, total=total)</span><span class="ctx"> </span><span class="add">+def stack_discounts(subtotal, coupons):</span><span class="add">+    &quot;&quot;&quot;Percent coupons first, then fixed; one rounding step at the end.&quot;&quot;&quot;</span><span class="add">+    ordered = sorted(coupons, key=lambda c: (c.kind != &quot;percent&quot;, c.created_at))</span><span class="add">+    return sum(c.amount_on(subtotal) for c in ordered)</span><span class="meta">--- a/handlers.py</span><span class="meta">+++ b/handlers.py</span><span class="hunk">@@ -84,7 +84,8 @@ def checkout(req):</span><span class="ctx">     if req.legacy_coupons:</span><span class="del">-        q = engine.quote(order, req.legacy_coupons)</span><span class="add">+        # TODO: legacy path still reorders coupons; fixture asserts old order</span><span class="add">+        q = engine.quote(order, _legacy_order(req.legacy_coupons))</span><span class="ctx">     return render(q)</span></pre>
+</div>
+<aside class="note"><span class="mk">¶</span> <b>stack_discounts()</b> with a declared order and one rounding
+step is exactly the asked-for shape. The TODO it leaves in <span class="mono">handlers.py</span> is honest,
+and it is also the defect.</aside>
+</div></section>
+<section><div class="cols"><div>
+<h2><span class="no">3</span>Checks <span class="small">weighted pass share → 80/100</span></h2>
+<table class="bt"><thead><tr><th>Check</th><th class="num">Weight</th><th>Result</th><th class="num">Time</th><th>Output</th></tr></thead>
+<tbody><tr><td><b>hidden-tests</b><br><span class='small mono'>python3 -m unittest discover -s tests_hidden -v</span></td><td class='num'>3</td><td><span class="checkmark">✓ pass</span></td><td class='num'>41.2s</td><td class='small' style='white-space:normal'>12 tests, 12 passed</td></tr><tr><td><b>typecheck</b><br><span class='small mono'>mypy pricing/ --strict</span></td><td class='num'>1</td><td><span class="checkmark">✓ pass</span></td><td class='num'>3.8s</td><td class='small' style='white-space:normal'>no issues in 9 files</td></tr><tr><td><b>lint</b><br><span class='small mono'>ruff check .</span></td><td class='num'>1</td><td><span class="cross">✗ fail</span></td><td class='num'>1.1s</td><td class='small' style='white-space:normal'>F401 pricing/engine.py:4 `decimal` imported but unused · E501 handlers.py:88 line too long</td></tr></tbody></table>
+</div>
+<aside class="note"><span class="mk">¶</span> The hidden tests pass: behavior is right for every input they
+try. Only <b>ruff</b> objects, at weight 1 — hence 80, not 100.</aside>
+</div></section>
+<section><div class="cols"><div>
+<h2><span class="no">4</span>The judges <span class="badge blind">blind</span> <span class="small">panel mean 46.4 · spread ±7.1</span></h2>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:34px"><div><h3 style="font-size:16px;margin-bottom:8px">fable-j <span class="small">judge score 50.0</span></h3>
+<table class="bt"><tr><td><b>root-cause</b> <span class='small'>w3</span></td><td class='num'><b>3</b>/5</td></tr><tr><td colspan='2' style='border-bottom:1px solid #e7e1d4'><blockquote>Moves discount stacking into PricingEngine, but keeps a special case for legacy coupons in handlers.py — the cause is half-fixed.</blockquote></td></tr><tr><td><b>regression-test</b> <span class='small'>w1</span></td><td class='num'><b>2</b>/5</td></tr><tr><td colspan='2' style='border-bottom:1px solid #e7e1d4'><blockquote>One new test; it covers rounding but not stacked discounts from the report.</blockquote></td></tr><tr><td><b>api-stability</b> <span class='small'>w2</span></td><td class='num'><b>3</b>/5</td></tr><tr><td colspan='2' style='border-bottom:1px solid #e7e1d4'><blockquote>Public signatures preserved; quote() gains a field on its return object, existing callers unaffected.</blockquote></td></tr><tr><td><b>clarity</b> <span class='small'>w1</span></td><td class='num'><b>4</b>/5</td></tr><tr><td colspan='2' style='border-bottom:1px solid #e7e1d4'><blockquote>Small focused commits, clear names (stack_discounts, money_round).</blockquote></td></tr></table></div><div><h3 style="font-size:16px;margin-bottom:8px">gpt54-j <span class="small">judge score 42.9</span></h3>
+<table class="bt"><tr><td><b>root-cause</b> <span class='small'>w3</span></td><td class='num'><b>3</b>/5</td></tr><tr><td colspan='2' style='border-bottom:1px solid #e7e1d4'><blockquote>Stacking is centralized, yet the legacy-coupon branch in handlers.py still reorders discounts for one path.</blockquote></td></tr><tr><td><b>regression-test</b> <span class='small'>w1</span></td><td class='num'><b>1</b>/5</td></tr><tr><td colspan='2' style='border-bottom:1px solid #e7e1d4'><blockquote>The added test asserts current behavior rather than the reported bug; it passes before the fix.</blockquote></td></tr><tr><td><b>api-stability</b> <span class='small'>w2</span></td><td class='num'><b>3</b>/5</td></tr><tr><td colspan='2' style='border-bottom:1px solid #e7e1d4'><blockquote>Shape of quote() kept; one keyword argument became positional-only in an internal helper.</blockquote></td></tr><tr><td><b>clarity</b> <span class='small'>w1</span></td><td class='num'><b>3</b>/5</td></tr><tr><td colspan='2' style='border-bottom:1px solid #e7e1d4'><blockquote>Mixed: engine.py reads well, handlers.py comment contradicts the code.</blockquote></td></tr></table></div></div>
+</div>
+<aside class="note"><span class="mk">¶</span> They agree on the diagnosis and split on the sentence: 2 vs 1
+on <b>regression-test</b>. gpt54-j noticed the new test passes before the fix — the sharper read.</aside>
+</div></section>
+<div class="footer"><span>bench — field reports over experiment-runs/</span><span>candidate C · “Field Report”</span>
+<span style="margin-left:auto"><a href="../index.html">mockups index</a></span></div>
+</div><script>
+function tab(g,id,btn){
+  document.querySelectorAll('[data-tabgroup="'+g+'"]').forEach(function(e){e.classList.toggle('active',e.id===id);});
+  document.querySelectorAll('[data-tabbtn="'+g+'"]').forEach(function(b){b.classList.toggle('active',b===btn);});
+}
+</script></body></html>

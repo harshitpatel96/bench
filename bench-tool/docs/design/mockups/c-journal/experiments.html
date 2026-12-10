@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench — experiment runs</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:light}
+body{font:15px/1.6 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;
+ background:#f7f4ee;color:#1c1917;font-variant-numeric:oldstyle-nums}
+a{color:#a03123;text-decoration:none}a:hover{text-decoration:underline}
+.sheet{max-width:1240px;margin:0 auto;padding:30px 44px 60px}
+.masthead{display:flex;align-items:baseline;gap:16px;border-bottom:3px double #1c1917;padding-bottom:10px;margin-bottom:6px}
+.masthead .t{font-size:24px;font-weight:700;letter-spacing:.01em}
+.masthead .t i{font-style:normal;color:#a03123}
+.masthead nav{margin-left:auto;display:flex;gap:20px;font-size:13px;
+ font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;text-transform:uppercase;letter-spacing:.12em}
+.masthead nav a{color:#6e675b}.masthead nav a.active{color:#1c1917;border-bottom:2px solid #a03123;padding-bottom:2px}
+.dateline{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;text-transform:uppercase;
+ letter-spacing:.14em;color:#6e675b;margin-bottom:34px;display:flex;gap:18px}
+.dateline b{color:#1c1917;font-weight:600}
+h1{font-size:34px;line-height:1.15;font-weight:700;letter-spacing:-.01em;margin:4px 0 10px;max-width:860px}
+h1 .no{color:#a03123}
+.lede{font-size:17.5px;line-height:1.55;color:#3c3832;max-width:820px;font-style:italic;margin-bottom:8px}
+.byline{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;color:#6e675b;margin-bottom:30px}
+section{margin:34px 0}
+h2{font-size:20px;font-weight:700;margin-bottom:12px}
+h2 .no{color:#a03123;font-weight:400;margin-right:10px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:40px;align-items:start}
+.note{font-size:13px;line-height:1.55;color:#6e675b;border-top:1px solid #d8d2c4;padding-top:8px}
+.note b{color:#1c1917}
+.note .mk{color:#a03123}
+table{border-collapse:collapse;width:100%;font-size:14px}
+table.bt{border-top:2px solid #1c1917;border-bottom:2px solid #1c1917}
+.bt thead th{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.1em;
+ text-transform:uppercase;color:#6e675b;font-weight:600;text-align:left;padding:8px 10px;border-bottom:1px solid #1c1917}
+.bt td{padding:7px 10px;border-bottom:1px solid #e7e1d4;vertical-align:baseline}
+.bt tbody tr:last-child td{border-bottom:none}
+.bt .num,.bt th.num{text-align:right;font-variant-numeric:tabular-nums oldstyle-nums}
+.bt tfoot td{border-top:1px solid #1c1917;font-weight:700;padding:7px 10px}
+.small{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;color:#6e675b}
+.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px}
+.figcap{font-size:13px;color:#6e675b;font-style:italic;margin-top:8px;max-width:680px}
+.figcap b{color:#1c1917;font-style:normal;font-weight:700}
+.sc{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:#6e675b}
+.scoretag{font-weight:700;font-variant-numeric:tabular-nums}
+.pos{color:#166534}.neg{color:#a03123}.zero{color:#8a8378}
+.swatch{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
+.reg td{background:#f3e3de}
+.reg .d{font-weight:700;color:#a03123}
+.hmt td{text-align:center;font-variant-numeric:tabular-nums;padding:6px 8px;border-bottom:1px solid #e7e1d4}
+.hmt td.deep{color:#f7f4ee}
+.hmt td.rowh{text-align:left}
+.statline{display:flex;gap:34px;flex-wrap:wrap;border-top:2px solid #1c1917;border-bottom:1px solid #1c1917;
+ padding:14px 2px;margin:20px 0 8px}
+.statline .s .k{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;
+ text-transform:uppercase;color:#6e675b;display:block}
+.statline .s .v{font-size:23px;font-weight:700;letter-spacing:-.01em}
+.statline .s .v small{font-size:13px;color:#6e675b;font-weight:400}
+.rule{border:none;border-top:1px solid #d8d2c4;margin:26px 0}
+.marks{color:#a03123;font-weight:700}
+blockquote{border-left:3px solid #d8d2c4;margin:8px 0;padding:2px 0 2px 16px;color:#3c3832;font-style:italic}
+pre.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12px;line-height:1.6;background:#f1ece1;
+ border:1px solid #e0d9c8;padding:12px 14px;overflow-x:auto;border-radius:2px}
+pre.mono .add{color:#166534}pre.mono .del{color:#a03123}pre.mono .hunk{color:#6e675b}pre.mono .meta{font-weight:700}
+.turn{display:grid;grid-template-columns:84px minmax(0,1fr);gap:14px;padding:9px 0;border-bottom:1px solid #e7e1d4}
+.turn .who{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;
+ text-transform:uppercase;color:#6e675b;padding-top:4px}
+.turn .who.agent{color:#5b21b6}.turn .who.tool{color:#166534}
+.turn .body{white-space:pre-wrap}
+.turn .body.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12px;background:#f1ece1;padding:8px 12px;border-radius:2px}
+.badge{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;
+ border:1px solid #1c1917;padding:1px 7px;border-radius:2px;vertical-align:2px}
+.badge.blind{background:#1c1917;color:#e9bf62}
+.checkmark{color:#166534;font-weight:700}
+.cross{color:#a03123;font-weight:700}
+.field{margin-bottom:14px}
+.field .k{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;
+ text-transform:uppercase;color:#6e675b;display:block;margin-bottom:3px}
+.field input,.field select,.field textarea{font:15px 'Iowan Old Style',Palatino,Georgia,serif;background:transparent;
+ border:none;border-bottom:1px solid #a8a092;padding:2px 2px 4px;width:100%;color:#1c1917}
+.field input:focus,.field select:focus{outline:none;border-bottom:2px solid #a03123}
+.field.err input{border-bottom:2px solid #a03123;background:#f6e9e5}
+.proof{color:#a03123;font-size:13px;font-style:italic}
+.proof::before{content:'✗ ';font-style:normal;font-weight:700}
+.frow{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
+.toggle{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;letter-spacing:.04em}
+.toggle b{color:#1c1917;border-bottom:2px solid #a03123}
+.toggle span{color:#8a8378}
+.dag{color:#a03123;font-weight:700}
+.btn{font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ background:#1c1917;color:#f7f4ee;border:none;padding:11px 26px;cursor:pointer;border-radius:2px}
+.btn[disabled]{background:#8a8378;cursor:not-allowed}
+.btn.ghost{background:transparent;color:#1c1917;border:1px solid #1c1917}
+.yaml{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:11.8px;line-height:1.65;border-left:1px solid #d8d2c4;padding-left:0;overflow-x:auto}
+.yaml .l{display:block;padding:0 8px;white-space:pre}
+.yaml .ln{display:inline-block;width:30px;color:#b4ac9c;text-align:right;padding-right:12px;user-select:none}
+.yaml .l.bad{background:#f6e9e5;box-shadow:inset 2px 0 0 #a03123}
+.yaml .emsg{display:block;padding-left:50px;color:#a03123;font-style:italic;font-family:'Iowan Old Style',Georgia,serif;font-size:12.5px}
+.listopen{border:1px solid #1c1917;background:#fffdf8;box-shadow:4px 4px 0 rgba(28,25,23,.12);margin-top:6px}
+.listopen .opt{padding:7px 12px;border-bottom:1px solid #e7e1d4;display:flex;gap:10px;align-items:baseline}
+.listopen .opt:last-child{border-bottom:none}
+.listopen .opt.hov{background:#f1e7d8}
+.listopen .opt .pt{color:#a03123;width:14px}
+.listopen .cap{font-size:11.5px;color:#6e675b;font-style:italic;padding:6px 12px;border-top:1px solid #1c1917}
+.cat{display:grid;grid-template-columns:150px 120px minmax(0,1fr);gap:0;border-top:2px solid #1c1917;border-bottom:2px solid #1c1917}
+.cat .col{border-right:1px solid #d8d2c4;padding:10px 0}
+.cat .col:last-child{border-right:none;padding:10px 16px}
+.cat .it{padding:4px 14px;display:flex;justify-content:space-between;font-size:14px}
+.cat .it.sel{background:#1c1917;color:#f7f4ee}
+.cat .it .n{color:#8a8378}
+.cat .it.sel .n{color:#cfc8b8}
+.bo{padding:10px 0;border-bottom:1px solid #e7e1d4;display:flex;gap:12px}
+.bo:last-child{border-bottom:none}
+.bo .bx{font-size:16px;width:20px;color:#166534}
+.bo .bx.off{color:#b4ac9c}
+.bo .meta{font-size:13px;color:#6e675b}
+.footer{margin-top:50px;border-top:1px solid #d8d2c4;padding-top:10px;font-size:12px;color:#8a8378;
+ font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;display:flex;gap:20px}
+.progress-rule{height:7px;background:#e7e1d4;position:relative;margin:10px 0 4px}
+.progress-rule i{position:absolute;inset:0 auto 0 0;background:#1c1917}
+.progress-rule em{position:absolute;top:-4px;bottom:-4px;width:2px;background:#a03123}
+.ledger td{font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:0;border-bottom:2px solid #1c1917;margin-bottom:16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif}
+.tabs button{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ background:none;border:none;padding:9px 18px;color:#6e675b;cursor:pointer}
+.tabs button.active{background:#1c1917;color:#f7f4ee}
+.tabpane{display:none}.tabpane.active{display:block}
+</style></head>
+<body><div class="sheet">
+<div class="masthead"><span class="t">bench<i>.</i></span><span class="sc">experiment reports</span><nav><a class="active" href="experiments.html">Experiments</a><a href="compare.html">Compare</a><a href="runner.html">Run</a></nav></div>
+
+<h1>The ledger of <span class="no">experiment runs</span></h1>
+<div class="lede">Seven runs since the fifth of November. Fable still leads wherever it appears; Grok closed six points
+of the gap in a week; Qwen remains free and remains last. One run is on the bench right now.</div>
+<div class="byline">experiment-runs/ · newest first · all scores are 0–100, checks and judge weighted ½ each</div>
+<div class="statline">
+ <span class="s"><span class="k">Experiment runs · 30 d</span><span class="v">7<small> (1 live)</small></span></span>
+ <span class="s"><span class="k">Agent runs</span><span class="v">406</span></span>
+ <span class="s"><span class="k">Spend · 30 d</span><span class="v">$94.70</span></span>
+ <span class="s"><span class="k">quad-eval mean</span><span class="v">73.8<small> +1.3 vs prior</small></span></span>
+ <span class="s"><span class="k">Trend</span><span class="v"><small>70.1 → 72.5 → </small>73.8</span></span>
+</div>
+<section><div class="cols"><div>
+<table class="bt ledger"><thead><tr><th class="num">№</th><th>Run</th><th>Mean score</th><th>Best subject</th>
+<th class="num">Cost</th><th class="num">Wall</th></tr></thead><tbody><tr><td class="num" style="color:#a03123">07</td>
+<td><a href="#"><b>quad-eval</b></a><br><span class="small">20261210-063000 · 10 benchmarks × qwen, grok, fable, sonnet × 2</span></td>
+<td><span class="sc" style="white-space:nowrap">in progress — 34 of 80</span></td><td>—</td><td class="num">$9.14</td><td class="num">began 06:30</td></tr><tr><td class="num" style="color:#a03123">06</td>
+<td><a href="experiment.html"><b>quad-eval</b></a><br><span class="small">20261208-142233 · 10 benchmarks × qwen, grok, fable, sonnet × 2</span></td>
+<td><b class="scoretag">73.8</b> <span style="display:inline-block;width:110px;height:9px;background:#e7e1d4;vertical-align:1px"><span style="display:block;width:74%;height:100%;background:#1c1917"></span></span></td><td><span class="swatch" style="background:#5b21b6"></span>fable · 86.0</td><td class="num">$24.08</td><td class="num">3h 00m</td></tr><tr><td class="num" style="color:#a03123">05</td>
+<td><a href="#"><b>quad-eval</b></a><br><span class="small">20261201-091502 · 10 benchmarks × qwen, grok, fable, sonnet × 2</span></td>
+<td><b class="scoretag">72.5</b> <span style="display:inline-block;width:110px;height:9px;background:#e7e1d4;vertical-align:1px"><span style="display:block;width:73%;height:100%;background:#1c1917"></span></span></td><td><span class="swatch" style="background:#5b21b6"></span>fable · 86.4</td><td class="num">$25.04</td><td class="num">3h 13m</td></tr><tr><td class="num" style="color:#a03123">04</td>
+<td><a href="#"><b>quad-eval</b></a><br><span class="small">20261124-183015 · 10 benchmarks × qwen, grok, fable, sonnet × 2</span></td>
+<td><b class="scoretag">70.1</b> <span style="display:inline-block;width:110px;height:9px;background:#e7e1d4;vertical-align:1px"><span style="display:block;width:70%;height:100%;background:#1c1917"></span></span></td><td><span class="swatch" style="background:#5b21b6"></span>fable · 85.2</td><td class="num">$23.36</td><td class="num">3h 20m</td></tr><tr><td class="num" style="color:#a03123">03</td>
+<td><a href="#"><b>qwen-vs-grok</b></a><br><span class="small">20261118-102244 · 10 benchmarks × qwen, grok × 3</span></td>
+<td><b class="scoretag">63.4</b> <span style="display:inline-block;width:110px;height:9px;background:#e7e1d4;vertical-align:1px"><span style="display:block;width:63%;height:100%;background:#1c1917"></span></span></td><td><span class="swatch" style="background:#b45309"></span>grok · 70.9</td><td class="num">$4.30</td><td class="num">2h 58m</td></tr><tr><td class="num" style="color:#a03123">02</td>
+<td><a href="#"><b>qwen-vs-grok</b></a><br><span class="small">20261110-094511 · 10 benchmarks × qwen, grok × 3</span></td>
+<td><b class="scoretag">61.0</b> <span style="display:inline-block;width:110px;height:9px;background:#e7e1d4;vertical-align:1px"><span style="display:block;width:61%;height:100%;background:#1c1917"></span></span></td><td><span class="swatch" style="background:#b45309"></span>grok · 68.2</td><td class="num">$4.47</td><td class="num">3h 07m</td></tr><tr><td class="num" style="color:#a03123">01</td>
+<td><a href="#"><b>judge-panel-cal</b></a><br><span class="small">20261105-170002 · 3 benchmarks × qwen, grok, fable, sonnet × 1</span></td>
+<td><b class="scoretag">74.6</b> <span style="display:inline-block;width:110px;height:9px;background:#e7e1d4;vertical-align:1px"><span style="display:block;width:75%;height:100%;background:#1c1917"></span></span></td><td><span class="swatch" style="background:#5b21b6"></span>fable · 88.1</td><td class="num">$4.31</td><td class="num">41m</td></tr></tbody></table>
+<div class="figcap"><b>Table 1</b> — every experiment run on disk. The bar is the mean final score; open a row for the full report.</div>
+</div>
+<aside class="note"><span class="mk">¶</span> A <b>run of an experiment</b> is one folder under
+<span class="mono">experiment-runs/&lt;name&gt;/&lt;stamp&gt;/</span>: the matrix of benchmarks × subjects × repeats,
+with checks, a blind judge panel, costs, and transcripts.<br><br>
+<span class="mk">¶</span> <b>quad-eval</b> is the house series: ten benchmarks, four subjects, two repeats — eighty runs a time.</aside>
+</div></section>
+<div class="footer"><span>bench — field reports over experiment-runs/</span><span>candidate C · “Field Report”</span>
+<span style="margin-left:auto"><a href="../index.html">mockups index</a></span></div>
+</div></body></html>

@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench — report № 24 · quad-eval</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:light}
+body{font:15px/1.6 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;
+ background:#f7f4ee;color:#1c1917;font-variant-numeric:oldstyle-nums}
+a{color:#a03123;text-decoration:none}a:hover{text-decoration:underline}
+.sheet{max-width:1240px;margin:0 auto;padding:30px 44px 60px}
+.masthead{display:flex;align-items:baseline;gap:16px;border-bottom:3px double #1c1917;padding-bottom:10px;margin-bottom:6px}
+.masthead .t{font-size:24px;font-weight:700;letter-spacing:.01em}
+.masthead .t i{font-style:normal;color:#a03123}
+.masthead nav{margin-left:auto;display:flex;gap:20px;font-size:13px;
+ font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;text-transform:uppercase;letter-spacing:.12em}
+.masthead nav a{color:#6e675b}.masthead nav a.active{color:#1c1917;border-bottom:2px solid #a03123;padding-bottom:2px}
+.dateline{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;text-transform:uppercase;
+ letter-spacing:.14em;color:#6e675b;margin-bottom:34px;display:flex;gap:18px}
+.dateline b{color:#1c1917;font-weight:600}
+h1{font-size:34px;line-height:1.15;font-weight:700;letter-spacing:-.01em;margin:4px 0 10px;max-width:860px}
+h1 .no{color:#a03123}
+.lede{font-size:17.5px;line-height:1.55;color:#3c3832;max-width:820px;font-style:italic;margin-bottom:8px}
+.byline{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;color:#6e675b;margin-bottom:30px}
+section{margin:34px 0}
+h2{font-size:20px;font-weight:700;margin-bottom:12px}
+h2 .no{color:#a03123;font-weight:400;margin-right:10px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:40px;align-items:start}
+.note{font-size:13px;line-height:1.55;color:#6e675b;border-top:1px solid #d8d2c4;padding-top:8px}
+.note b{color:#1c1917}
+.note .mk{color:#a03123}
+table{border-collapse:collapse;width:100%;font-size:14px}
+table.bt{border-top:2px solid #1c1917;border-bottom:2px solid #1c1917}
+.bt thead th{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.1em;
+ text-transform:uppercase;color:#6e675b;font-weight:600;text-align:left;padding:8px 10px;border-bottom:1px solid #1c1917}
+.bt td{padding:7px 10px;border-bottom:1px solid #e7e1d4;vertical-align:baseline}
+.bt tbody tr:last-child td{border-bottom:none}
+.bt .num,.bt th.num{text-align:right;font-variant-numeric:tabular-nums oldstyle-nums}
+.bt tfoot td{border-top:1px solid #1c1917;font-weight:700;padding:7px 10px}
+.small{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;color:#6e675b}
+.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px}
+.figcap{font-size:13px;color:#6e675b;font-style:italic;margin-top:8px;max-width:680px}
+.figcap b{color:#1c1917;font-style:normal;font-weight:700}
+.sc{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:#6e675b}
+.scoretag{font-weight:700;font-variant-numeric:tabular-nums}
+.pos{color:#166534}.neg{color:#a03123}.zero{color:#8a8378}
+.swatch{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
+.reg td{background:#f3e3de}
+.reg .d{font-weight:700;color:#a03123}
+.hmt td{text-align:center;font-variant-numeric:tabular-nums;padding:6px 8px;border-bottom:1px solid #e7e1d4}
+.hmt td.deep{color:#f7f4ee}
+.hmt td.rowh{text-align:left}
+.statline{display:flex;gap:34px;flex-wrap:wrap;border-top:2px solid #1c1917;border-bottom:1px solid #1c1917;
+ padding:14px 2px;margin:20px 0 8px}
+.statline .s .k{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;
+ text-transform:uppercase;color:#6e675b;display:block}
+.statline .s .v{font-size:23px;font-weight:700;letter-spacing:-.01em}
+.statline .s .v small{font-size:13px;color:#6e675b;font-weight:400}
+.rule{border:none;border-top:1px solid #d8d2c4;margin:26px 0}
+.marks{color:#a03123;font-weight:700}
+blockquote{border-left:3px solid #d8d2c4;margin:8px 0;padding:2px 0 2px 16px;color:#3c3832;font-style:italic}
+pre.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12px;line-height:1.6;background:#f1ece1;
+ border:1px solid #e0d9c8;padding:12px 14px;overflow-x:auto;border-radius:2px}
+pre.mono .add{color:#166534}pre.mono .del{color:#a03123}pre.mono .hunk{color:#6e675b}pre.mono .meta{font-weight:700}
+.turn{display:grid;grid-template-columns:84px minmax(0,1fr);gap:14px;padding:9px 0;border-bottom:1px solid #e7e1d4}
+.turn .who{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;
+ text-transform:uppercase;color:#6e675b;padding-top:4px}
+.turn .who.agent{color:#5b21b6}.turn .who.tool{color:#166534}
+.turn .body{white-space:pre-wrap}
+.turn .body.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12px;background:#f1ece1;padding:8px 12px;border-radius:2px}
+.badge{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;
+ border:1px solid #1c1917;padding:1px 7px;border-radius:2px;vertical-align:2px}
+.badge.blind{background:#1c1917;color:#e9bf62}
+.checkmark{color:#166534;font-weight:700}
+.cross{color:#a03123;font-weight:700}
+.field{margin-bottom:14px}
+.field .k{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:.12em;
+ text-transform:uppercase;color:#6e675b;display:block;margin-bottom:3px}
+.field input,.field select,.field textarea{font:15px 'Iowan Old Style',Palatino,Georgia,serif;background:transparent;
+ border:none;border-bottom:1px solid #a8a092;padding:2px 2px 4px;width:100%;color:#1c1917}
+.field input:focus,.field select:focus{outline:none;border-bottom:2px solid #a03123}
+.field.err input{border-bottom:2px solid #a03123;background:#f6e9e5}
+.proof{color:#a03123;font-size:13px;font-style:italic}
+.proof::before{content:'✗ ';font-style:normal;font-weight:700}
+.frow{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
+.toggle{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;letter-spacing:.04em}
+.toggle b{color:#1c1917;border-bottom:2px solid #a03123}
+.toggle span{color:#8a8378}
+.dag{color:#a03123;font-weight:700}
+.btn{font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ background:#1c1917;color:#f7f4ee;border:none;padding:11px 26px;cursor:pointer;border-radius:2px}
+.btn[disabled]{background:#8a8378;cursor:not-allowed}
+.btn.ghost{background:transparent;color:#1c1917;border:1px solid #1c1917}
+.yaml{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:11.8px;line-height:1.65;border-left:1px solid #d8d2c4;padding-left:0;overflow-x:auto}
+.yaml .l{display:block;padding:0 8px;white-space:pre}
+.yaml .ln{display:inline-block;width:30px;color:#b4ac9c;text-align:right;padding-right:12px;user-select:none}
+.yaml .l.bad{background:#f6e9e5;box-shadow:inset 2px 0 0 #a03123}
+.yaml .emsg{display:block;padding-left:50px;color:#a03123;font-style:italic;font-family:'Iowan Old Style',Georgia,serif;font-size:12.5px}
+.listopen{border:1px solid #1c1917;background:#fffdf8;box-shadow:4px 4px 0 rgba(28,25,23,.12);margin-top:6px}
+.listopen .opt{padding:7px 12px;border-bottom:1px solid #e7e1d4;display:flex;gap:10px;align-items:baseline}
+.listopen .opt:last-child{border-bottom:none}
+.listopen .opt.hov{background:#f1e7d8}
+.listopen .opt .pt{color:#a03123;width:14px}
+.listopen .cap{font-size:11.5px;color:#6e675b;font-style:italic;padding:6px 12px;border-top:1px solid #1c1917}
+.cat{display:grid;grid-template-columns:150px 120px minmax(0,1fr);gap:0;border-top:2px solid #1c1917;border-bottom:2px solid #1c1917}
+.cat .col{border-right:1px solid #d8d2c4;padding:10px 0}
+.cat .col:last-child{border-right:none;padding:10px 16px}
+.cat .it{padding:4px 14px;display:flex;justify-content:space-between;font-size:14px}
+.cat .it.sel{background:#1c1917;color:#f7f4ee}
+.cat .it .n{color:#8a8378}
+.cat .it.sel .n{color:#cfc8b8}
+.bo{padding:10px 0;border-bottom:1px solid #e7e1d4;display:flex;gap:12px}
+.bo:last-child{border-bottom:none}
+.bo .bx{font-size:16px;width:20px;color:#166534}
+.bo .bx.off{color:#b4ac9c}
+.bo .meta{font-size:13px;color:#6e675b}
+.footer{margin-top:50px;border-top:1px solid #d8d2c4;padding-top:10px;font-size:12px;color:#8a8378;
+ font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;display:flex;gap:20px}
+.progress-rule{height:7px;background:#e7e1d4;position:relative;margin:10px 0 4px}
+.progress-rule i{position:absolute;inset:0 auto 0 0;background:#1c1917}
+.progress-rule em{position:absolute;top:-4px;bottom:-4px;width:2px;background:#a03123}
+.ledger td{font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:0;border-bottom:2px solid #1c1917;margin-bottom:16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif}
+.tabs button{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ background:none;border:none;padding:9px 18px;color:#6e675b;cursor:pointer}
+.tabs button.active{background:#1c1917;color:#f7f4ee}
+.tabpane{display:none}.tabpane.active{display:block}
+</style></head>
+<body><div class="sheet">
+<div class="masthead"><span class="t">bench<i>.</i></span><span class="sc">experiment reports</span><nav><a class="active" href="experiments.html">Experiments</a><a href="compare.html">Compare</a><a href="runner.html">Run</a></nav></div>
+
+<h1>Report <span class="no">№ 24</span> — quad-eval, the eighth of December</h1>
+<div class="lede">Fable keeps the crown at 86.0, six points clear of Sonnet. Grok, given
+<span class="mono">thinking: high</span>, gained 6.9 and is no longer embarrassing on hard work. Qwen costs
+nothing and scores like it, except on documentation, where it nearly keeps company.</div>
+<div class="byline">quad-eval / 20261208-142233 · finished 18:03 · 10 benchmarks × 4 subjects × 2 repeats = 80 runs, 0 failures ·
+judges fable-j &amp; gpt54-j <span class="badge blind">blind</span> · <a href="compare.html">compared with earlier runs →</a></div>
+<div class="statline">
+ <span class="s"><span class="k">Mean of means</span><span class="v">73.8<small> +1.3</small></span></span>
+ <span class="s"><span class="k">Best subject</span><span class="v">fable<small> 86.0</small></span></span>
+ <span class="s"><span class="k">Cost</span><span class="v">$24.08</span></span>
+ <span class="s"><span class="k">Wall clock</span><span class="v">3h 00m<small> at parallel 4</small></span></span>
+ <span class="s"><span class="k">Panel spread</span><span class="v">5.7<small> mean |Δ|</small></span></span>
+</div>
+<section><div class="cols"><div>
+<h2><span class="no">1</span>Leaderboard</h2>
+<table class="bt"><thead><tr><th class="num">#</th><th>Subject</th><th>Final score</th><th class="num">Score</th>
+<th class="num">Checks</th><th class="num">Judge</th><th class="num">Δ prior</th><th class="num">Cost</th></tr></thead>
+<tbody><tr><td class="num" style="color:#a03123">1</td>
+<td><span class="swatch" style="background:#5b21b6"></span><b>fable</b><br><span class="small mono">bedrock-dual/global.anthropic.claude-fable-5</span></td>
+<td><span style="display:inline-block;width:190px;height:9px;background:#e7e1d4;vertical-align:1px"><span style="display:block;width:86%;height:100%;background:#5b21b6"></span></span></td>
+<td class="num"><b class="scoretag" style="font-size:17px">86.0</b></td>
+<td class="num">86.9</td><td class="num">85.1</td>
+<td class="num"><span class="neg">-0.4</span></td><td class="num">$12.52</td></tr><tr><td class="num" style="color:#a03123">2</td>
+<td><span class="swatch" style="background:#166534"></span><b>sonnet</b><br><span class="small mono">sonnet</span></td>
+<td><span style="display:inline-block;width:190px;height:9px;background:#e7e1d4;vertical-align:1px"><span style="display:block;width:80%;height:100%;background:#166534"></span></span></td>
+<td class="num"><b class="scoretag" style="font-size:17px">80.0</b></td>
+<td class="num">82.6</td><td class="num">77.4</td>
+<td class="num"><span class="neg">-3.2</span></td><td class="num">$8.69</td></tr><tr><td class="num" style="color:#a03123">3</td>
+<td><span class="swatch" style="background:#b45309"></span><b>grok</b><br><span class="small mono">kiro/grok-4.7</span></td>
+<td><span style="display:inline-block;width:190px;height:9px;background:#e7e1d4;vertical-align:1px"><span style="display:block;width:72%;height:100%;background:#b45309"></span></span></td>
+<td class="num"><b class="scoretag" style="font-size:17px">72.3</b></td>
+<td class="num">80.8</td><td class="num">63.8</td>
+<td class="num"><span class="pos">+6.9</span></td><td class="num">$2.87</td></tr><tr><td class="num" style="color:#a03123">4</td>
+<td><span class="swatch" style="background:#8a6d3b"></span><b>qwen</b><br><span class="small mono">devdesk-gpu/qwen4-35b-a3b</span></td>
+<td><span style="display:inline-block;width:190px;height:9px;background:#e7e1d4;vertical-align:1px"><span style="display:block;width:57%;height:100%;background:#8a6d3b"></span></span></td>
+<td class="num"><b class="scoretag" style="font-size:17px">56.9</b></td>
+<td class="num">56.0</td><td class="num">57.8</td>
+<td class="num"><span class="pos">+1.8</span></td><td class="num">$0.00</td></tr></tbody></table>
+<div class="figcap"><b>Table 2</b> — final score per subject, mean over ten benchmarks and two repeats.
+Δ against run of 1 Dec.</div>
+</div>
+<aside class="note"><span class="mk">¶</span> The final score is <b>½ checks + ½ judge</b>. Checks are the weighted
+share of passing hidden tests; the judge score is a blind two-model panel reading the rubric.<br><br>
+<span class="mk">¶</span> Grok's gain is real, not noise: +6.9 with repeat spreads under ±5.</aside>
+</div></section>
+<section><div class="cols"><div>
+<h2><span class="no">2</span>The matrix</h2>
+<table class='bt hmt'><thead><tr><th>Benchmark</th><th style='text-align:center'><span class="swatch" style="background:#8a6d3b"></span>qwen</th><th style='text-align:center'><span class="swatch" style="background:#b45309"></span>grok</th><th style='text-align:center'><span class="swatch" style="background:#5b21b6"></span>fable</th><th style='text-align:center'><span class="swatch" style="background:#166534"></span>sonnet</th><th class='num'>Range</th></tr></thead><tbody><tr><td class='rowh'>csv-import-bug<br><span class='small'>coding · easy</span></td><td class=' deep' style='background:#a38962' title='coding/easy/csv-import-bug · qwen: 72 ±3'>72</td><td class=' deep' style='background:#82683e' title='coding/easy/csv-import-bug · grok: 84 ±2'>84</td><td class=' deep' style='background:#654e2b' title='coding/easy/csv-import-bug · fable: 93 ±1'>93</td><td class=' deep' style='background:#755c36' title='coding/easy/csv-import-bug · sonnet: 88 ±2'>88</td><td class='num small'>72–93</td></tr><tr><td class='rowh'>token-bucket-limiter<br><span class='small'>coding · medium</span></td><td class='' style='background:#c6b090' title='coding/medium/token-bucket-limiter · qwen: 58 ±5'>58</td><td class=' deep' style='background:#997e54' title='coding/medium/token-bucket-limiter · grok: 76 ±4'>76</td><td class=' deep' style='background:#725934' title='coding/medium/token-bucket-limiter · fable: 89 ±2'>89</td><td class=' deep' style='background:#8c7045' title='coding/medium/token-bucket-limiter · sonnet: 81 ±3'>81</td><td class='num small'>58–89</td></tr><tr><td class='rowh'>order-pricing-refactor<br><span class='small'>coding · hard</span></td><td class='' style='background:#dac9b2' title='coding/hard/order-pricing-refactor · qwen: 34 ±6'>34</td><td class='' style='background:#bea786' title='coding/hard/order-pricing-refactor · grok: 61 ±2'>61</td><td class=' deep' style='background:#94794e' title='coding/hard/order-pricing-refactor · fable: 78 ±3'>78</td><td class='' style='background:#a88f68' title='coding/hard/order-pricing-refactor · sonnet: 70 ±4'>70</td><td class='num small'>34–78</td></tr><tr><td class='rowh'>clean-change<br><span class='small'>code-review · easy</span></td><td class='' style='background:#b29a75' title='code-review/easy/clean-change · qwen: 66 ±4'>66</td><td class=' deep' style='background:#91764a' title='code-review/easy/clean-change · grok: 79 ±3'>79</td><td class=' deep' style='background:#6c542f' title='code-review/easy/clean-change · fable: 91 ±1'>91</td><td class=' deep' style='background:#7c623a' title='code-review/easy/clean-change · sonnet: 86 ±2'>86</td><td class='num small'>66–91</td></tr><tr><td class='rowh'>python-planted-bugs<br><span class='small'>code-review · medium</span></td><td class='' style='background:#d1bda1' title='code-review/medium/python-planted-bugs · qwen: 49 ±5'>49</td><td class='' style='background:#ad946f' title='code-review/medium/python-planted-bugs · grok: 68 ±4'>68</td><td class=' deep' style='background:#82683e' title='code-review/medium/python-planted-bugs · fable: 84 ±2'>84</td><td class=' deep' style='background:#967b51' title='code-review/medium/python-planted-bugs · sonnet: 77 ±3'>77</td><td class='num small'>49–84</td></tr><tr><td class='rowh'>ts-security<br><span class='small'>code-review · hard</span></td><td class='' style='background:#deceb9' title='code-review/hard/ts-security · qwen: 28 ±6'>28</td><td class='' style='background:#ceb99b' title='code-review/hard/ts-security · grok: 54 ±5'>54</td><td class=' deep' style='background:#a38962' title='code-review/hard/ts-security · fable: 72 ±3'>72</td><td class='' style='background:#b49c79' title='code-review/hard/ts-security · sonnet: 65 ±4'>65</td><td class='num small'>28–72</td></tr><tr><td class='rowh'>cli-readme<br><span class='small'>docs · easy</span></td><td class=' deep' style='background:#8c7045' title='docs/easy/cli-readme · qwen: 81 ±2'>81</td><td class=' deep' style='background:#7f653c' title='docs/easy/cli-readme · grok: 85 ±2'>85</td><td class=' deep' style='background:#624b29' title='docs/easy/cli-readme · fable: 94 ±1'>94</td><td class=' deep' style='background:#6f5632' title='docs/easy/cli-readme · sonnet: 90 ±1'>90</td><td class='num small'>81–94</td></tr><tr><td class='rowh'>python-docstrings<br><span class='small'>docs · easy</span></td><td class=' deep' style='background:#967b51' title='docs/easy/python-docstrings · qwen: 77 ±2'>77</td><td class=' deep' style='background:#896d43' title='docs/easy/python-docstrings · grok: 82 ±1'>82</td><td class=' deep' style='background:#69512d' title='docs/easy/python-docstrings · fable: 92 ±1'>92</td><td class=' deep' style='background:#725934' title='docs/easy/python-docstrings · sonnet: 89 ±1'>89</td><td class='num small'>77–92</td></tr><tr><td class='rowh'>architecture-doc<br><span class='small'>docs · medium</span></td><td class='' style='background:#c1aa89' title='docs/medium/architecture-doc · qwen: 60 ±4'>60</td><td class='' style='background:#a58c65' title='docs/medium/architecture-doc · grok: 71 ±3'>71</td><td class=' deep' style='background:#7c623a' title='docs/medium/architecture-doc · fable: 86 ±2'>86</td><td class=' deep' style='background:#8f7347' title='docs/medium/architecture-doc · sonnet: 80 ±2'>80</td><td class='num small'>60–86</td></tr><tr><td class='rowh'>write-review-revise<br><span class='small'>workflows · medium</span></td><td class='' style='background:#d4c1a7' title='workflows/medium/write-review-revise · qwen: 44 ±5'>44</td><td class='' style='background:#b9a27f' title='workflows/medium/write-review-revise · grok: 63 ±4'>63</td><td class=' deep' style='background:#8c7045' title='workflows/medium/write-review-revise · fable: 81 ±2'>81</td><td class=' deep' style='background:#9e845b' title='workflows/medium/write-review-revise · sonnet: 74 ±3'>74</td><td class='num small'>44–81</td></tr></tbody></table>
+<div class="figcap"><b>Fig. 1</b> — final score by benchmark × subject; darker is better. The hard column of every
+area stays the separator: qwen falls to 28–34 where fable holds 72–78.</div>
+</div>
+<aside class="note"><span class="mk">¶</span> Cells are means of two repeats; spreads sit between ±1 and ±6 and
+show on hover.<br><br><span class="mk">¶</span> Worth reading: <b>ts-security</b>, the one benchmark where
+every subject drops a class. <a href="run.html">Open a run →</a></aside>
+</div></section>
+<section><div class="cols"><div>
+<h2><span class="no">3</span>By level, by criterion</h2>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:34px">
+<div><table class="bt"><thead><tr><th>Level</th><th class='num'><span class="swatch" style="background:#8a6d3b"></span>qwen</th><th class='num'><span class="swatch" style="background:#b45309"></span>grok</th><th class='num'><span class="swatch" style="background:#5b21b6"></span>fable</th><th class='num'><span class="swatch" style="background:#166534"></span>sonnet</th></tr></thead><tbody><tr><td class='sc'>easy</td><td class='num'>74.0</td><td class='num'>82.5</td><td class='num'>92.5</td><td class='num'>88.2</td></tr><tr><td class='sc'>medium</td><td class='num'>52.8</td><td class='num'>69.5</td><td class='num'>85.0</td><td class='num'>78.0</td></tr><tr><td class='sc'>hard</td><td class='num'>31.0</td><td class='num'>57.5</td><td class='num'>75.0</td><td class='num'>67.5</td></tr></tbody></table>
+<div class="figcap"><b>Table 3a</b> — mean by difficulty.</div></div>
+<div><table class="bt"><thead><tr><th>Criterion</th><th class='num'><span class="swatch" style="background:#8a6d3b"></span>qwen</th><th class='num'><span class="swatch" style="background:#b45309"></span>grok</th><th class='num'><span class="swatch" style="background:#5b21b6"></span>fable</th><th class='num'><span class="swatch" style="background:#166534"></span>sonnet</th></tr></thead><tbody><tr><td class='sc'>correctness</td><td class='num'>54</td><td class='num'>70</td><td class='num'>88</td><td class='num'>79</td></tr><tr><td class='sc'>root-cause</td><td class='num'>48</td><td class='num'>66</td><td class='num'>85</td><td class='num'>76</td></tr><tr><td class='sc'>tests</td><td class='num'>41</td><td class='num'>62</td><td class='num'>80</td><td class='num'>71</td></tr><tr><td class='sc'>clarity</td><td class='num'>68</td><td class='num'>74</td><td class='num'>90</td><td class='num'>85</td></tr><tr><td class='sc'>scope</td><td class='num'>59</td><td class='num'>71</td><td class='num'>87</td><td class='num'>82</td></tr></tbody></table>
+<div class="figcap"><b>Table 3b</b> — judge score by rubric criterion.</div></div>
+</div></div>
+<aside class="note"><span class="mk">¶</span> The spread between easy and hard is the honest measure:
+qwen −43, grok −25, sonnet −21, fable −17.<br><br><span class="mk">¶</span> <b>tests</b> is everyone's weakest
+criterion — agents still write assertions that agree with their own code.</aside>
+</div></section>
+<section><div class="cols"><div>
+<h2><span class="no">4</span>What a point costs</h2>
+<svg viewBox="0 0 560 300" width="560" height="300" xmlns="http://www.w3.org/2000/svg" role="img"><line x1="34" y1="270.0" x2="548" y2="270.0" stroke="#e7e1d4" stroke-width="1"/><text x="28" y="273.0" text-anchor="end" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">0</text><line x1="34" y1="218.0" x2="548" y2="218.0" stroke="#e7e1d4" stroke-width="1"/><text x="28" y="221.0" text-anchor="end" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">20</text><line x1="34" y1="166.0" x2="548" y2="166.0" stroke="#e7e1d4" stroke-width="1"/><text x="28" y="169.0" text-anchor="end" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">40</text><line x1="34" y1="114.0" x2="548" y2="114.0" stroke="#e7e1d4" stroke-width="1"/><text x="28" y="117.0" text-anchor="end" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">60</text><line x1="34" y1="62.0" x2="548" y2="62.0" stroke="#e7e1d4" stroke-width="1"/><text x="28" y="65.0" text-anchor="end" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">80</text><line x1="34" y1="10.0" x2="548" y2="10.0" stroke="#e7e1d4" stroke-width="1"/><text x="28" y="13.0" text-anchor="end" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">100</text><line x1="34.0" y1="10" x2="34.0" y2="270" stroke="#e7e1d4" stroke-width="1" stroke-dasharray="2,3"/><text x="34.0" y="283" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">0.00</text><line x1="162.5" y1="10" x2="162.5" y2="270" stroke="#e7e1d4" stroke-width="1" stroke-dasharray="2,3"/><text x="162.5" y="283" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">0.33</text><line x1="291.0" y1="10" x2="291.0" y2="270" stroke="#e7e1d4" stroke-width="1" stroke-dasharray="2,3"/><text x="291.0" y="283" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">0.65</text><line x1="419.5" y1="10" x2="419.5" y2="270" stroke="#e7e1d4" stroke-width="1" stroke-dasharray="2,3"/><text x="419.5" y="283" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">0.98</text><line x1="548.0" y1="10" x2="548.0" y2="270" stroke="#e7e1d4" stroke-width="1" stroke-dasharray="2,3"/><text x="548.0" y="283" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">1.30</text><circle cx="34.0" cy="82.8" r="4.5" fill="#8a6d3b" opacity="0.8"><title>coding/easy/csv-import-bug · qwen</title></circle><circle cx="64.9" cy="51.6" r="4.5" fill="#b45309" opacity="0.8"><title>coding/easy/csv-import-bug · grok</title></circle><circle cx="168.8" cy="28.2" r="4.5" fill="#5b21b6" opacity="0.8"><title>coding/easy/csv-import-bug · fable</title></circle><circle cx="127.5" cy="41.2" r="4.5" fill="#166534" opacity="0.8"><title>coding/easy/csv-import-bug · sonnet</title></circle><circle cx="34.0" cy="119.2" r="4.5" fill="#8a6d3b" opacity="0.8"><title>coding/medium/token-bucket-limiter · qwen</title></circle><circle cx="90.1" cy="72.4" r="4.5" fill="#b45309" opacity="0.8"><title>coding/medium/token-bucket-limiter · grok</title></circle><circle cx="279.1" cy="38.6" r="4.5" fill="#5b21b6" opacity="0.8"><title>coding/medium/token-bucket-limiter · fable</title></circle><circle cx="204.0" cy="59.4" r="4.5" fill="#166534" opacity="0.8"><title>coding/medium/token-bucket-limiter · sonnet</title></circle><circle cx="34.0" cy="181.6" r="4.5" fill="#8a6d3b" opacity="0.8"><title>coding/hard/order-pricing-refactor · qwen</title></circle><circle cx="143.5" cy="111.4" r="4.5" fill="#b45309" opacity="0.8"><title>coding/hard/order-pricing-refactor · grok</title></circle><circle cx="512.0" cy="67.2" r="4.5" fill="#5b21b6" opacity="0.8"><title>coding/hard/order-pricing-refactor · fable</title></circle><circle cx="365.5" cy="88.0" r="4.5" fill="#166534" opacity="0.8"><title>coding/hard/order-pricing-refactor · sonnet</title></circle><circle cx="34.0" cy="98.4" r="4.5" fill="#8a6d3b" opacity="0.8"><title>code-review/easy/clean-change · qwen</title></circle><circle cx="64.9" cy="64.6" r="4.5" fill="#b45309" opacity="0.8"><title>code-review/easy/clean-change · grok</title></circle><circle cx="168.8" cy="33.4" r="4.5" fill="#5b21b6" opacity="0.8"><title>code-review/easy/clean-change · fable</title></circle><circle cx="127.5" cy="46.4" r="4.5" fill="#166534" opacity="0.8"><title>code-review/easy/clean-change · sonnet</title></circle><circle cx="34.0" cy="142.6" r="4.5" fill="#8a6d3b" opacity="0.8"><title>code-review/medium/python-planted-bugs · qwen</title></circle><circle cx="90.1" cy="93.2" r="4.5" fill="#b45309" opacity="0.8"><title>code-review/medium/python-planted-bugs · grok</title></circle><circle cx="279.1" cy="51.6" r="4.5" fill="#5b21b6" opacity="0.8"><title>code-review/medium/python-planted-bugs · fable</title></circle><circle cx="204.0" cy="69.8" r="4.5" fill="#166534" opacity="0.8"><title>code-review/medium/python-planted-bugs · sonnet</title></circle><circle cx="34.0" cy="197.2" r="4.5" fill="#8a6d3b" opacity="0.8"><title>code-review/hard/ts-security · qwen</title></circle><circle cx="143.5" cy="129.6" r="4.5" fill="#b45309" opacity="0.8"><title>code-review/hard/ts-security · grok</title></circle><circle cx="512.0" cy="82.8" r="4.5" fill="#5b21b6" opacity="0.8"><title>code-review/hard/ts-security · fable</title></circle><circle cx="365.5" cy="101.0" r="4.5" fill="#166534" opacity="0.8"><title>code-review/hard/ts-security · sonnet</title></circle><circle cx="34.0" cy="59.4" r="4.5" fill="#8a6d3b" opacity="0.8"><title>docs/easy/cli-readme · qwen</title></circle><circle cx="64.9" cy="49.0" r="4.5" fill="#b45309" opacity="0.8"><title>docs/easy/cli-readme · grok</title></circle><circle cx="168.8" cy="25.6" r="4.5" fill="#5b21b6" opacity="0.8"><title>docs/easy/cli-readme · fable</title></circle><circle cx="127.5" cy="36.0" r="4.5" fill="#166534" opacity="0.8"><title>docs/easy/cli-readme · sonnet</title></circle><circle cx="34.0" cy="69.8" r="4.5" fill="#8a6d3b" opacity="0.8"><title>docs/easy/python-docstrings · qwen</title></circle><circle cx="64.9" cy="56.8" r="4.5" fill="#b45309" opacity="0.8"><title>docs/easy/python-docstrings · grok</title></circle><circle cx="168.8" cy="30.8" r="4.5" fill="#5b21b6" opacity="0.8"><title>docs/easy/python-docstrings · fable</title></circle><circle cx="127.5" cy="38.6" r="4.5" fill="#166534" opacity="0.8"><title>docs/easy/python-docstrings · sonnet</title></circle><circle cx="34.0" cy="114.0" r="4.5" fill="#8a6d3b" opacity="0.8"><title>docs/medium/architecture-doc · qwen</title></circle><circle cx="90.1" cy="85.4" r="4.5" fill="#b45309" opacity="0.8"><title>docs/medium/architecture-doc · grok</title></circle><circle cx="279.1" cy="46.4" r="4.5" fill="#5b21b6" opacity="0.8"><title>docs/medium/architecture-doc · fable</title></circle><circle cx="204.0" cy="62.0" r="4.5" fill="#166534" opacity="0.8"><title>docs/medium/architecture-doc · sonnet</title></circle><circle cx="34.0" cy="155.6" r="4.5" fill="#8a6d3b" opacity="0.8"><title>workflows/medium/write-review-revise · qwen</title></circle><circle cx="90.1" cy="106.2" r="4.5" fill="#b45309" opacity="0.8"><title>workflows/medium/write-review-revise · grok</title></circle><circle cx="279.1" cy="59.4" r="4.5" fill="#5b21b6" opacity="0.8"><title>workflows/medium/write-review-revise · fable</title></circle><circle cx="204.0" cy="77.6" r="4.5" fill="#166534" opacity="0.8"><title>workflows/medium/write-review-revise · sonnet</title></circle><text x="57.7" y="207.6" text-anchor="start" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">qwen — $0, local</text><text x="512.4" y="23.0" text-anchor="end" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">fable</text><text x="374.0" y="108.8" text-anchor="start" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">sonnet</text><text x="291" y="297" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">cost per run ($)</text><text x="10" y="140" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif" transform="rotate(-90 10 140)">score</text></svg>
+<div class="figcap"><b>Fig. 2</b> — cost per run against final score, one mark per benchmark × subject.
+Fable's six points over Sonnet cost $3.84 a run of the suite.</div>
+</div>
+<aside class="note"><span class="mk">¶</span> Qwen is a vertical line at zero: a local card and patience.
+<br><br><span class="mk">¶</span> The economical frontier runs qwen → grok → sonnet → fable; nothing sits above it.</aside>
+</div></section>
+<section><div class="cols"><div>
+<h2><span class="no">5</span>Do the judges agree? <span class="badge blind">blind</span></h2>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:34px;align-items:start">
+<div><svg viewBox="0 0 470 170" width="470" height="170" xmlns="http://www.w3.org/2000/svg" role="img"><line x1="58.0" y1="8" x2="58.0" y2="146" stroke="#e7e1d4" stroke-width="1"/><text x="58.0" y="160" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">30</text><line x1="114.3" y1="8" x2="114.3" y2="146" stroke="#e7e1d4" stroke-width="1"/><text x="114.3" y="160" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">40</text><line x1="170.6" y1="8" x2="170.6" y2="146" stroke="#e7e1d4" stroke-width="1"/><text x="170.6" y="160" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">50</text><line x1="226.9" y1="8" x2="226.9" y2="146" stroke="#e7e1d4" stroke-width="1"/><text x="226.9" y="160" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">60</text><line x1="283.2" y1="8" x2="283.2" y2="146" stroke="#e7e1d4" stroke-width="1"/><text x="283.2" y="160" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">70</text><line x1="339.5" y1="8" x2="339.5" y2="146" stroke="#e7e1d4" stroke-width="1"/><text x="339.5" y="160" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">80</text><line x1="395.8" y1="8" x2="395.8" y2="146" stroke="#e7e1d4" stroke-width="1"/><text x="395.8" y="160" text-anchor="middle" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">90</text><text x="48" y="28.0" text-anchor="end" font-size="13" fill="#1c1917" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">qwen</text><line x1="193.7" y1="24.0" x2="235.4" y2="24.0" stroke="#6e675b" stroke-width="1.5"/><circle cx="193.7" cy="24.0" r="4.5" fill="#1c1917"><title>fable-j: 54.1</title></circle><circle cx="235.4" cy="24.0" r="4.5" fill="none" stroke="#a03123" stroke-width="2"><title>gpt54-j: 61.5</title></circle><text x="244.4" y="28.0" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">Δ7.4</text><text x="48" y="62.0" text-anchor="end" font-size="13" fill="#1c1917" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">grok</text><line x1="230.9" y1="58.0" x2="265.2" y2="58.0" stroke="#6e675b" stroke-width="1.5"/><circle cx="265.2" cy="58.0" r="4.5" fill="#1c1917"><title>fable-j: 66.8</title></circle><circle cx="230.9" cy="58.0" r="4.5" fill="none" stroke="#a03123" stroke-width="2"><title>gpt54-j: 60.7</title></circle><text x="274.2" y="62.0" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">Δ6.1</text><text x="48" y="96.0" text-anchor="end" font-size="13" fill="#1c1917" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">fable</text><line x1="356.4" y1="92.0" x2="380.1" y2="92.0" stroke="#6e675b" stroke-width="1.5"/><circle cx="380.1" cy="92.0" r="4.5" fill="#1c1917"><title>fable-j: 87.2</title></circle><circle cx="356.4" cy="92.0" r="4.5" fill="none" stroke="#a03123" stroke-width="2"><title>gpt54-j: 83.0</title></circle><text x="389.1" y="96.0" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">Δ4.2</text><text x="48" y="130.0" text-anchor="end" font-size="13" fill="#1c1917" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">sonnet</text><line x1="310.8" y1="126.0" x2="339.0" y2="126.0" stroke="#6e675b" stroke-width="1.5"/><circle cx="339.0" cy="126.0" r="4.5" fill="#1c1917"><title>fable-j: 79.9</title></circle><circle cx="310.8" cy="126.0" r="4.5" fill="none" stroke="#a03123" stroke-width="2"><title>gpt54-j: 74.9</title></circle><text x="348.0" y="130.0" font-size="12" fill="#6e675b" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif">Δ5.0</text></svg><div class="figcap"><b>Fig. 3</b> — judge score per judged subject: ● fable-j, ○ gpt54-j.</div></div>
+<div><table class="bt"><thead><tr><th>Largest disagreements</th><th class="num">fable-j</th><th class="num">gpt54-j</th><th class="num">|Δ|</th></tr></thead>
+<tbody><tr><td>ts-security<br><span class='small'><span class="swatch" style="background:#8a6d3b"></span>qwen</span></td><td class='num'>35</td><td class='num'>53</td><td class='num neg'><b>18.0</b></td></tr><tr><td>write-review-revise<br><span class='small'><span class="swatch" style="background:#b45309"></span>grok</span></td><td class='num'>71</td><td class='num'>57</td><td class='num neg'><b>14.3</b></td></tr><tr><td>architecture-doc<br><span class='small'><span class="swatch" style="background:#166534"></span>sonnet</span></td><td class='num'>72</td><td class='num'>82</td><td class='num neg'><b>10.0</b></td></tr><tr><td>order-pricing-refactor<br><span class='small'><span class="swatch" style="background:#b45309"></span>grok</span></td><td class='num'>50</td><td class='num'>43</td><td class='num neg'><b>7.1</b></td></tr></tbody></table>
+<div class="figcap"><b>Table 4</b> — gpt54-j is kinder to qwen, harsher on grok's workflow run.</div></div>
+</div></div>
+<aside class="note"><span class="mk">¶</span> Panel mean |Δ| is <b>5.7</b> — fine for ranking, too wide to trust
+a single judge on a single run. Identities are stripped before judging.</aside>
+</div></section>
+<div class="footer"><span>bench — field reports over experiment-runs/</span><span>candidate C · “Field Report”</span>
+<span style="margin-left:auto"><a href="../index.html">mockups index</a></span></div>
+</div></body></html>

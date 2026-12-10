@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench · subject editor</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:dark}
+body{font:12.5px/1.5 ui-monospace,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;
+ background:#0b0e14;color:#c8d3e0;padding:0 0 34px}
+a{color:#56d4dd;text-decoration:none}a:hover{text-decoration:underline}
+.topbar{display:flex;gap:10px;align-items:center;background:#0e131c;border-bottom:1px solid #273246;
+ padding:7px 14px;position:sticky;top:0;z-index:10}
+.topbar .pr{color:#4ae168}.topbar .sep{color:#3b4860}.topbar b{color:#e8eef6}
+.topbar .right{margin-left:auto;color:#788598;font-size:11.5px;display:flex;gap:14px}
+.tabsnav{display:flex;gap:4px;margin-left:22px}
+.tabsnav a{padding:2px 10px;border:1px solid transparent;color:#788598;border-radius:3px}
+.tabsnav a.active{border-color:#273246;background:#131a26;color:#e8eef6}
+.wrap{padding:14px;max-width:1600px;margin:0 auto}
+.cols{display:grid;gap:12px}
+.panel{position:relative;border:1px solid #273246;background:#0e131c;padding:16px 12px 12px;border-radius:2px}
+.panel>h2{position:absolute;top:-8px;left:10px;background:#0b0e14;padding:0 7px;font-size:11px;
+ font-weight:400;color:#788598;letter-spacing:.04em}
+.panel>h2 b{color:#c8d3e0}
+.panel .corner{position:absolute;top:-8px;right:10px;background:#0b0e14;padding:0 7px;font-size:11px;color:#596880}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th{color:#596880;font-weight:400;text-align:left;padding:3px 8px;border-bottom:1px solid #273246;
+ font-size:11px;letter-spacing:.04em;white-space:nowrap}
+td{padding:3px 8px;vertical-align:top;white-space:nowrap}
+tbody tr:nth-child(even){background:rgba(255,255,255,.022)}
+tbody tr:hover{background:#15202e}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+th.num{text-align:right}
+.dim{color:#788598}.xdim{color:#596880}
+.g{color:#4ae168}.r{color:#ff6b6b}.y{color:#e5c07b}.c{color:#56d4dd}.b{color:#61afef}.m{color:#c678dd}
+.bright{color:#e8eef6}
+.bar{letter-spacing:-1px}
+.kv{display:flex;gap:18px;flex-wrap:wrap;padding:8px 2px;font-size:12.5px}
+.kv span i{font-style:normal;color:#596880;margin-right:6px}
+.kv b{color:#e8eef6;font-weight:600}
+.sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.hm td{text-align:center;border:1px solid #0b0e14;font-variant-numeric:tabular-nums;padding:3px 6px}
+.hm td.rowh{text-align:left;background:transparent;white-space:nowrap}
+.lvl{color:#596880}
+.status{position:fixed;bottom:0;left:0;right:0;background:#131a26;border-top:1px solid #273246;
+ display:flex;gap:18px;padding:5px 14px;font-size:11.5px;color:#788598;z-index:10}
+.status b{color:#c8d3e0;font-weight:600}
+.status .right{margin-left:auto}
+.key{background:#273246;color:#c8d3e0;border-radius:3px;padding:0 5px;margin-right:4px}
+.prompt{color:#4ae168;margin:2px 0 12px;font-size:12.5px}
+.prompt::before{content:'$ ';color:#596880}
+.pill{border:1px solid #273246;border-radius:3px;padding:0 6px;font-size:11px;color:#788598}
+.pill.err{border-color:#5c2b2b;color:#ff6b6b;background:#1d1113}
+.pill.ok{border-color:#28503a;color:#4ae168}
+.pill.warn{border-color:#55492a;color:#e5c07b}
+.pill.run{border-color:#274a66;color:#61afef}
+.blind{border:1px solid #55492a;color:#e5c07b;border-radius:3px;padding:0 6px;font-size:10px}
+.delta-g{color:#4ae168}.delta-r{color:#ff6b6b}.delta-0{color:#596880}
+.tabrow{display:flex;gap:6px;margin-bottom:10px}
+.tabrow button{font:inherit;background:none;border:1px solid #273246;color:#788598;padding:2px 10px;cursor:pointer;border-radius:3px}
+.tabrow button.active{background:#1b2535;color:#e8eef6;border-color:#3b4860}
+.tabpane{display:none}.tabpane.active{display:block}
+pre{font:inherit;line-height:1.55}
+.tr .who{display:inline-block;width:62px;color:#596880}
+.tr .turn{display:flex;gap:0;padding:4px 2px;border-bottom:1px dashed #1b2535}
+.tr .body{white-space:pre-wrap;flex:1}
+.who-agent{color:#61afef}.who-user{color:#e5c07b}.who-tool{color:#4ae168}
+.diff .add{color:#4ae168;background:rgba(74,225,104,.07)}
+.diff .del{color:#ff6b6b;background:rgba(255,107,107,.07)}
+.diff .hunk{color:#56d4dd}
+.diff .meta{color:#c678dd}
+.diff span{display:block;padding:0 8px}
+input,select{font:inherit;background:#0b0e14;color:#c8d3e0;border:1px solid #273246;border-radius:3px;padding:3px 8px}
+input:focus,select:focus{outline:1px solid #56d4dd}
+.f-err input,.f-err select{border-color:#ff6b6b;background:#160f11}
+.lbl{color:#596880;font-size:11px;display:block;margin-bottom:2px;letter-spacing:.04em}
+.fld{display:flex;flex-direction:column;margin-bottom:10px}
+.frow{display:flex;gap:14px;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid #273246;border-radius:3px;overflow:hidden}
+.seg b{background:#1b2535;color:#e8eef6;padding:2px 10px;font-weight:400}
+.seg span{padding:2px 10px;color:#596880}
+.check{color:#4ae168}
+.uncheck{color:#3b4860}
+.btn{font:inherit;border:1px solid #273246;background:#131a26;color:#c8d3e0;padding:4px 12px;cursor:pointer;border-radius:3px}
+.btn.run{background:#10301d;border-color:#28503a;color:#4ae168;font-weight:600}
+.btn.run[disabled]{opacity:.5;cursor:not-allowed}
+.btn.dash{border-style:dashed;color:#788598;background:none}
+.ovr{color:#e5c07b}
+.err-line{background:rgba(255,107,107,.1);box-shadow:inset 2px 0 0 #ff6b6b}
+.yl{display:block;padding:0 8px}
+.yl .ln{display:inline-block;width:34px;color:#3b4860;text-align:right;padding-right:12px;user-select:none}
+.yk{color:#56d4dd}.ys{color:#e5c07b}.yc{color:#596880}
+.probe{margin-top:8px;border-top:1px dashed #273246;padding-top:8px}
+.probe div{padding:1px 0}
+.spin{color:#61afef;animation:none}
+.listbox{position:absolute;z-index:20;background:#131a26;border:1px solid #3b4860;min-width:100%;
+ box-shadow:0 10px 24px rgba(0,0,0,.5);border-radius:3px}
+.listbox div{padding:3px 10px;white-space:nowrap}
+.listbox div.hov{background:#1f2d42;color:#e8eef6}
+.listbox .cap{border-top:1px solid #273246;color:#596880;font-size:11px}
+.combo{position:relative;display:inline-block}
+.mill{display:grid;grid-template-columns:150px 120px 1fr;border:1px solid #273246;min-height:280px}
+.mill .col{border-right:1px solid #273246;padding:4px}
+.mill .col:last-child{border-right:none;padding:8px}
+.mill .it{padding:2px 8px;display:flex;justify-content:space-between;color:#9aa8bc}
+.mill .it.sel{background:#1b2535;color:#e8eef6}
+.mill .n{color:#596880}
+.bopt{border:1px solid transparent;padding:6px 8px;display:flex;gap:8px;border-radius:2px}
+.bopt.on{border-color:#28503a;background:rgba(74,225,104,.05)}
+.bopt .d{color:#788598;white-space:normal}
+</style></head>
+<body>
+<div class="topbar"><span class="pr">bench</span><span class="sep">▸</span><b>edit</b><span class='sep'>▸</span>subject: sonnet
+ <nav class="tabsnav"><a href="experiments.html">experiments</a><a href="compare.html">compare</a><a class="active" href="runner.html">run</a></nav>
+ <span class="right"><span>candidate B · console</span><span><a href="../index.html">index</a></span><span>19:32:08</span></span>
+</div>
+<div class="wrap">
+<div class="prompt">bench edit experiments/quad-eval.yaml <span class="dim"># subject editor + benchmark browser</span></div>
+<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
+<div class="panel" style="max-width:460px"><h2>─ edit subject: sonnet ─</h2><span class="corner">defaults.subjects[3]</span>
+ <div class="fld"><span class="lbl">harness</span><select><option>omp</option><option selected>claude</option><option>codex</option><option>kiro</option><option>command</option></select>
+  <span class="xdim">switching harness reloads models + agents</span></div>
+ <div class="fld f-err combo" style="display:flex"><span class="lbl">model <span class="r">✘ not reported by claude</span></span>
+  <input value="sonet" style="width:100%">
+  <div class="listbox" style="top:100%;left:0;right:0"><div class='hov'>▸ sonnet</div><div>&nbsp;&nbsp;opus</div><div>&nbsp;&nbsp;haiku</div>
+   <div class="cap">models reported by `claude` · 2 min ago</div></div>
+ </div>
+ <div class="fld" style="margin-top:112px"><span class="lbl">agent</span><select style="width:100%"><option selected>base agent (none)</option><option>code-reviewer</option><option>test-writer</option></select>
+  <span class="xdim">installed agents of `claude`</span></div>
+ <div class="fld"><span class="lbl">thinking</span><select style="width:100%"><option>off</option><option selected>extended</option></select>
+  <span class="xdim">levels supported by `sonnet`</span></div>
+ <div class="fld"><span class="lbl">label</span><input value="sonnet" style="width:100%"></div>
+ <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn">esc cancel</button><button class="btn run">↵ save</button></div>
+</div>
+<div class="panel" style="flex:1;min-width:580px"><h2>─ add tests: area ▸ level ▸ benchmark ─</h2><span class="corner">space toggles · ↵ adds</span>
+ <div class="mill">
+  <div class="col"><div class='it'><span>coding/</span><span class='n'>3</span></div><div class='it'><span>code-review/</span><span class='n'>3</span></div><div class='it sel'><span>docs/</span><span class='n'>3</span></div><div class='it'><span>workflows/</span><span class='n'>1</span></div></div>
+  <div class="col"><div class='it sel'><span>easy/</span><span class='n'>2</span></div><div class='it'><span>medium/</span><span class='n'>1</span></div></div>
+  <div class="col"><div class="bopt on"><span class='check'>[x]</span><div><div class="bright">docs/easy/cli-readme</div>
+<div class="d"><b>Write a README for a small CLI</b> — A README from --help output and the source. Checks verify every flag is documented and examples run.</div><div style="margin-top:3px"><span class='pill'>docs</span></div></div></div><div class="bopt on"><span class='check'>[x]</span><div><div class="bright">docs/easy/python-docstrings</div>
+<div class="d"><b>Add docstrings to a Python module</b> — Docstrings that state behavior, not implementation. The rubric punishes restating the code.</div><div style="margin-top:3px"><span class='pill'>python</span> <span class='pill'>docs</span></div></div></div></div>
+ </div>
+ <div style="display:flex;margin-top:8px"><span class="dim">2 selected — new tests inherit defaults</span>
+ <button class="btn run" style="margin-left:auto">↵ add 2 tests</button></div>
+</div></div>
+<div class="dim" style="margin-top:10px">back to <a href="runner.html">the editor</a></div>
+</div>
+<div class="status"><span><span class="key">tab</span>next field</span><span><span class="key">↑↓</span>choose model</span><span><span class="key">↵</span>save</span><span><span class="key">esc</span>cancel</span><span class="right"><b>bench</b> 0.4.2 · experiment-runs/ · 12 Dec 2026</span></div>
+</body></html>

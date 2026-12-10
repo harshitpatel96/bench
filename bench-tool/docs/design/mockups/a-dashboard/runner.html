@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Run — quad-eval.yaml — bench</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:light}
+body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  background:#f4f5f7;color:#111827;-webkit-font-smoothing:antialiased}
+a{color:#4f46e5;text-decoration:none}a:hover{text-decoration:underline}
+.layout{display:flex;min-height:100vh}
+.side{width:200px;background:#ffffff;border-right:1px solid #e6e8ee;padding:18px 12px;flex-shrink:0;
+  display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh}
+.brand{font-weight:800;font-size:17px;letter-spacing:-.02em;padding:4px 10px 14px;display:flex;align-items:center;gap:8px}
+.brand .logo{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#4f46e5,#9333ea);
+  display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:900}
+.nav{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:8px;color:#4b5563;font-weight:500}
+.nav svg{flex-shrink:0}
+.nav.active{background:#eef2ff;color:#4338ca;font-weight:600}
+.nav:hover{background:#f3f4f6;text-decoration:none}
+.side .foot{margin-top:auto;font-size:11px;color:#9ca3af;padding:10px}
+main{flex:1;padding:22px 26px;max-width:1460px}
+.crumbs{font-size:12.5px;color:#6b7280;margin-bottom:6px}
+.crumbs b{color:#111827;font-weight:600}
+h1{font-size:21px;letter-spacing:-.01em;margin-bottom:2px}
+.sub{color:#6b7280;font-size:13px;margin-bottom:16px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 18px}
+.chip{background:#fff;border:1px solid #e6e8ee;border-radius:999px;padding:3px 11px;font-size:12px;color:#374151}
+.chip b{color:#111827}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
+.card{background:#fff;border:1px solid #e6e8ee;border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.card h2{font-size:13px;font-weight:600;color:#374151;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.card h2 .hint{font-weight:400;color:#9ca3af;font-size:11.5px;margin-left:auto}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:14px}
+.kpi .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#6b7280}
+.kpi .val{font-size:26px;font-weight:700;letter-spacing:-.02em;margin:2px 0}
+.kpi .trend{font-size:12px;color:#6b7280;display:flex;align-items:center;gap:6px}
+.up{color:#047857}.down{color:#b91c1c}.flat{color:#6b7280}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:#6b7280;font-weight:600;
+  text-align:left;padding:7px 10px;border-bottom:1px solid #e6e8ee;white-space:nowrap}
+td{padding:7px 10px;border-bottom:1px solid #f1f2f5;vertical-align:middle;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#fafbfe}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+th.num{text-align:right}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:99px;margin-right:6px;vertical-align:1px}
+.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:11.5px;font-weight:600}
+.p-ok{background:#ecfdf5;color:#047857}.p-warn{background:#fffbeb;color:#b45309}
+.p-bad{background:#fef2f2;color:#b91c1c}.p-run{background:#eff6ff;color:#1d4ed8}
+.p-mut{background:#f3f4f6;color:#4b5563}
+.bar{height:8px;border-radius:99px;background:#eef0f4;overflow:hidden;display:flex}
+.bar i{display:block;height:100%}
+.sbar{display:flex;align-items:center;gap:10px}
+.sbar .name{width:64px;font-weight:600;white-space:nowrap;flex-shrink:0}
+.sbar .track{flex:1;height:16px;border-radius:5px;background:#f1f2f5;overflow:hidden;display:flex}
+.sbar .track i{height:100%}
+.sbar .v{width:44px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.sbar .d{width:52px;text-align:right;font-size:11.5px;font-variant-numeric:tabular-nums}
+.legend{display:flex;gap:14px;font-size:11.5px;color:#6b7280;margin-top:10px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.hm td{padding:4px 6px;text-align:center;border:2px solid #fff;border-radius:6px;font-weight:600;
+  font-variant-numeric:tabular-nums;font-size:12.5px}
+.hm td.rowh{text-align:left;font-weight:500;background:#fff;border:none;font-size:12.5px;padding-right:10px}
+.hm .lv{display:inline-block;font-size:10px;font-weight:700;border-radius:4px;padding:0 5px;margin-right:6px;
+  text-transform:uppercase;letter-spacing:.03em}
+.lv-easy{background:#eef2ff;color:#4338ca}.lv-medium{background:#fef3c7;color:#92400e}.lv-hard{background:#fee2e2;color:#991b1b}
+.hm .sp{display:block;font-size:9.5px;font-weight:400;color:#4b5563;opacity:.75}
+.critrow{display:grid;grid-template-columns:86px repeat(4,1fr);gap:8px;align-items:center;margin-bottom:9px;font-size:12px}
+.critrow .cl{color:#374151;font-weight:500}
+.minibar{height:14px;background:#f1f2f5;border-radius:4px;position:relative;overflow:hidden}
+.minibar i{position:absolute;inset:0 auto 0 0;border-radius:4px}
+.minibar span{position:absolute;left:6px;top:0;font-size:10.5px;line-height:14px;color:#fff;font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.dl{display:flex;flex-direction:column;gap:7px;font-size:12.5px}
+.dl .row{display:flex;justify-content:space-between;gap:10px}
+.dl .row .k{color:#6b7280}
+.delta{font-variant-numeric:tabular-nums;font-weight:600}
+.cell-d{text-align:center;font-weight:600;font-variant-numeric:tabular-nums;border-radius:6px;border:2px solid #fff}
+.reg{outline:2px solid #ef4444;outline-offset:-2px}
+.btn{display:inline-flex;align-items:center;gap:7px;border:1px solid #e6e8ee;background:#fff;color:#374151;
+  border-radius:8px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer}
+.btn.primary{background:#4f46e5;border-color:#4f46e5;color:#fff}
+.btn.big{width:100%;justify-content:center;padding:11px;font-size:14px}
+.btn.ghost{border-style:dashed;color:#6b7280;background:transparent}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.tabs{display:flex;gap:2px;border-bottom:1px solid #e6e8ee;margin-bottom:14px}
+.tab{padding:8px 14px;font-size:13px;font-weight:600;color:#6b7280;border:none;background:none;cursor:pointer;
+  border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab.active{color:#4338ca;border-bottom-color:#4f46e5}
+.tabpane{display:none}.tabpane.active{display:block}
+.field{display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.field label{font-size:11px;font-weight:600;color:#6b7280;text-transform:uppercase;letter-spacing:.05em}
+.field input,.field select,.field textarea{border:1px solid #d7dae0;border-radius:8px;padding:7px 10px;font:inherit;
+  font-size:13px;background:#fff;color:#111827}
+.field input:focus,.field select:focus{outline:2px solid #c7d2fe;border-color:#818cf8}
+.field.err input,.field.err select{border-color:#ef4444;background:#fef2f2}
+.field .emsg{color:#b91c1c;font-size:11.5px}
+.fgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.section{margin-bottom:20px}
+.section>h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#6b7280;margin-bottom:10px;
+  display:flex;align-items:center;gap:8px}
+.section>h3 .hint{font-weight:400;text-transform:none;letter-spacing:0;color:#9ca3af;font-size:11.5px;margin-left:auto}
+.subjrow{display:flex;align-items:center;gap:10px;border:1px solid #e6e8ee;border-radius:10px;padding:8px 12px;margin-bottom:8px;background:#fff}
+.subjrow.err{border-color:#ef4444;background:#fff5f5}
+.subjrow .lbl{font-weight:700;width:64px}
+.subjrow .meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex:1}
+.subjrow .edit{margin-left:auto;color:#6b7280;border:1px solid #e6e8ee;border-radius:7px;padding:3px 9px;font-size:12px;background:#fff;cursor:pointer}
+.tag{background:#f3f4f6;border-radius:6px;padding:1px 7px;font-size:11.5px;color:#4b5563}
+.tag.model{font-family:ui-monospace,Menlo,monospace;font-size:11px}
+.blind{background:#111827;color:#fbbf24;border-radius:6px;padding:1px 8px;font-size:10.5px;font-weight:700;letter-spacing:.04em}
+.toggle{width:30px;height:17px;border-radius:99px;background:#d1d5db;position:relative;display:inline-block;vertical-align:middle}
+.toggle i{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:99px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.toggle.on{background:#4f46e5}.toggle.on i{left:auto;right:2px}
+.seg{display:inline-flex;border:1px solid #d7dae0;border-radius:8px;overflow:hidden;font-size:12px}
+.seg b{padding:4px 11px;background:#eef2ff;color:#4338ca;font-weight:600}
+.seg span{padding:4px 11px;color:#6b7280;background:#fff}
+.ovr{color:#92400e;background:#fef3c7;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:600}
+.inh{color:#9ca3af;font-size:11.5px}
+.reset{border:none;background:none;color:#6b7280;cursor:pointer;font-size:13px}
+tr.ovrrow td:first-child{box-shadow:inset 3px 0 0 #f59e0b}
+tr.errrow{background:#fef2f2}
+tr.errrow td:first-child{box-shadow:inset 3px 0 0 #ef4444}
+.errnote{color:#b91c1c;font-size:11.5px;padding:2px 10px 8px;display:block}
+.banner{display:flex;gap:10px;align-items:flex-start;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;
+  border-radius:10px;padding:10px 14px;font-size:12.5px;margin-bottom:14px}
+.banner .fix{margin-left:auto;white-space:nowrap;border:1px solid #fca5a5;border-radius:7px;background:#fff;
+  color:#b91c1c;padding:3px 10px;font-size:12px;font-weight:600;cursor:pointer}
+.problems{display:flex;flex-direction:column;gap:6px;font-size:12.5px;margin-top:12px}
+.problems .p{display:flex;gap:8px;align-items:baseline}
+.problems .loc{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:#6b7280;background:#f3f4f6;border-radius:5px;padding:1px 6px}
+pre.yaml{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.65;
+  background:#0f172a;color:#e2e8f0;border-radius:10px;padding:14px 0;overflow-x:auto}
+pre.yaml .ln{display:inline-block;width:40px;text-align:right;padding-right:14px;color:#475569;user-select:none}
+pre.yaml .l{display:block;padding:0 14px 0 0}
+pre.yaml .l.bad{background:rgba(239,68,68,.16);box-shadow:inset 3px 0 0 #ef4444}
+pre.yaml .k{color:#7dd3fc}.yaml .s{color:#fcd34d}.yaml .c{color:#64748b}
+.prog{height:10px;border-radius:99px;background:#eef0f4;overflow:hidden;margin:8px 0}
+.prog i{display:block;height:100%;background:linear-gradient(90deg,#4f46e5,#7c3aed);border-radius:99px}
+.runline{display:flex;gap:8px;align-items:center;font-size:12.5px;padding:5px 0;border-bottom:1px dashed #f1f2f5}
+.runline:last-child{border-bottom:none}
+.runline .b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spin{width:10px;height:10px;border-radius:99px;border:2px solid #c7d2fe;border-top-color:#4f46e5;flex-shrink:0}
+.ok{color:#047857;font-weight:700}.fail{color:#b91c1c;font-weight:700}
+.tr-row{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid #f1f2f5;font-size:13px}
+.tr-row:last-child{border-bottom:none}
+.tr-who{width:56px;flex-shrink:0;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding-top:2px}
+.w-user{color:#6b7280}.w-agent{color:#4338ca}.w-tool{color:#047857}
+.tr-body{white-space:pre-wrap;color:#1f2937}
+.tr-body.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px;background:#f8fafc;border:1px solid #eef0f4;border-radius:8px;padding:8px 10px}
+pre.diff{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.6;overflow-x:auto;border:1px solid #eef0f4;border-radius:10px}
+pre.diff .l{display:block;padding:0 12px}
+pre.diff .add{background:#ecfdf5;color:#065f46}
+pre.diff .del{background:#fef2f2;color:#991b1b}
+pre.diff .hunk{background:#eff6ff;color:#1d4ed8}
+pre.diff .meta{color:#6b7280;font-weight:700}
+.listbox{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);background:#fff;border:1px solid #d7dae0;
+  border-radius:10px;box-shadow:0 12px 30px rgba(16,24,40,.16);overflow:hidden}
+.listbox .opt{padding:8px 12px;font-size:13px;display:flex;gap:8px;align-items:center}
+.listbox .opt.hov{background:#eef2ff}
+.listbox .opt .mono{font-size:12px}
+.listbox .cap{font-size:11px;color:#6b7280;background:#f8fafc;padding:6px 12px;border-top:1px solid #eef0f4}
+.combo{position:relative}
+.browser{display:grid;grid-template-columns:150px 130px 1fr;gap:0;border:1px solid #e6e8ee;border-radius:10px;overflow:hidden;min-height:300px}
+.browser .col{border-right:1px solid #eef0f4;padding:6px;display:flex;flex-direction:column;gap:2px}
+.browser .col:last-child{border-right:none;padding:10px}
+.browser .item{padding:6px 10px;border-radius:7px;font-size:12.5px;color:#374151;display:flex;justify-content:space-between;gap:8px}
+.browser .item .n{color:#9ca3af;font-size:11px}
+.browser .item.sel{background:#eef2ff;color:#4338ca;font-weight:600}
+.bench-opt{display:flex;gap:10px;padding:9px 10px;border-radius:8px;border:1px solid transparent;align-items:flex-start}
+.bench-opt.checked{background:#f5f7ff;border-color:#c7d2fe}
+.bench-opt input{margin-top:3px}
+.bench-opt .t{font-weight:600;font-size:12.5px}
+.bench-opt .r{font-size:11.5px;color:#6b7280;margin-top:1px}
+.footer-note{margin-top:22px;font-size:11.5px;color:#9ca3af}
+</style></head>
+<body><div class="layout">
+<aside class="side">
+  <div class="brand"><span class="logo">b</span>bench</div>
+  <a class="nav" href="experiments.html"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10l9-7 9 7v10a1 1 0 01-1 1h-5v-7h-6v7H4a1 1 0 01-1-1z"/></svg>Experiments</a><a class="nav" href="compare.html"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v18M16 3v18M3 8h5M3 16h5M16 8h5M16 16h5"/></svg>Compare</a><a class="nav active" href="runner.html"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3l14 9-14 9z"/></svg>Run</a>
+  <div class="foot">candidate A · Metrics<br><a href="../index.html">mockups index</a></div>
+</aside>
+<main>
+<div class="crumbs"><a href="experiments.html">Experiments</a> / <b>Run</b></div>
+
+<h1>Run an experiment</h1>
+<div class="sub"><span class="mono">experiments/quad-eval.yaml</span> · form and YAML stay in sync — edits land in both. <a href="runner-editor.html">subject editor &amp; benchmark browser →</a></div>
+<div class="grid">
+ <div class="card" style="grid-column:span 8">
+  <div class="tabs">
+   <button class="tab active" data-tabbtn="ed" onclick="tab('ed','pane-form',this)">Form</button>
+   <button class="tab" data-tabbtn="ed" onclick="tab('ed','pane-yaml',this)">YAML</button>
+   <span style="margin-left:auto" class="pill p-bad">3 problems</span>
+  </div>
+  <div class="tabpane active" id="pane-form" data-tabgroup="ed">
+<div class="banner"><span>⚠</span><span><b>Unknown field `paralel`</b> (yaml line 3) — the form cannot show it. Did you mean <span class="mono">parallel</span>?</span><button class="fix">Rename → parallel</button></div>
+<div class="section"><h3>Experiment</h3>
+ <div class="fgrid">
+  <div class="field"><label>Name</label><input value="quad-eval"></div>
+  <div class="field" style="grid-column:span 2"><label>Description</label><input value="Qwen, Grok, Fable, and Sonnet across every area."></div>
+  <div class="field"><label>Repeats</label><input type="number" value="2"></div>
+ </div></div>
+<div class="section"><h3>Default subjects <span class="hint">each test runs once per subject</span></h3>
+ <div class="subjrow">
+ <i class="dot" style="background:#0284c7"></i><span class="lbl">qwen</span>
+ <span class="meta"><span class="tag">omp</span><span class="tag model">devdesk-gpu/qwen4-35b-a3b</span>
+ <span class="tag">free-developer</span><span class="tag">thinking: high</span></span>
+ <button class="edit">✎ edit</button>
+</div><div class="subjrow">
+ <i class="dot" style="background:#d97706"></i><span class="lbl">grok</span>
+ <span class="meta"><span class="tag">omp</span><span class="tag model">kiro/grok-4.7</span>
+ <span class="tag">grok</span><span class="tag">thinking: high</span></span>
+ <button class="edit">✎ edit</button>
+</div><div class="subjrow">
+ <i class="dot" style="background:#7c3aed"></i><span class="lbl">fable</span>
+ <span class="meta"><span class="tag">omp</span><span class="tag model">bedrock-dual/global.anthropic.claude-fable-5</span>
+ <span class="tag">base agent (none)</span><span class="tag">thinking: auto</span></span>
+ <button class="edit">✎ edit</button>
+</div><div class="subjrow err">
+ <i class="dot" style="background:#059669"></i><span class="lbl">sonnet</span>
+ <span class="meta"><span class="tag">claude</span><span class="tag model">sonet</span>
+ <span class="tag">base agent (none)</span><span class="tag">thinking: extended</span><div class="emsg" style="width:100%;color:#b91c1c;font-size:11.5px">harness `claude` reports no model `sonet` — closest: `sonnet`</div></span>
+ <button class="edit">✎ edit</button>
+</div><button class="btn ghost">+ Add subject</button></div>
+<div class="section"><h3>Judges <span class="blind">BLIND</span> <span class="hint">panel of 2 — subject identities are stripped before judging</span></h3>
+ <div class="subjrow">
+ <i class="dot" style="background:#7c3aed"></i><span class="lbl">fable-j</span>
+ <span class="meta"><span class="tag">omp</span><span class="tag model">bedrock-dual/global.anthropic.claude-fable-5</span>
+ <span class="tag">base agent (none)</span></span>
+ <button class="edit">✎ edit</button>
+</div><div class="subjrow">
+ <i class="dot" style="background:#9ca3af"></i><span class="lbl">gpt54-j</span>
+ <span class="meta"><span class="tag">codex</span><span class="tag model">openai.gpt-5.4</span>
+ <span class="tag">base agent (none)</span></span>
+ <button class="edit">✎ edit</button>
+</div><button class="btn ghost">+ Add judge</button></div>
+<div class="section"><h3>Execution defaults</h3>
+ <div class="fgrid">
+  <div class="field"><label>Sandbox</label><span class="seg"><b>none</b><span>docker</span></span></div>
+  <div class="field"><label>Judge sandbox</label><span class="seg"><b>none</b><span>docker</span></span></div>
+  <div class="field"><label>Image</label><input class="mono" value="bench-sandbox:base"></div>
+  <div class="field"><label>Timeout ×</label><input type="number" value="1.0" step="0.5"></div>
+  <div class="field"><label>Retries</label><input type="number" value="1"></div>
+  <div class="field" style="grid-column:span 3"><label>Scoring — checks 0.5 · judge 0.5</label>
+   <div class="bar" style="height:10px;margin-top:8px"><i style="width:50%;background:#4f46e5"></i><i style="width:50%;background:#a5b4fc"></i></div></div>
+ </div></div>
+<div class="section"><h3>Tests <span class="hint">10 tests · 1 disabled · 3 with overrides</span></h3>
+ <table><thead><tr><th>Benchmark</th><th style="text-align:center">Enabled</th><th>Sandbox</th>
+<th>Judge sandbox</th><th>Timeout</th><th>Overrides</th><th></th></tr></thead><tbody><tr class=""><td><span class="hm"><span class="lv lv-easy">e</span></span><span class="mono">coding/easy/csv-import-bug</span></td>
+<td style="text-align:center"><span class="toggle on"><i></i></span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh">×1.0 ·&nbsp;inherited</span></td>
+<td><span class="inh">inherits defaults</span></td><td style="text-align:right"> <button class="reset" title="edit overrides">✎</button></td></tr><tr class=""><td><span class="hm"><span class="lv lv-medium">m</span></span><span class="mono">coding/medium/token-bucket-limiter</span></td>
+<td style="text-align:center"><span class="toggle on"><i></i></span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh">×1.0 ·&nbsp;inherited</span></td>
+<td><span class="inh">inherits defaults</span></td><td style="text-align:right"> <button class="reset" title="edit overrides">✎</button></td></tr><tr class="ovrrow"><td><span class="hm"><span class="lv lv-hard">h</span></span><span class="mono">coding/hard/order-pricing-refactor</span></td>
+<td style="text-align:center"><span class="toggle on"><i></i></span></td><td><span class="ovr">docker</span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="ovr">×2</span></td>
+<td><span class="ovr">sandbox</span> <span class="ovr">timeout ×2</span></td><td style="text-align:right"><button class="reset" title="reset to defaults">↺</button> <button class="reset" title="edit overrides">✎</button></td></tr><tr class=""><td><span class="hm"><span class="lv lv-easy">e</span></span><span class="mono">code-review/easy/clean-change</span></td>
+<td style="text-align:center"><span class="toggle on"><i></i></span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh">×1.0 ·&nbsp;inherited</span></td>
+<td><span class="inh">inherits defaults</span></td><td style="text-align:right"> <button class="reset" title="edit overrides">✎</button></td></tr><tr class=""><td><span class="hm"><span class="lv lv-medium">m</span></span><span class="mono">code-review/medium/python-planted-bugs</span></td>
+<td style="text-align:center"><span class="toggle on"><i></i></span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh">×1.0 ·&nbsp;inherited</span></td>
+<td><span class="inh">inherits defaults</span></td><td style="text-align:right"> <button class="reset" title="edit overrides">✎</button></td></tr><tr class="ovrrow"><td><span class="hm"><span class="lv lv-hard">h</span></span><span class="mono">code-review/hard/ts-security</span></td>
+<td style="text-align:center"><span class="toggle on"><i></i></span></td><td><span class="ovr">docker</span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh">×1.0 ·&nbsp;inherited</span></td>
+<td><span class="ovr">sandbox</span></td><td style="text-align:right"><button class="reset" title="reset to defaults">↺</button> <button class="reset" title="edit overrides">✎</button></td></tr><tr class=""><td><span class="hm"><span class="lv lv-easy">e</span></span><span class="mono">docs/easy/cli-readme</span></td>
+<td style="text-align:center"><span class="toggle on"><i></i></span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh">×1.0 ·&nbsp;inherited</span></td>
+<td><span class="inh">inherits defaults</span></td><td style="text-align:right"> <button class="reset" title="edit overrides">✎</button></td></tr><tr class="errrow"><td><span class="hm"><span class="lv" style="background:#fee2e2;color:#991b1b">?</span></span><span class="mono">docs/easy/python-docstring</span></td>
+<td style="text-align:center"><span class="toggle on"><i></i></span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh">×1.0 ·&nbsp;inherited</span></td>
+<td><span class="inh">inherits defaults</span></td><td style="text-align:right"> <button class="reset" title="edit overrides">✎</button></td></tr><tr class="errrow"><td colspan="7" style="padding-top:0"><span class="errnote">✕ benchmark not found — closest: docs/easy/python-docstrings</span></td></tr><tr class=""><td><span class="hm"><span class="lv lv-medium">m</span></span><span class="mono">docs/medium/architecture-doc</span></td>
+<td style="text-align:center"><span class="toggle"><i></i></span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh">×1.0 ·&nbsp;inherited</span></td>
+<td><span class="inh">inherits defaults</span></td><td style="text-align:right"> <button class="reset" title="edit overrides">✎</button></td></tr><tr class="ovrrow"><td><span class="hm"><span class="lv lv-medium">m</span></span><span class="mono">workflows/medium/write-review-revise</span></td>
+<td style="text-align:center"><span class="toggle on"><i></i></span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh" title="inherits default: none">none ·&nbsp;inherited</span></td><td><span class="inh">×1.0 ·&nbsp;inherited</span></td>
+<td><span class="ovr">judges: fable-j only</span></td><td style="text-align:right"><button class="reset" title="reset to defaults">↺</button> <button class="reset" title="edit overrides">✎</button></td></tr></tbody></table>
+ <div style="margin-top:10px"><a class="btn ghost" href="runner-editor.html">+ Add test — browse benchmarks</a></div></div>
+</div>
+  <div class="tabpane" id="pane-yaml" data-tabgroup="ed"><pre class="yaml"><span class="l"><span class="ln">1</span>name: quad-eval</span><span class="l"><span class="ln">2</span>description: Qwen, Grok, Fable, and Sonnet across every area.</span><span class="l bad"><span class="ln">3</span>paralel: 4</span><span class="l"><span class="ln">4</span>repeats: 2</span><span class="l"><span class="ln">5</span> </span><span class="l"><span class="ln">6</span>defaults:</span><span class="l"><span class="ln">7</span>  subjects:</span><span class="l"><span class="ln">8</span>    - { label: qwen,   harness: omp,    model: devdesk-gpu/qwen4-35b-a3b, agent: free-developer, thinking: high }</span><span class="l"><span class="ln">9</span>    - { label: grok,   harness: omp,    model: kiro/grok-4.7, agent: grok, thinking: high }</span><span class="l"><span class="ln">10</span>    - { label: fable,  harness: omp,    model: bedrock-dual/global.anthropic.claude-fable-5 }</span><span class="l bad"><span class="ln">11</span>    - { label: sonnet, harness: claude, model: sonet, thinking: extended }</span><span class="l"><span class="ln">12</span>  judges:</span><span class="l"><span class="ln">13</span>    - { label: fable-j, harness: omp,   model: bedrock-dual/global.anthropic.claude-fable-5 }</span><span class="l"><span class="ln">14</span>    - { label: gpt54-j, harness: codex, model: openai.gpt-5.4 }</span><span class="l"><span class="ln">15</span>  sandbox: none</span><span class="l"><span class="ln">16</span>  judge_sandbox: none</span><span class="l"><span class="ln">17</span>  timeout_multiplier: 1.0</span><span class="l"><span class="ln">18</span>  retries: 1</span><span class="l"><span class="ln">19</span>  scoring: { checks: 0.5, judge: 0.5 }</span><span class="l"><span class="ln">20</span> </span><span class="l"><span class="ln">21</span>tests:</span><span class="l"><span class="ln">22</span>  - benchmark: coding/easy/csv-import-bug</span><span class="l"><span class="ln">23</span>  - benchmark: coding/medium/token-bucket-limiter</span><span class="l"><span class="ln">24</span>  - benchmark: coding/hard/order-pricing-refactor</span><span class="l"><span class="ln">25</span>    sandbox: docker</span><span class="l"><span class="ln">26</span>    timeout_multiplier: 2</span><span class="l"><span class="ln">27</span>  - benchmark: code-review/easy/clean-change</span><span class="l"><span class="ln">28</span>  - benchmark: code-review/medium/python-planted-bugs</span><span class="l"><span class="ln">29</span>  - benchmark: code-review/hard/ts-security</span><span class="l"><span class="ln">30</span>    sandbox: docker</span><span class="l"><span class="ln">31</span>  - benchmark: docs/easy/cli-readme</span><span class="l"><span class="ln">32</span>  - benchmark: docs/easy/python-docstring</span><span class="l bad"><span class="ln">33</span>  - benchmark: docs/medium/architecture-doc</span><span class="l"><span class="ln">34</span>    enabled: false</span><span class="l"><span class="ln">35</span>  - benchmark: workflows/medium/write-review-revise</span><span class="l"><span class="ln">36</span>    judges: [fable-j]</span></pre><div class="problems"><div class="p"><span class="loc">yaml:3</span><span><b class="down">unknown field</b> — unknown field `paralel` — did you mean `parallel`?</span></div><div class="p"><span class="loc">yaml:11</span><span><b class="down">unknown model</b> — harness `claude` reports no model `sonet` — closest: `sonnet`</span></div><div class="p"><span class="loc">yaml:33</span><span><b class="down">benchmark not found</b> — no benchmark `docs/easy/python-docstring` — closest: `docs/easy/python-docstrings`</span></div></div></div>
+ </div>
+ <div style="grid-column:span 4;display:flex;flex-direction:column;gap:14px">
+<div class="card"><h2>Run</h2>
+ <div style="display:flex;flex-direction:column;gap:10px">
+  <div class="field"><label>Area</label><select><option>all areas</option><option>coding</option><option>code-review</option><option>docs</option><option>workflows</option></select></div>
+  <div class="field"><label>Levels</label><div style="display:flex;gap:10px;font-size:12.5px;padding-top:2px">
+   <label style="all:unset"><input type="checkbox" checked> easy</label>
+   <label style="all:unset"><input type="checkbox" checked> medium</label>
+   <label style="all:unset"><input type="checkbox" checked> hard</label></div></div>
+  <div class="field"><label>Test glob</label><input class="mono" placeholder="coding/*/csv-*" value=""></div>
+  <div class="field"><label>Subjects</label><div class="chips" style="margin:0"><span class="chip"><i class="dot" style="background:#0284c7"></i>qwen</span><span class="chip"><i class="dot" style="background:#d97706"></i>grok</span><span class="chip"><i class="dot" style="background:#7c3aed"></i>fable</span><span class="chip"><i class="dot" style="background:#059669"></i>sonnet</span></div></div>
+  <div style="display:flex;gap:10px">
+   <div class="field" style="flex:1"><label>Parallel</label><input type="number" value="4"></div>
+   <div class="field" style="flex:1"><label>Dry run</label><span class="toggle"><i></i></span></div>
+  </div>
+  <button class="btn primary big" disabled title="fix 3 problems first">▶ Run — fix 3 problems first</button>
+  <div style="font-size:11.5px;color:#6b7280;text-align:center">est. 80 runs · ~$24.08 · ~3h 00m</div>
+ </div>
+</div>
+<div class="card"><h2>Live progress <span class="hint">quad-eval · 20261210-063000</span></h2>
+ <div style="display:flex;justify-content:space-between;font-size:12.5px"><b>34 / 80 runs</b>
+ <span style="color:#6b7280">$9.14 · eta 1h 52m</span></div>
+ <div class="prog"><i style="width:42%"></i></div>
+ <div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#6b7280;margin:10px 0 4px">Active · parallel 4</div>
+ <div class="runline"><span class="spin"></span><span class="b mono">order-pricing-refactor · <i class="dot" style="background:#7c3aed"></i>fable · r2</span><span class="mono" style="color:#6b7280">03:41</span></div><div class="runline"><span class="spin"></span><span class="b mono">python-planted-bugs · <i class="dot" style="background:#059669"></i>sonnet · r1</span><span class="mono" style="color:#6b7280">01:12</span></div><div class="runline"><span class="spin"></span><span class="b mono">architecture-doc · <i class="dot" style="background:#0284c7"></i>qwen · r1</span><span class="mono" style="color:#6b7280">07:55</span></div><div class="runline"><span class="spin"></span><span class="b mono">write-review-revise · <i class="dot" style="background:#d97706"></i>grok · r2</span><span class="mono" style="color:#6b7280">00:19</span></div>
+ <div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#6b7280;margin:12px 0 4px">Recent</div>
+ <div class="runline"><span class="b mono">clean-change · fable · r2</span><span class="ok">✓ 92.0</span></div><div class="runline"><span class="b mono">csv-import-bug · sonnet · r2</span><span class="ok">✓ 87.5</span></div><div class="runline"><span class="b mono">cli-readme · qwen · r2</span><span class="ok">✓ 80.0</span></div><div class="runline"><span class="b mono">ts-security · qwen · r1</span><span class="ok">✓ 26.0</span></div><div class="runline"><span class="b mono">token-bucket-limiter · grok · r1</span><span class="fail">✕ timeout</span></div><div class="runline"><span class="b mono">python-docstrings · fable · r1</span><span class="ok">✓ 93.0</span></div>
+</div></div>
+</div>
+<div class="footer-note">bench ui mockup · candidate A “Metrics” · static fake data</div>
+</main></div><script>
+function tab(g,id,btn){
+  document.querySelectorAll('[data-tabgroup="'+g+'"]').forEach(function(e){e.classList.toggle('active',e.id===id);});
+  document.querySelectorAll('[data-tabbtn="'+g+'"]').forEach(function(b){b.classList.toggle('active',b===btn);});
+}
+</script></body></html>

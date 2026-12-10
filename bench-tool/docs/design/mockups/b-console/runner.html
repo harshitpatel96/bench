@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench · edit quad-eval.yaml</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:dark}
+body{font:12.5px/1.5 ui-monospace,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;
+ background:#0b0e14;color:#c8d3e0;padding:0 0 34px}
+a{color:#56d4dd;text-decoration:none}a:hover{text-decoration:underline}
+.topbar{display:flex;gap:10px;align-items:center;background:#0e131c;border-bottom:1px solid #273246;
+ padding:7px 14px;position:sticky;top:0;z-index:10}
+.topbar .pr{color:#4ae168}.topbar .sep{color:#3b4860}.topbar b{color:#e8eef6}
+.topbar .right{margin-left:auto;color:#788598;font-size:11.5px;display:flex;gap:14px}
+.tabsnav{display:flex;gap:4px;margin-left:22px}
+.tabsnav a{padding:2px 10px;border:1px solid transparent;color:#788598;border-radius:3px}
+.tabsnav a.active{border-color:#273246;background:#131a26;color:#e8eef6}
+.wrap{padding:14px;max-width:1600px;margin:0 auto}
+.cols{display:grid;gap:12px}
+.panel{position:relative;border:1px solid #273246;background:#0e131c;padding:16px 12px 12px;border-radius:2px}
+.panel>h2{position:absolute;top:-8px;left:10px;background:#0b0e14;padding:0 7px;font-size:11px;
+ font-weight:400;color:#788598;letter-spacing:.04em}
+.panel>h2 b{color:#c8d3e0}
+.panel .corner{position:absolute;top:-8px;right:10px;background:#0b0e14;padding:0 7px;font-size:11px;color:#596880}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th{color:#596880;font-weight:400;text-align:left;padding:3px 8px;border-bottom:1px solid #273246;
+ font-size:11px;letter-spacing:.04em;white-space:nowrap}
+td{padding:3px 8px;vertical-align:top;white-space:nowrap}
+tbody tr:nth-child(even){background:rgba(255,255,255,.022)}
+tbody tr:hover{background:#15202e}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+th.num{text-align:right}
+.dim{color:#788598}.xdim{color:#596880}
+.g{color:#4ae168}.r{color:#ff6b6b}.y{color:#e5c07b}.c{color:#56d4dd}.b{color:#61afef}.m{color:#c678dd}
+.bright{color:#e8eef6}
+.bar{letter-spacing:-1px}
+.kv{display:flex;gap:18px;flex-wrap:wrap;padding:8px 2px;font-size:12.5px}
+.kv span i{font-style:normal;color:#596880;margin-right:6px}
+.kv b{color:#e8eef6;font-weight:600}
+.sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.hm td{text-align:center;border:1px solid #0b0e14;font-variant-numeric:tabular-nums;padding:3px 6px}
+.hm td.rowh{text-align:left;background:transparent;white-space:nowrap}
+.lvl{color:#596880}
+.status{position:fixed;bottom:0;left:0;right:0;background:#131a26;border-top:1px solid #273246;
+ display:flex;gap:18px;padding:5px 14px;font-size:11.5px;color:#788598;z-index:10}
+.status b{color:#c8d3e0;font-weight:600}
+.status .right{margin-left:auto}
+.key{background:#273246;color:#c8d3e0;border-radius:3px;padding:0 5px;margin-right:4px}
+.prompt{color:#4ae168;margin:2px 0 12px;font-size:12.5px}
+.prompt::before{content:'$ ';color:#596880}
+.pill{border:1px solid #273246;border-radius:3px;padding:0 6px;font-size:11px;color:#788598}
+.pill.err{border-color:#5c2b2b;color:#ff6b6b;background:#1d1113}
+.pill.ok{border-color:#28503a;color:#4ae168}
+.pill.warn{border-color:#55492a;color:#e5c07b}
+.pill.run{border-color:#274a66;color:#61afef}
+.blind{border:1px solid #55492a;color:#e5c07b;border-radius:3px;padding:0 6px;font-size:10px}
+.delta-g{color:#4ae168}.delta-r{color:#ff6b6b}.delta-0{color:#596880}
+.tabrow{display:flex;gap:6px;margin-bottom:10px}
+.tabrow button{font:inherit;background:none;border:1px solid #273246;color:#788598;padding:2px 10px;cursor:pointer;border-radius:3px}
+.tabrow button.active{background:#1b2535;color:#e8eef6;border-color:#3b4860}
+.tabpane{display:none}.tabpane.active{display:block}
+pre{font:inherit;line-height:1.55}
+.tr .who{display:inline-block;width:62px;color:#596880}
+.tr .turn{display:flex;gap:0;padding:4px 2px;border-bottom:1px dashed #1b2535}
+.tr .body{white-space:pre-wrap;flex:1}
+.who-agent{color:#61afef}.who-user{color:#e5c07b}.who-tool{color:#4ae168}
+.diff .add{color:#4ae168;background:rgba(74,225,104,.07)}
+.diff .del{color:#ff6b6b;background:rgba(255,107,107,.07)}
+.diff .hunk{color:#56d4dd}
+.diff .meta{color:#c678dd}
+.diff span{display:block;padding:0 8px}
+input,select{font:inherit;background:#0b0e14;color:#c8d3e0;border:1px solid #273246;border-radius:3px;padding:3px 8px}
+input:focus,select:focus{outline:1px solid #56d4dd}
+.f-err input,.f-err select{border-color:#ff6b6b;background:#160f11}
+.lbl{color:#596880;font-size:11px;display:block;margin-bottom:2px;letter-spacing:.04em}
+.fld{display:flex;flex-direction:column;margin-bottom:10px}
+.frow{display:flex;gap:14px;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid #273246;border-radius:3px;overflow:hidden}
+.seg b{background:#1b2535;color:#e8eef6;padding:2px 10px;font-weight:400}
+.seg span{padding:2px 10px;color:#596880}
+.check{color:#4ae168}
+.uncheck{color:#3b4860}
+.btn{font:inherit;border:1px solid #273246;background:#131a26;color:#c8d3e0;padding:4px 12px;cursor:pointer;border-radius:3px}
+.btn.run{background:#10301d;border-color:#28503a;color:#4ae168;font-weight:600}
+.btn.run[disabled]{opacity:.5;cursor:not-allowed}
+.btn.dash{border-style:dashed;color:#788598;background:none}
+.ovr{color:#e5c07b}
+.err-line{background:rgba(255,107,107,.1);box-shadow:inset 2px 0 0 #ff6b6b}
+.yl{display:block;padding:0 8px}
+.yl .ln{display:inline-block;width:34px;color:#3b4860;text-align:right;padding-right:12px;user-select:none}
+.yk{color:#56d4dd}.ys{color:#e5c07b}.yc{color:#596880}
+.probe{margin-top:8px;border-top:1px dashed #273246;padding-top:8px}
+.probe div{padding:1px 0}
+.spin{color:#61afef;animation:none}
+.listbox{position:absolute;z-index:20;background:#131a26;border:1px solid #3b4860;min-width:100%;
+ box-shadow:0 10px 24px rgba(0,0,0,.5);border-radius:3px}
+.listbox div{padding:3px 10px;white-space:nowrap}
+.listbox div.hov{background:#1f2d42;color:#e8eef6}
+.listbox .cap{border-top:1px solid #273246;color:#596880;font-size:11px}
+.combo{position:relative;display:inline-block}
+.mill{display:grid;grid-template-columns:150px 120px 1fr;border:1px solid #273246;min-height:280px}
+.mill .col{border-right:1px solid #273246;padding:4px}
+.mill .col:last-child{border-right:none;padding:8px}
+.mill .it{padding:2px 8px;display:flex;justify-content:space-between;color:#9aa8bc}
+.mill .it.sel{background:#1b2535;color:#e8eef6}
+.mill .n{color:#596880}
+.bopt{border:1px solid transparent;padding:6px 8px;display:flex;gap:8px;border-radius:2px}
+.bopt.on{border-color:#28503a;background:rgba(74,225,104,.05)}
+.bopt .d{color:#788598;white-space:normal}
+</style></head>
+<body>
+<div class="topbar"><span class="pr">bench</span><span class="sep">▸</span><b>edit</b><span class='sep'>▸</span>experiments/quad-eval.yaml
+ <nav class="tabsnav"><a href="experiments.html">experiments</a><a href="compare.html">compare</a><a class="active" href="runner.html">run</a></nav>
+ <span class="right"><span>candidate B · console</span><span><a href="../index.html">index</a></span><span>19:32:08</span></span>
+</div>
+<div class="wrap">
+<div class="prompt">bench edit experiments/quad-eval.yaml</div>
+<div class="cols" style="grid-template-columns:8fr 4fr">
+ <div class="panel"><h2>─ experiment editor ─</h2><span class="corner">form ⇄ yaml, two-way</span>
+  <div class="tabrow">
+   <button class="active" data-tabbtn="ed" onclick="tab('ed','pf',this)">F1 form</button>
+   <button data-tabbtn="ed" onclick="tab('ed','py',this)">F2 yaml</button>
+   <span class="pill err" style="margin-left:auto">3 problems</span>
+  </div>
+  <div class="tabpane active" id="pf" data-tabgroup="ed">
+<div class="frow">
+ <div class="fld"><span class="lbl">name</span><input value="quad-eval" size="16"></div>
+ <div class="fld" style="flex:1"><span class="lbl">description</span><input value="Qwen, Grok, Fable, and Sonnet across every area." style="width:100%"></div>
+ <div class="fld f-err"><span class="lbl">parallel <span class="r">✘ yaml has `paralel`</span></span><input value="4" size="4"> </div>
+ <div class="fld"><span class="lbl">repeats</span><input value="2" size="4"></div>
+</div>
+<div class="xdim" style="margin:-4px 0 10px">✘ unknown field <b class="r">paralel</b> (yaml:3) — <a href="#">rename to parallel</a></div>
+<div class="lbl">defaults.subjects <span class="xdim">— each test runs once per subject</span></div>
+<table style="margin-bottom:4px"><thead><tr><th>label</th><th>harness</th><th>model</th><th>agent</th><th>thinking</th><th></th></tr></thead>
+<tbody><tr><td><span class="sw" style="background:#56d4dd"></span><b class="bright">qwen</b></td><td>omp</td>
+<td><span class="dim">devdesk-gpu/qwen4-35b-a3b</span></td><td class="dim">free-developer</td><td class="dim">high</td><td><a href="runner-editor.html">edit↵</a></td></tr><tr><td><span class="sw" style="background:#e5c07b"></span><b class="bright">grok</b></td><td>omp</td>
+<td><span class="dim">kiro/grok-4.7</span></td><td class="dim">grok</td><td class="dim">high</td><td><a href="runner-editor.html">edit↵</a></td></tr><tr><td><span class="sw" style="background:#c678dd"></span><b class="bright">fable</b></td><td>omp</td>
+<td><span class="dim">bedrock-dual/global.anthropic.claude-fable-5</span></td><td class="dim">—</td><td class="dim">auto</td><td><a href="runner-editor.html">edit↵</a></td></tr><tr style="background:rgba(255,107,107,.06)"><td><span class="sw" style="background:#4ae168"></span><b class="bright">sonnet</b></td><td>claude</td>
+<td><span class="r">sonet ✘</span></td><td class="dim">—</td><td class="dim">extended</td><td><a href="runner-editor.html">edit↵</a></td></tr><tr><td colspan="6" class="r" style="padding-top:0">✘ `claude` reports no model `sonet` — closest: `sonnet` <a href="runner-editor.html">[open editor]</a></td></tr></tbody></table>
+<div style="margin-bottom:12px"><button class="btn dash">+ subject</button></div>
+<div class="lbl">defaults.judges <span class="blind">BLIND</span> <span class="xdim">— identities stripped before judging</span></div>
+<table style="margin-bottom:4px"><tbody><tr><td><b class='bright'>fable-j</b></td><td>omp</td><td class='dim'>bedrock-dual/global.anthropic.claude-fable-5</td><td class='dim'>—</td><td class='dim'>—</td><td><a href='runner-editor.html'>edit↵</a></td></tr><tr><td><b class='bright'>gpt54-j</b></td><td>codex</td><td class='dim'>openai.gpt-5.4</td><td class='dim'>—</td><td class='dim'>—</td><td><a href='runner-editor.html'>edit↵</a></td></tr></tbody></table>
+<div style="margin-bottom:12px"><button class="btn dash">+ judge</button></div>
+<div class="frow" style="margin-bottom:12px">
+ <div class="fld"><span class="lbl">sandbox</span><span class="seg"><b>none</b><span>docker</span></span></div>
+ <div class="fld"><span class="lbl">judge_sandbox</span><span class="seg"><b>none</b><span>docker</span></span></div>
+ <div class="fld"><span class="lbl">image</span><input value="bench-sandbox:base" size="18"></div>
+ <div class="fld"><span class="lbl">timeout ×</span><input value="1.0" size="4"></div>
+ <div class="fld"><span class="lbl">retries</span><input value="1" size="3"></div>
+ <div class="fld"><span class="lbl">scoring checks/judge</span><span class="seg"><b>0.5</b><span>/</span><b>0.5</b></span></div>
+</div>
+<div class="lbl">tests <span class="xdim">— ● enabled ○ disabled · * overrides default (↺ resets)</span></div>
+<table><thead><tr><th></th><th>benchmark</th><th>sandbox</th><th>judge_sb</th><th>timeout</th><th>overrides</th><th></th></tr></thead>
+<tbody><tr><td><span class="check">●</span></td><td>coding/easy/csv-import-bug</td><td><span class="xdim">none</span></td><td><span class="xdim">none</span></td><td><span class="xdim">×1.0</span></td><td><span class="xdim">inherits</span></td><td> <a href='#'>e</a></td></tr><tr><td><span class="check">●</span></td><td>coding/medium/token-bucket-limiter</td><td><span class="xdim">none</span></td><td><span class="xdim">none</span></td><td><span class="xdim">×1.0</span></td><td><span class="xdim">inherits</span></td><td> <a href='#'>e</a></td></tr><tr><td><span class="check">●</span></td><td>coding/hard/order-pricing-refactor</td><td><span class="ovr">docker*</span></td><td><span class="xdim">none</span></td><td><span class="ovr">×2*</span></td><td><span class="ovr">sandbox*</span> <span class="ovr">timeout ×2*</span></td><td><a href="#" title="reset to defaults">↺</a> <a href='#'>e</a></td></tr><tr><td><span class="check">●</span></td><td>code-review/easy/clean-change</td><td><span class="xdim">none</span></td><td><span class="xdim">none</span></td><td><span class="xdim">×1.0</span></td><td><span class="xdim">inherits</span></td><td> <a href='#'>e</a></td></tr><tr><td><span class="check">●</span></td><td>code-review/medium/python-planted-bugs</td><td><span class="xdim">none</span></td><td><span class="xdim">none</span></td><td><span class="xdim">×1.0</span></td><td><span class="xdim">inherits</span></td><td> <a href='#'>e</a></td></tr><tr><td><span class="check">●</span></td><td>code-review/hard/ts-security</td><td><span class="ovr">docker*</span></td><td><span class="xdim">none</span></td><td><span class="xdim">×1.0</span></td><td><span class="ovr">sandbox*</span></td><td><a href="#" title="reset to defaults">↺</a> <a href='#'>e</a></td></tr><tr><td><span class="check">●</span></td><td>docs/easy/cli-readme</td><td><span class="xdim">none</span></td><td><span class="xdim">none</span></td><td><span class="xdim">×1.0</span></td><td><span class="xdim">inherits</span></td><td> <a href='#'>e</a></td></tr><tr><td><span class="check">●</span></td><td><span class="r">docs/easy/python-docstring ✘</span></td><td><span class="xdim">none</span></td><td><span class="xdim">none</span></td><td><span class="xdim">×1.0</span></td><td><span class="xdim">inherits</span></td><td> <a href='#'>e</a></td></tr><tr><td></td><td colspan="6" class="r" style="padding-top:0">✘ benchmark not found — closest: docs/easy/python-docstrings</td></tr><tr><td><span class="uncheck">○</span></td><td>docs/medium/architecture-doc</td><td><span class="xdim">none</span></td><td><span class="xdim">none</span></td><td><span class="xdim">×1.0</span></td><td><span class="xdim">inherits</span></td><td> <a href='#'>e</a></td></tr><tr><td><span class="check">●</span></td><td>workflows/medium/write-review-revise</td><td><span class="xdim">none</span></td><td><span class="xdim">none</span></td><td><span class="xdim">×1.0</span></td><td><span class="ovr">judges: fable-j only*</span></td><td><a href="#" title="reset to defaults">↺</a> <a href='#'>e</a></td></tr></tbody></table>
+<div style="margin-top:6px"><a class="btn dash" href="runner-editor.html">+ add test — browse area▸level▸benchmark</a></div>
+</div>
+  <div class="tabpane" id="py" data-tabgroup="ed"><pre><span class="yl"><span class="ln">1</span>name: quad-eval</span><span class="yl"><span class="ln">2</span>description: Qwen, Grok, Fable, and Sonnet across every area.</span><span class="yl err-line"><span class="ln">3</span>paralel: 4</span><span class="yl err-line" style="color:#ff6b6b"><span class="ln">└─</span>✘ unknown field `paralel` — did you mean `parallel`?</span><span class="yl"><span class="ln">4</span>repeats: 2</span><span class="yl"><span class="ln">5</span> </span><span class="yl"><span class="ln">6</span>defaults:</span><span class="yl"><span class="ln">7</span>  subjects:</span><span class="yl"><span class="ln">8</span>    - { label: qwen,   harness: omp,    model: devdesk-gpu/qwen4-35b-a3b, agent: free-developer, thinking: high }</span><span class="yl"><span class="ln">9</span>    - { label: grok,   harness: omp,    model: kiro/grok-4.7, agent: grok, thinking: high }</span><span class="yl"><span class="ln">10</span>    - { label: fable,  harness: omp,    model: bedrock-dual/global.anthropic.claude-fable-5 }</span><span class="yl err-line"><span class="ln">11</span>    - { label: sonnet, harness: claude, model: sonet, thinking: extended }</span><span class="yl err-line" style="color:#ff6b6b"><span class="ln">└─</span>✘ harness `claude` reports no model `sonet` — closest: `sonnet`</span><span class="yl"><span class="ln">12</span>  judges:</span><span class="yl"><span class="ln">13</span>    - { label: fable-j, harness: omp,   model: bedrock-dual/global.anthropic.claude-fable-5 }</span><span class="yl"><span class="ln">14</span>    - { label: gpt54-j, harness: codex, model: openai.gpt-5.4 }</span><span class="yl"><span class="ln">15</span>  sandbox: none</span><span class="yl"><span class="ln">16</span>  judge_sandbox: none</span><span class="yl"><span class="ln">17</span>  timeout_multiplier: 1.0</span><span class="yl"><span class="ln">18</span>  retries: 1</span><span class="yl"><span class="ln">19</span>  scoring: { checks: 0.5, judge: 0.5 }</span><span class="yl"><span class="ln">20</span> </span><span class="yl"><span class="ln">21</span>tests:</span><span class="yl"><span class="ln">22</span>  - benchmark: coding/easy/csv-import-bug</span><span class="yl"><span class="ln">23</span>  - benchmark: coding/medium/token-bucket-limiter</span><span class="yl"><span class="ln">24</span>  - benchmark: coding/hard/order-pricing-refactor</span><span class="yl"><span class="ln">25</span>    sandbox: docker</span><span class="yl"><span class="ln">26</span>    timeout_multiplier: 2</span><span class="yl"><span class="ln">27</span>  - benchmark: code-review/easy/clean-change</span><span class="yl"><span class="ln">28</span>  - benchmark: code-review/medium/python-planted-bugs</span><span class="yl"><span class="ln">29</span>  - benchmark: code-review/hard/ts-security</span><span class="yl"><span class="ln">30</span>    sandbox: docker</span><span class="yl"><span class="ln">31</span>  - benchmark: docs/easy/cli-readme</span><span class="yl"><span class="ln">32</span>  - benchmark: docs/easy/python-docstring</span><span class="yl err-line"><span class="ln">33</span>  - benchmark: docs/medium/architecture-doc</span><span class="yl err-line" style="color:#ff6b6b"><span class="ln">└─</span>✘ no benchmark `docs/easy/python-docstring` — closest: `docs/easy/python-docstrings`</span><span class="yl"><span class="ln">34</span>    enabled: false</span><span class="yl"><span class="ln">35</span>  - benchmark: workflows/medium/write-review-revise</span><span class="yl"><span class="ln">36</span>    judges: [fable-j]</span></pre></div>
+  <div class="probe"><div><span class='r'>E</span> <span class='xdim'>yaml:3</span> unknown field `paralel` — did you mean `parallel`?</div><div><span class='r'>E</span> <span class='xdim'>yaml:11</span> harness `claude` reports no model `sonet` — closest: `sonnet`</div><div><span class='r'>E</span> <span class='xdim'>yaml:33</span> no benchmark `docs/easy/python-docstring` — closest: `docs/easy/python-docstrings`</div></div>
+ </div>
+ <div>
+  <div class="panel"><h2>─ run ─</h2>
+   <div class="fld"><span class="lbl">selectors</span>
+    <div class="frow">
+     <select><option>--area all</option><option>coding</option><option>code-review</option><option>docs</option><option>workflows</option></select>
+     <span class="seg"><b>easy</b><b>med</b><b>hard</b></span>
+    </div></div>
+   <div class="fld"><span class="lbl">--test glob</span><input placeholder="coding/*/csv-*"></div>
+   <div class="fld"><span class="lbl">--subject</span><div><span class='pill'><span class="sw" style="background:#56d4dd"></span>qwen</span> <span class='pill'><span class="sw" style="background:#e5c07b"></span>grok</span> <span class='pill'><span class="sw" style="background:#c678dd"></span>fable</span> <span class='pill'><span class="sw" style="background:#4ae168"></span>sonnet</span></div></div>
+   <div class="frow">
+    <div class="fld"><span class="lbl">--parallel</span><input value="4" size="3"></div>
+    <div class="fld"><span class="lbl">--dry-run</span><span class="uncheck">[ ]</span></div>
+   </div>
+   <button class="btn run" disabled style="width:100%">▶ bench run — blocked by 3 problems</button>
+   <div class="xdim" style="margin-top:6px;text-align:center">est 80 runs · ~$24.08 · ~3h 00m</div>
+  </div>
+  <div class="panel" style="margin-top:12px"><h2>─ live: 20261210-063000 ─</h2>
+   <div><span class="bar b">███████████░░░░░░░░░░░░░░░</span> <b class="bright">34/80</b> <span class="dim">42%</span></div>
+   <div class="xdim" style="margin:2px 0 8px">eta 1h 52m · spent $9.14 · parallel 4</div>
+   <div class="lbl">active</div><div><span class='b'>⠸</span> coding/hard/order-pricing-refactor<span class='xdim'>·</span><span class="sw" style="background:#c678dd"></span>fable<span class='xdim'>·</span>r2 <span class='dim'>03:41</span></div><div><span class='b'>⠸</span> code-review/medium/python-planted-bugs<span class='xdim'>·</span><span class="sw" style="background:#4ae168"></span>sonnet<span class='xdim'>·</span>r1 <span class='dim'>01:12</span></div><div><span class='b'>⠸</span> docs/medium/architecture-doc<span class='xdim'>·</span><span class="sw" style="background:#56d4dd"></span>qwen<span class='xdim'>·</span>r1 <span class='dim'>07:55</span></div><div><span class='b'>⠸</span> workflows/medium/write-review-revise<span class='xdim'>·</span><span class="sw" style="background:#e5c07b"></span>grok<span class='xdim'>·</span>r2 <span class='dim'>00:19</span></div>
+   <div class="lbl" style="margin-top:8px">recent</div><div><span class='g'>✔</span> code-review/easy/clean-change<span class='xdim'>·</span>fable<span class='xdim'>·</span>r2 <span class='g'> 92.0</span></div><div><span class='g'>✔</span> coding/easy/csv-import-bug<span class='xdim'>·</span>sonnet<span class='xdim'>·</span>r2 <span class='g'> 87.5</span></div><div><span class='g'>✔</span> docs/easy/cli-readme<span class='xdim'>·</span>qwen<span class='xdim'>·</span>r2 <span class='g'> 80.0</span></div><div><span class='g'>✔</span> code-review/hard/ts-security<span class='xdim'>·</span>qwen<span class='xdim'>·</span>r1 <span class='r'> 26.0</span></div><div><span class='r'>✘</span> coding/medium/token-bucket-limiter<span class='xdim'>·</span>grok<span class='xdim'>·</span>r1 <span class='r'>timeout→retry</span></div><div><span class='g'>✔</span> docs/easy/python-docstrings<span class='xdim'>·</span>fable<span class='xdim'>·</span>r1 <span class='g'> 93.0</span></div>
+  </div>
+ </div>
+</div>
+</div>
+<div class="status"><span><span class="key">F1/F2</span>form/yaml</span><span><span class="key">a</span>add test</span><span><span class="key">s</span>subject</span><span><span class="key">^r</span>run</span><span><span class="key">^s</span>save</span><span class="right"><b>bench</b> 0.4.2 · experiment-runs/ · 12 Dec 2026</span></div>
+<script>
+function tab(g,id,btn){
+  document.querySelectorAll('[data-tabgroup="'+g+'"]').forEach(function(e){e.classList.toggle('active',e.id===id);});
+  document.querySelectorAll('[data-tabbtn="'+g+'"]').forEach(function(b){b.classList.toggle('active',b===btn);});
+}
+</script></body></html>
