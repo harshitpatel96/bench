@@ -1,0 +1,5 @@
+name: Workflow · Claude writes, Codex reviews, Claude fixes
+harness: text
+model: sonnet + gpt-5.4
+command: [bash, "{bench_root}/subjects/workflows/claude-codex-review.sh", "{prompt_file}"]
+notes: An example of an agentic workflow as a subject. Cost and tokens stay empty, because the script prints plain text.

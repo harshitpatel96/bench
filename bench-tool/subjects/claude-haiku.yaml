@@ -1,0 +1,5 @@
+name: Claude Code · Haiku
+harness: claude
+model: haiku
+command: [claude, -p, --model, "{model}", --output-format, stream-json, --verbose, --dangerously-skip-permissions, --no-session-persistence]
+notes: Cheap and fast. Good for a smoke test of a new task.

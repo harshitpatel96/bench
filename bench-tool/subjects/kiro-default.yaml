@@ -1,0 +1,5 @@
+name: Kiro · default model
+harness: kiro
+model: default
+command: [kiro-cli, chat, --no-interactive, --trust-all-tools, --trust-workspace, --output-format, stream-json, "{prompt}"]
+notes: Kiro reports credits, not USD, so cost stays empty. Add --model <id> to the command to pin a model (kiro-cli chat --list-models).

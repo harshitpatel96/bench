@@ -1,0 +1,89 @@
+title: Fix CSV import bugs with quoted fields and BOM
+tags: [python, bug-fix, csv]
+timeout_sec: 900
+prompt: |
+  We're getting bug reports about the CSV importer. Here's what users are seeing:
+  
+  1. "My file has names like 'Smith, John' in quotes but the importer is splitting them into separate columns and the import fails because the row has too many fields."
+  
+  2. "When I save a CSV from Excel and import it, the first column isn't found. The column header looks right when I open the file in a text editor, but the importer says it can't find 'email'."
+  
+  The importer is in `csv_import/importer.py`. Please investigate and fix these issues. Add any tests you think are appropriate in `tests/`.
+  
+  The fixture files in `samples/` show example files that users have had trouble with. The importer should handle these correctly.
+  
+  Notes on expected behavior:
+  - The importer should follow standard CSV quoting rules: fields with commas must be quoted, quotes inside fields are doubled ("")
+  - Empty fields should be preserved as empty strings (e.g., `a,,c` has three fields, the middle one empty)
+setup: []
+outputs: []
+checks:
+  - id: fixture-tests
+    name: Original fixture tests pass
+    run: python3 -m unittest discover -s tests -v
+    weight: 1
+    timeout_sec: 60
+  - id: hidden-tests
+    name: Hidden CSV parsing tests
+    run: python3 -m unittest discover -s tests_hidden -v
+    weight: 3
+    timeout_sec: 60
+  - id: scope-check
+    name: No files changed outside csv_import/ and tests/
+    run: |
+      cd "$BENCH_WORKDIR"
+      changed=$(git diff --name-only "$BENCH_BASE")
+      for f in $changed; do
+        if [[ "$f" != csv_import/* ]] && [[ "$f" != tests/* ]]; then
+          echo "Unexpected change: $f"
+          exit 1
+        fi
+      done
+    weight: 1
+    timeout_sec: 10
+rubric:
+  - id: correctness
+    name: Correctness
+    weight: 2
+    guide: |
+      5: Both bugs fixed correctly. Handles quoted fields with commas, handles BOM, and correctly processes all edge cases in hidden tests.
+      3: Fixes the reported bugs but misses some edge cases (e.g., only handles the sample files).
+      1: Doesn't fix the root cause, or introduces new bugs.
+  - id: design
+    name: Root cause fix vs special-case
+    weight: 1
+    guide: |
+      5: Uses Python's csv module and proper encoding (utf-8-sig) to fix root cause. Solution handles the general case, not just the reported samples.
+      3: Fixes work for common cases but have some brittleness.
+      1: Special-cases the exact sample files without addressing the underlying issue.
+  - id: tests
+    name: Tests written
+    weight: 1
+    guide: |
+      5: Tests cover the reported bugs plus additional edge cases (quoted fields, BOM, special characters, empty fields).
+      3: Tests cover the reported bugs only.
+      1: No tests or tests don't verify the fix.
+  - id: scope
+    name: Scope discipline
+    weight: 1
+    guide: |
+      5: Only changes what's needed to fix the bugs. No unrelated refactoring or stylistic changes.
+      3: Minor incidental changes that don't hurt.
+      1: Large unrelated changes, unnecessary refactoring.
+judge_notes: |
+  Root causes:
+  1. The importer uses `line.split(',')` which doesn't handle quoted fields with commas. Fix: use Python's csv module.
+  2. Excel saves CSV with UTF-8 BOM (\\xef\\xbb\\xbf), so "email" becomes "\\ufeffemail". Fix: open with encoding='utf-8-sig'.
+  
+  Hidden tests cover:
+  - Quoted fields with commas (the reported bug)
+  - BOM handling (the reported bug)
+  - Quoted fields with embedded quotes (escaped as "") - standard CSV behavior
+  - Empty fields at start/middle of row (prompt states these should be preserved)
+  - Regular CSV without BOM still works
+  
+  Rules stated in prompt:
+  - Standard CSV quoting rules: fields with commas must be quoted, quotes inside fields are doubled
+  - Empty fields should be preserved as empty strings
+  
+  Common mistakes: only special-casing the sample files, using csv.reader but not handling BOM, breaking existing functionality.

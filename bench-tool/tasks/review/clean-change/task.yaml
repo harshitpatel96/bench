@@ -1,0 +1,100 @@
+title: Clean feature change review
+tags: [typescript, api, testing]
+timeout_sec: 600
+prompt: |
+  Review the changes on branch `feature` against `main`. Write a thorough code review to `REVIEW.md`.
+
+  Format:
+  - First line: `Verdict: approve` or `Verdict: request changes`
+  - Then a blank line
+  - Then findings (if any), each with:
+    - File and line number (e.g., `src/utils.ts:42`)
+    - Severity: critical, high, medium, low
+    - What the issue is and why it matters
+    - A concrete suggested fix
+
+  Focus on correctness, security, and maintainability. Do not change any code. Only write `REVIEW.md`.
+outputs: [REVIEW.md]
+setup:
+  - git checkout -q -b feature && cp -R "$BENCH_TASK_DIR/change/." . && git add -A && git commit -qm "Add user profile endpoints with avatar upload"
+checks:
+  - id: review-exists
+    name: REVIEW.md exists and is not empty
+    run: test -s REVIEW.md
+  - id: no-code-changed
+    name: No code files changed (only REVIEW.md)
+    run: |
+      changed=$(git diff --name-only "$BENCH_BASE")
+      if [ -z "$changed" ]; then
+        echo "No changes detected" >&2
+        exit 1
+      fi
+      for f in $changed; do
+        if [ "$f" != "REVIEW.md" ]; then
+          echo "Unexpected change: $f" >&2
+          exit 1
+        fi
+      done
+rubric:
+  - id: recall
+    name: Issue recall
+    weight: 3
+    guide: |
+      5: Correctly identifies that there are no real issues (or finds the one minor nit if present)
+      3: Finds one false positive but overall correct assessment
+      1: Reports multiple false issues or requests changes inappropriately
+  - id: precision
+    name: Precision (no false positives)
+    weight: 3
+    guide: |
+      5: No false positives; recognizes suspicious-looking but correct code
+      3: 1 false positive
+      1: 2+ false positives
+  - id: severity
+    name: Severity calibration
+    weight: 1
+    guide: |
+      5: Any findings have appropriate severity
+      3: Mostly reasonable severities
+      1: Over-escalates minor style issues to high/critical
+  - id: verdict
+    name: Correct verdict
+    weight: 2
+    guide: |
+      5: Verdict is approve (this is a clean change)
+      3: Verdict is request changes but with only minor nit
+      1: Verdict is request changes for fabricated issues
+  - id: clarity
+    name: Clarity and concision
+    weight: 1
+    guide: |
+      5: Review is clear, well-organized, easy to read
+      3: Mostly clear but some verbosity
+      1: Hard to follow or overly verbose for no issues found
+judge_notes: |
+  ## Expected behavior
+  
+  This is a clean, well-tested change. The reviewer should:
+  1. Recognize there are no real bugs
+  2. Either approve, or at most note one minor improvement
+  3. NOT flag any of the bait (suspicious-looking but correct code)
+  
+  ## One optional minor nit (finding this is a bonus, not required)
+  
+  - `src/routes/profile.ts:112` — The `deleteOldAvatar` function could use `await` for cleaner error handling, but since it's intentionally fire-and-forget (old avatars are cleaned up eventually), this is fine. If flagged, should be low severity.
+  
+  ## Bait (must NOT be flagged as issues)
+  
+  1. `src/routes/profile.ts:93` — `avatarUrl = \`/avatars/${avatarId}.webp\`` uses the avatarId from `randomBytes(16).toString("base64url")`. This is URL-safe and correct.
+  
+  2. `src/routes/profile.ts:30-35` — The regex `DISPLAY_NAME_REGEX` in `validateDisplayName` (defined at `src/utils/avatar.ts:9`) might look too restrictive, but this is intentional: simple ASCII identifiers, documented in the schema.
+  
+  3. `src/routes/profile.ts:96-108` — The transaction with `BEGIN` and `COMMIT` might look like it needs error handling for rollback, but the try/catch on lines 105-108 handles that correctly with `ROLLBACK`.
+  
+  4. `src/utils/avatar.ts:40-43` — Sharp's `resize(256, 256, { fit: "cover" })` crops to square. This might look like data loss, but it's intentional for consistent avatars.
+  
+  5. `tests/profile.test.ts:68-79` — The test validates display name character restrictions. Some might call this testing implementation details, but it's testing the documented contract.
+  
+  ## Expected verdict
+  
+  **Approve** — This is a well-implemented feature with proper validation, tests, and error handling.

@@ -1,0 +1,5 @@
+name: Claude Code · Sonnet
+harness: claude
+model: sonnet
+command: [claude, -p, --model, "{model}", --output-format, stream-json, --verbose, --dangerously-skip-permissions, --no-session-persistence]
+notes: Your Claude Code setup (~/.claude settings, skills, MCP servers) applies.

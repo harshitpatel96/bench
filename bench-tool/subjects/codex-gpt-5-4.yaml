@@ -1,0 +1,5 @@
+name: Codex · GPT-5.4
+harness: codex
+model: openai.gpt-5.4
+command: [codex, exec, --json, --skip-git-repo-check, --dangerously-bypass-approvals-and-sandbox, --ephemeral, -m, "{model}", "-"]
+notes: Codex reports tokens but not cost. The model in ~/.codex/config.toml (openai.gpt-6.2-astra) does not exist on Bedrock, so this subject names a model.

@@ -1,0 +1,5 @@
+name: omp · default model
+harness: omp
+model: default
+command: [omp, -p, --mode, json, --no-session, "{prompt}"]
+notes: Add --model=<pattern> to the command to pin a model.

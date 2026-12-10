@@ -1,0 +1,16 @@
+{
+  "name": "agent-bench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Benchmark LLMs, coding agents, harnesses, and agentic workflows on your own tasks, with a light web UI.",
+  "scripts": {
+    "start": "bun server/main.ts",
+    "validate": "bun server/cli.ts validate",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "typescript": "^7.0.2"
+  }
+}

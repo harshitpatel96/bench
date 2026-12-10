@@ -1,0 +1,6 @@
+name: Claude Code · Opus
+harness: claude
+model: opus
+command: [claude, -p, --model, "{model}", --output-format, stream-json, --verbose, --dangerously-skip-permissions, --no-session-persistence]
+notes: Also the default judge.
+default_judge: true

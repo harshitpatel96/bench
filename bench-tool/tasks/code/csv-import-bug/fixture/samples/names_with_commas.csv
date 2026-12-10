@@ -1,0 +1,4 @@
+email,name,department
+alice@example.com,"Smith, Alice",Engineering
+bob@example.com,"Jones, Bob",Marketing
+carol@example.com,"Williams, Carol",Engineering
