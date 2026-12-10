@@ -9,12 +9,15 @@ It started as agent-bench. The runner, the output parsers for each harness, the 
 - Linux or macOS, with git and bash.
 - Bun 1.4 or later. No npm dependencies at run time.
 - The harness CLIs that your experiments use, logged in: `omp`, `claude`, `codex`, `kiro-cli`.
-- Docker, only for tests with `sandbox: docker`.
+- Docker, for tests with `sandbox: docker` and for blind judges (see [Blind judging](#blind-judging)).
 
 ```bash
 cd bench-tool && bun install      # only for the type checker
 bun link                          # puts `bench` on your PATH
+bun run typecheck && bun test
 ```
+
+`BENCH_ROOT` points bench at another benchmarks folder (default: the parent of bench-tool). `BENCH_WORK` moves the work folders (default `~/.local/share/bench-work/`).
 
 ## Experiment files
 
@@ -33,6 +36,7 @@ defaults:
   judges:                         # one judge, or several for a panel
     - { label: fable, harness: omp, model: bedrock-dual/global.anthropic.claude-fable-5 }
   sandbox: none                   # none | docker
+  judge_sandbox: docker           # docker | none; default docker when Docker is available
   image: bench-sandbox:base       # Docker image for sandbox: docker
   timeout_multiplier: 1.0         # scales each benchmark's timeout_sec
   retries: 0                      # reruns when a run crashes or times out; a low score is not retried
@@ -46,15 +50,11 @@ tests:
     timeout_multiplier: 2
   - benchmark: docs/easy/cli-readme
     enabled: false                # kept in the file, skipped by bench run
-  - benchmark: code-review/medium/panel-review
-    roles:                        # for benchmarks with several steps: who plays each role
-      author: { harness: omp, model: kiro/grok-4.7 }
+  - benchmark: workflows/medium/write-review-revise
+    roles:                        # for benchmarks with several steps: who plays each later role
       reviewer:
+        - { label: qwen }         # a subject of this test, by label
         - { harness: claude, model: sonnet }
-        - { harness: codex, model: openai.gpt-5.4 }
-    judges:
-      - { harness: omp, model: bedrock-dual/global.anthropic.claude-fable-5 }
-      - { harness: codex, model: openai.gpt-5.4 }
 ```
 
 ### Fields
@@ -65,46 +65,72 @@ tests:
 | `description` | top | Free text. |
 | `parallel` | top | How many runs go at once. `0` (the default) runs one at a time. `--parallel` overrides it. |
 | `repeats` | top, test | Runs of each (test, subject) pair. Default 1. |
-| `subjects` | defaults, test | List of agents under test. A test runs once per subject. In a benchmark with steps, subjects fill the role of the first step. |
-| `roles` | defaults, test | `role: subject` or `role: [subject, ...]`, for the other roles of a benchmark with steps. A list runs every subject in that step, for example several reviewers. |
+| `subjects` | defaults, test | List of agents under test. A test runs once per subject. In a benchmark with steps, subjects fill the role of the first step, and of every later step with the same role. |
+| `roles` | defaults, test | `role: subject` or `role: [subject, ...]`, for the other roles of a benchmark with steps. A list runs every subject in that step, one after the other, for example several reviewers. `{ label: x }` alone names a subject of the same test. |
 | `judges` | defaults, test | One judge, or several for a panel. The final judge score is the mean; the spread between judges is reported. |
-| `sandbox` | defaults, test | `none` runs the subject and checks on this machine, in a scratch work folder. `docker` runs them in a container that sees only the work folder. |
-| `image` | defaults, test | Image for `sandbox: docker`. A benchmark's `sandbox.image` is used when the experiment sets none. |
-| `timeout_multiplier` | defaults, test | Scales the benchmark's `timeout_sec`. |
-| `retries` | defaults, test | Reruns after a crash or timeout. |
-| `scoring` | defaults, test | Weights of `checks` and `judge` in the final score. When one is missing, the other is the score. |
-| `env` | defaults, test, subject | Extra environment variables. |
+| `sandbox` | defaults, test | `none` runs setup, the subject, and the checks on this machine, in a scratch work folder. `docker` runs them in a container that sees only the work folder. |
+| `judge_sandbox` | defaults, test | Where the judges run: `docker` (the default when Docker is available and supports every judge's harness) or `none`. See [Blind judging](#blind-judging). |
+| `image` | defaults, test | Image for `sandbox: docker` and `judge_sandbox: docker`. Order: the test's `image`, the defaults' `image`, the benchmark's `sandbox.image`, then `bench-sandbox:base`. |
+| `timeout_multiplier` | defaults, test | Scales the benchmark's `timeout_sec`, which limits each subject in each step. |
+| `retries` | defaults, test | Reruns after a crash (non-zero exit) or timeout of a subject. Each attempt starts from a fresh work folder. |
+| `scoring` | defaults, test | Weights of `checks` and `judge` in the final score. A missing weight is 0. When one score is missing, the other is the score. |
+| `env` | defaults, test, subject | Extra environment variables for subjects. |
 | `enabled` | test | `false` skips the test unless `--include-disabled` is given. Default `true`. |
 | `benchmark` | test | Path of the benchmark under the repo root, for example `coding/easy/csv-import-bug`. |
 
-A test's value replaces the default; `env` maps merge.
+A test's value replaces the default; `env` maps merge (defaults, then test, then subject). Every file is checked strictly: an unknown key, a bad id, or a missing file is an error that names its place in the file.
 
 ### Subject fields
 
 | Field | Meaning |
 |---|---|
 | `harness` | `omp`, `claude`, `codex`, `kiro`, or `command`. |
-| `model` | The model as that harness names it, for example `devdesk-gpu/qwen4-35b-a3b` for omp or `sonnet` for claude. |
-| `agent` | A custom agent of the harness: an omp agent in `~/.omp/agent/agents/`, a Claude Code agent, a Kiro agent, or a Codex profile. |
-| `thinking` | Reasoning effort, for harnesses that take it. |
+| `model` | The model as that harness names it, for example `devdesk-gpu/qwen4-35b-a3b` for omp or `sonnet` for claude. `bench models <harness>` lists them. |
+| `agent` | The harness's main agent for the run: an agent name, or a path to an agent file (relative to the experiment file, then the repo root) to test an unreleased prompt. Omitted or `none`: the harness's own base agent, with no extra prompt. See [Agents](#agents). |
+| `thinking` | Reasoning effort: omp `--thinking`, claude and kiro `--effort`, codex `model_reasoning_effort`. |
 | `args` | Extra command-line arguments. |
-| `label` | Short name in results and charts. Default: `<harness>-<model>[-<agent>]`. |
-| `command` | For `harness: command`: the full argv. Placeholders: `{model}`, `{prompt}`, `{prompt_file}`, `{workdir}`, `{run_dir}`. Without `{prompt}` or `{prompt_file}`, the prompt goes to stdin. |
+| `label` | Short name in results and charts. Default: `<harness>-<model without its provider>[+<agent>]`, for example `omp-qwen4-35b-a3b+free-developer`. |
+| `command` | For `harness: command`: the full argv. Placeholders: `{model}`, `{prompt}`, `{prompt_file}`, `{workdir}`, `{run_dir}`. Without `{prompt}` or `{prompt_file}`, the prompt goes to stdin. Files written to `{run_dir}` are saved under the run's `run_dir/`. |
 | `env` | Extra environment for this subject. |
+
+### Agents
+
+| Harness | `agent: <name>` | `agent: <file>` |
+|---|---|---|
+| omp | `~/.omp/agent/agents/<name>.md` (or the file whose front matter has that name) | an omp agent Markdown file |
+| claude | `--agent <name>` | the file's front matter and body as `--agents` JSON, then `--agent <name>` |
+| kiro | `--agent <name>` | not supported |
+| codex | `--profile <name>` | not supported |
+
+omp has no flag that picks a main agent, so bench reads the agent file, drops its front matter, saves the body as `agent-prompt.md` in the run folder, and passes it with `--append-system-prompt`. Front matter `model` and `thinkingLevel` become `--model` and `--thinking` unless the subject sets `model` or `thinking`; `tools` becomes `--tools`. Fields no flag covers (such as `spawns`) are listed as not applied. The agent's name, file, the sha256 of the applied prompt, and the applied fields go into `run.json` and the resolved `experiment.yaml`.
+
+To measure what an agent prompt adds, run the same model with and without it:
+
+```yaml
+defaults:
+  subjects:
+    - { harness: omp, model: devdesk-gpu/qwen4-35b-a3b }                         # omp-qwen4-35b-a3b
+    - { harness: omp, model: devdesk-gpu/qwen4-35b-a3b, agent: free-developer }  # omp-qwen4-35b-a3b+free-developer
+    - { harness: omp, model: devdesk-gpu/qwen4-35b-a3b, agent: ./agents/draft-dev.md, label: qwen-draft }
+```
 
 ## Commands
 
 ```bash
 bench run <experiment.yaml> [selectors] [--parallel N] [--dry-run] [--include-disabled]
-bench list [selectors]                      # benchmarks in the repo, with title, level, and tags
-bench validate [benchmark ...]              # prove benchmarks are sound (all when none is named)
-bench check <experiment.yaml>               # validate an experiment file without running it
+bench list [selectors] [--json]             # benchmarks in the repo, with title, level, and tags
+bench validate [benchmark ...] [--json]     # prove benchmarks are sound (all when none is named)
+bench check <experiment.yaml> [--json]      # validate an experiment file without running it
 bench results [experiment] [--json]         # past experiment runs, newest first, with mean scores
 bench show <run> [--json] [--by benchmark|subject|criterion]
 bench compare <run> <run> [...] [--json]    # two or more experiment runs side by side
+bench sandbox build                         # build the Docker images in docker/
+bench harnesses [--json]                    # each harness: installed or not, version
+bench models <harness> [--json]             # models the harness offers, with thinking levels
+bench agents <harness> [--json]             # agents installed for the harness, after a "none" base entry
 ```
 
-Selectors narrow what runs, and combine with AND:
+Selectors narrow what runs. They combine with AND; repeating one kind is an OR:
 
 | Selector | Runs |
 |---|---|
@@ -116,7 +142,25 @@ Selectors narrow what runs, and combine with AND:
 
 `<run>` is a results folder, `<experiment>/<timestamp>`, or `<experiment>` for its latest run.
 
-`bench run` prints one line per finished run and a summary at the end. `show` and `compare` print tables and bar charts in the terminal. With `--json` they print the same data as JSON, so an agent can read it or draw its own chart.
+`bench run --dry-run` prints the expanded run matrix (add `--json` for JSON). `bench run` prints one line per finished run and a summary table at the end; Ctrl-C stops the active runs (their process groups and containers), marks the rest cancelled, and still writes `summary.json`. `show` prints bar charts of the score per subject and per benchmark, a benchmark × subject heat map, and the runs; `--by criterion` shows the judges' mean per rubric line. `compare` shows each subject's and benchmark's score in every run with the delta to the first. Colors appear only on a terminal and never with `NO_COLOR`. With `--json`, every read command prints the same data as JSON, so an agent can read it or draw its own chart.
+
+`bench validate` passes when setup works, at least one check fails on the untouched start, and every check passes with `reference/` copied over it. A benchmark whose checks pass on the untouched start by design (for example, checks that only prove nothing else changed, with quality left to the judge) sets this in benchmark.yaml:
+
+```yaml
+validate: { start_must_fail: false }
+```
+
+`bench harnesses`, `bench models`, and `bench agents` ask the harnesses themselves (`omp models --json`, `kiro-cli chat --list-models`, the agent folders and Codex profiles) and cache slow listings for 10 minutes in `~/.cache/bench/`. Claude Code and Codex have no model listing, so bench offers their aliases and the model in your config. They are the data source for the harness → model → agent choices of the experiment editor.
+
+## A run, step by step
+
+1. A fresh work folder at `$BENCH_WORK/<random id>/work`: the benchmark's `workspace` folders are copied in and committed.
+2. `setup` runs there; whatever it leaves is committed. That commit is `$BENCH_BASE`. Setup may make its own commits, for example a feature branch for a review task.
+3. Each step's subject (or each subject of a role list) runs in the same work folder with the step's prompt.
+4. bench saves the diff against `$BENCH_BASE` and the `outputs` files, copies the contents of `hidden/` into the work folder root, and runs the checks.
+5. Each judge scores a blind copy of the final work folder, then bench writes the scores.
+
+Setup and checks get `BENCH_WORKDIR`, `BENCH_BENCHMARK_DIR` (the benchmark folder; `/benchmark`, read-only, in Docker), and for checks `BENCH_BASE`. Subjects get `BENCH_WORKDIR`, `BENCH_PROMPT_FILE`, `BENCH_RUN_DIR`, and `BENCH_MODEL`, never the benchmark folder. Judges get no `BENCH_*` variable.
 
 ## Results
 
@@ -131,38 +175,60 @@ experiment-runs/<experiment>/<YYYYMMDD-HHMMSS>/
     ├── diff.patch         the agent's change against the starting commit
     ├── artifacts/         the files listed in outputs
     ├── checks/            output of each check
-    └── judges/<label>.json
+    ├── steps/             per step and subject, for benchmarks with several steps
+    └── judges/<label>.json   and judges/<label>/ with the judge's prompt and transcript
 ```
+
+`summary.json` is rewritten as each run finishes, so a crash mid-experiment leaves usable results.
 
 Scores:
 
 - **Checks**: the weighted share of passing checks, 0 to 100.
-- **Judge**: each rubric line scored 1 to 5, where 1 counts as 0 and 5 as 100. The mean is weighted by the rubric. With a panel, the mean over judges.
-- **Score**: `scoring.checks × checks + scoring.judge × judge`.
+- **Judge**: each rubric line scored 1 to 5, where 1 counts as 0 and 5 as 100. The mean is weighted by the rubric. With a panel, the mean over judges; the spread is the highest minus the lowest.
+- **Score**: `(scoring.checks × checks + scoring.judge × judge) / (scoring.checks + scoring.judge)`.
 
 Work folders live in `$BENCH_WORK` (default `~/.local/share/bench-work/`), outside this repo, so an agent cannot read hidden tests or judge notes by walking up the tree. `run.json` records where the work folder is.
 
+## Blind judging
+
+A judge never learns which harness, model, agent, or subject did the work:
+
+- Its prompt holds only the benchmark's prompts, the rubric, the judge notes, the diff, the output files, the check results, and the agent's final message. Every label, harness name, model id and its parts (such as `qwen` or `claude`), and agent name in the final message is replaced with `[redacted]`. Transcripts, cost, tokens, and times are left out.
+- It works in a copy of the final work folder at `$BENCH_WORK/<random id>/work/repo`, with a fresh git history that holds only the starting commit, so the agent's commit messages do not reach it. Harness folders such as `.omp/` and `.claude/` are left out.
+- With `judge_sandbox: docker` (the default when Docker is available), the container sees only that copy at `/work` and the judge harness's binary and config. It cannot read `experiment-runs/`, the experiment file, or `run.json`.
+- omp judges and subjects run with long-term memory and learned skills off, so a judge cannot recall notes about the experiment.
+
+`judge_sandbox: none` runs the judge on this machine. Its prompt and folder are still blind, but a judge with shell tools could walk to `experiment-runs/` and read who did what. Use it only when Docker is not an option, or with a judge harness that Docker cannot run here.
+
+Only `judges/<label>.json` names the judge; that file is for you, not for other judges.
+
 ## Docker sandbox
 
-With `sandbox: docker`, the setup, the subject, and the checks run in a container:
+With `sandbox: docker`, the setup, the subject, and the checks run in a container (`docker run --rm --init --network host --user <uid>:<gid>`):
 
-- The work folder is mounted at `/work`; nothing else of this repo is visible.
-- The harness binary and its config folders (for omp: the binary and `~/.omp`) are mounted read-only, except for the folders that the harness must write.
+- The work folder is mounted at `/work`; nothing else of this repo is visible. Setup and checks also see the benchmark folder at `/benchmark`, read-only; the subject does not.
+- `$HOME` is a fresh scratch folder at the same path as on this machine, so config paths resolve. `/etc/passwd` names your user.
 - The container uses the host network, so local model endpoints such as `127.0.0.1:8080` still work. The sandbox isolates files, not the network.
 - The container runs as your user id, so files in the work folder stay yours.
+
+Harness mounts, read-only:
+
+| Harness | Mounts |
+|---|---|
+| omp | the `omp` binary at `/opt/bench/bin/omp`; `~/.omp/agent/config.yml`, `~/.omp/agent/agents/`, and `~/.omp/natives/`; a copy of `~/.omp/agent/models.yml` with each `apiKey: "!command"` resolved on this machine. omp writes its databases, logs, and caches to the scratch home. Sessions, memory, skills, MCP servers, and the rest of `~/.omp` stay out. |
+| command | nothing; the command must exist in the image. |
+| claude, codex, kiro | not supported yet: `bench check` rejects them for `sandbox: docker` and `judge_sandbox: docker`, and the default judge sandbox falls back to `none` for them. |
 
 Build the default images once:
 
 ```bash
-bench sandbox build        # bench-sandbox:base and bench-sandbox:python from docker/
+bench sandbox build        # bench-sandbox:base (Ubuntu 24.04, bash, git, curl, python3) and bench-sandbox:python (adds pip and venv)
 ```
-
-The judge runs on this machine, in a copy of the final work folder.
 
 ## Safety
 
 - Subjects run with permission prompts off. With `sandbox: none` they run as your user on this machine. Use `sandbox: docker` for tasks you don't trust an agent with.
-- After a subject exits, the runner stops the rest of its process group, for example dev servers that the agent left running.
+- After a subject exits, the runner stops the rest of its process group, for example dev servers that the agent left running. A timeout or Ctrl-C also kills its container.
 
 ## Layout
 
@@ -173,12 +239,16 @@ src/
   catalog.ts      loads and checks benchmarks (benchmark.yaml, rubric.md, prompts)
   runner.ts       the run queue and the steps of a run
   subject.ts      starts a subject and saves its output
-  harness.ts      command templates and output parsers for each harness
-  sandbox.ts      runs commands in Docker
-  workspace.ts    work folder, diff, hidden files, checks
-  grading.ts      the judge and the scores
+  harness.ts      agents, command templates, and output parsers for each harness
+  discover.ts     installed harnesses, their models, and their agents
+  sandbox.ts      runs commands on this machine or in Docker
+  workspace.ts    work folder, diff, hidden files, checks, the judge's blind copy
+  grading.ts      the blind judge and the scores
   results.ts      writes and reads experiment-runs/
   tui.ts          tables and bar charts for the terminal
+  config.ts       paths and constants
+  types.ts        shapes shared by the modules
+  *.test.ts       bun test: parsing and validation edge cases
 docker/           Dockerfiles for the sandbox images
 docs/design/      UI design: mockups/ (candidates) and final-mockups/ (the chosen one)
 ```

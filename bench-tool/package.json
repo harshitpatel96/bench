@@ -1,13 +1,16 @@
 {
-  "name": "agent-bench",
-  "version": "0.1.0",
+  "name": "bench-tool",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Benchmark LLMs, coding agents, harnesses, and agentic workflows on your own tasks, with a light web UI.",
+  "description": "The bench CLI: runs coding-agent benchmarks from experiment files and scores them with checks and blind LLM judges.",
+  "bin": {
+    "bench": "src/cli.ts"
+  },
   "scripts": {
-    "start": "bun server/main.ts",
-    "validate": "bun server/cli.ts validate",
-    "typecheck": "tsc --noEmit -p ."
+    "bench": "bun src/cli.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "bun test"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",

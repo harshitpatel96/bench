@@ -1,0 +1,30 @@
+title: CLI README for LogFilter Tool
+tags: [docs, cli, python, readme]
+timeout_sec: 600
+
+workspace:
+  - { from: code, to: . }
+
+setup: []
+outputs:
+  - README.md
+
+checks:
+  - id: readme-exists
+    name: README.md exists and is substantial
+    run: test -s README.md && [ "$(wc -l < README.md)" -ge 20 ]
+    weight: 1
+    timeout_sec: 10
+
+  - id: code-unchanged
+    name: No modifications to source code
+    run: |
+      changed=$(git diff --name-only "$BENCH_BASE")
+      for f in $changed; do
+        if [ "$f" != "README.md" ]; then
+          echo "Unexpected change: $f" >&2
+          exit 1
+        fi
+      done
+    weight: 1
+    timeout_sec: 10

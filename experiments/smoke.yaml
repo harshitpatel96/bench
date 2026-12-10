@@ -1,0 +1,25 @@
+name: smoke
+description: Quick smoke test of one benchmark with one subject.
+
+parallel: 0
+repeats: 1
+
+defaults:
+  subjects:
+    - label: qwen
+      harness: omp
+      model: devdesk-gpu/qwen4-35b-a3b
+      agent: free-developer
+  judges:
+    - label: qwen-judge
+      harness: omp
+      model: devdesk-gpu/qwen4-35b-a3b
+  sandbox: none
+  timeout_multiplier: 1.0
+  retries: 0
+  scoring:
+    checks: 0.5
+    judge: 0.5
+
+tests:
+  - benchmark: coding/easy/csv-import-bug

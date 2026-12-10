@@ -1,0 +1,22 @@
+title: Add a per-key token-bucket rate limiter
+tags: [python, rate-limiting, feature]
+timeout_sec: 900
+
+workspace:
+  - { from: code, to: . }
+
+setup: []
+outputs: []
+
+checks:
+  - id: fixture-tests
+    name: Original fixture tests pass
+    run: python3 -m unittest discover -s tests -v
+    weight: 1
+    timeout_sec: 60
+
+  - id: hidden-tests
+    name: Hidden rate limiter tests
+    run: python3 -m unittest discover -s tests_hidden -v
+    weight: 3
+    timeout_sec: 60

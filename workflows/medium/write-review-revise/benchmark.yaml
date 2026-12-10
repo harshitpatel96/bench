@@ -1,0 +1,22 @@
+title: Write code, receive review, address feedback
+tags: [python, rate-limiting, workflow, multi-step]
+timeout_sec: 1800
+
+workspace:
+  - { from: code, to: . }
+
+setup: []
+outputs:
+  - REVIEW.md
+
+steps:
+  - { role: author, prompt: prompts/implement.md }
+  - { role: reviewer, prompt: prompts/review.md }
+  - { role: author, prompt: prompts/revise.md }
+
+checks:
+  - id: hidden-tests
+    name: Hidden rate limiter tests
+    run: python3 -m unittest discover -s tests_hidden -v
+    weight: 3
+    timeout_sec: 60

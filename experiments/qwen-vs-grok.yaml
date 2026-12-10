@@ -1,0 +1,59 @@
+name: qwen-vs-grok
+description: Compare Qwen4 against Grok 4.7 on coding and review tasks. Includes qwen-base (no agent) to isolate the effect of the agent prompt.
+
+parallel: 2
+repeats: 1
+
+# Subjects: qwen vs qwen-base isolates the effect of the agent prompt.
+# Judges are blind (never see subject labels), so the comparison is fair.
+defaults:
+  subjects:
+    - label: qwen
+      harness: omp
+      model: devdesk-gpu/qwen4-35b-a3b
+      agent: free-developer
+    - label: qwen-base
+      harness: omp
+      model: devdesk-gpu/qwen4-35b-a3b
+    - label: grok
+      harness: omp
+      model: kiro/grok-4.7
+      agent: grok
+  judges:
+    - label: fable
+      harness: omp
+      model: bedrock-dual/global.anthropic.claude-fable-5
+    - label: grok-judge
+      harness: omp
+      model: kiro/grok-4.7
+  sandbox: none
+  timeout_multiplier: 1.0
+  retries: 0
+  scoring:
+    checks: 0.5
+    judge: 0.5
+
+tests:
+  - benchmark: coding/easy/csv-import-bug
+  - benchmark: coding/medium/token-bucket-limiter
+  - benchmark: coding/hard/order-pricing-refactor
+    sandbox: docker
+  - benchmark: docs/easy/cli-readme
+  - benchmark: docs/easy/python-docstrings
+    enabled: false
+  - benchmark: docs/medium/architecture-doc
+  - benchmark: code-review/easy/clean-change
+  - benchmark: code-review/medium/python-planted-bugs
+  - benchmark: code-review/hard/ts-security
+  - benchmark: workflows/medium/write-review-revise
+    subjects:
+      - label: grok-author
+        harness: omp
+        model: kiro/grok-4.7
+        agent: grok
+    roles:
+      reviewer:
+        - label: qwen-reviewer
+          harness: omp
+          model: devdesk-gpu/qwen4-35b-a3b
+          agent: free-developer

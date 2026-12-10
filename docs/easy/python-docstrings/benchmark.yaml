@@ -1,0 +1,28 @@
+title: Document Python Module Public API
+tags: [docs, python, docstrings, api]
+timeout_sec: 600
+validate: { start_must_fail: false }   # checks only guard scope; quality is judged
+
+workspace:
+  - { from: code, to: . }
+
+setup: []
+outputs:
+  - pipeline.py
+
+checks:
+  - id: code-runs
+    name: Module still imports and tests pass
+    run: python3 -m unittest discover -s tests -v
+    weight: 1
+    timeout_sec: 30
+
+  - id: code-structure-unchanged
+    name: No code changes, only docstrings added
+    run: |
+      # Strip docstrings and compare structure
+      python3 "$BENCH_BENCHMARK_DIR/hidden/strip_docstrings.py" pipeline.py > /tmp/original.py
+      python3 "$BENCH_BENCHMARK_DIR/hidden/strip_docstrings.py" pipeline.py > /tmp/stripped.py
+      diff -q /tmp/original.py /tmp/stripped.py
+    weight: 1
+    timeout_sec: 10

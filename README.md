@@ -52,7 +52,8 @@ workspace:
   - { from: code, to: . }
   - { from: docs, to: docs }
 
-setup: []        # shell commands run in the work folder before the first commit
+setup: []        # shell commands run after the starting files are committed, with $BENCH_BENCHMARK_DIR set;
+                 # what they leave is committed too, and that commit is $BENCH_BASE, where the agent starts
 outputs: []      # globs of files the agent must write; saved with the results
 
 # Default: one step, role "agent", prompt prompts/prompt.md.
@@ -100,7 +101,7 @@ Each `##` heading is one rubric line: `## <id>: <name> (weight <n>)`. The text u
    bench validate coding/easy/csv-import-bug
    ```
 
-   It passes when setup works, at least one check fails on the untouched `code/`, and every check passes with `reference/` copied over it.
+   It passes when setup works, at least one check fails on the untouched `code/`, and every check passes with `reference/` copied over it. A benchmark whose checks only guard scope, such as "only docstrings changed", passes on the untouched code by design; set `validate: { start_must_fail: false }` in its `benchmark.yaml`.
 
 Write hidden tests only against names and behavior that the code or the prompt states. Otherwise a good agent fails for reasons that have nothing to do with quality.
 

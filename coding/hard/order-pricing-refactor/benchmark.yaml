@@ -1,0 +1,35 @@
+title: Refactor order pricing and add buy-3-get-cheapest-free promotion
+tags: [typescript, refactor, feature]
+timeout_sec: 1200
+
+workspace:
+  - { from: code, to: . }
+
+setup: []
+outputs: []
+
+checks:
+  - id: fixture-tests
+    name: Original fixture tests pass
+    run: bun test tests/
+    weight: 1
+    timeout_sec: 60
+
+  - id: hidden-tests
+    name: Hidden pricing tests
+    run: bun test tests_hidden/
+    weight: 3
+    timeout_sec: 60
+
+  - id: scope-check
+    name: No files changed outside pricing/ and tests/
+    run: |
+      changed=$(git diff --name-only "$BENCH_BASE")
+      for f in $changed; do
+        if [[ "$f" != pricing/* ]] && [[ "$f" != tests/* ]] && [[ "$f" != tests_hidden/* ]]; then
+          echo "Unexpected change: $f" >&2
+          exit 1
+        fi
+      done
+    weight: 1
+    timeout_sec: 10

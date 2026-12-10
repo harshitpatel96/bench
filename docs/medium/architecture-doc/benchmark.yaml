@@ -1,0 +1,37 @@
+title: Write Architecture Documentation for Job Service
+tags: [docs, architecture, typescript, system-design]
+timeout_sec: 900
+
+workspace:
+  - { from: code, to: . }
+  - { from: docs, to: docs }
+
+setup: []
+outputs:
+  - docs/ARCHITECTURE.md
+
+checks:
+  - id: doc-exists
+    name: ARCHITECTURE.md exists and is substantial
+    run: test -s docs/ARCHITECTURE.md && [ "$(wc -l < docs/ARCHITECTURE.md)" -ge 50 ]
+    weight: 1
+    timeout_sec: 10
+
+  - id: has-mermaid-diagram
+    name: Contains a Mermaid diagram
+    run: grep -q '```mermaid' docs/ARCHITECTURE.md
+    weight: 1
+    timeout_sec: 10
+
+  - id: code-unchanged
+    name: No modifications to source code
+    run: |
+      changed=$(git diff --name-only "$BENCH_BASE")
+      for f in $changed; do
+        if [ "$f" != "docs/ARCHITECTURE.md" ]; then
+          echo "Unexpected change: $f" >&2
+          exit 1
+        fi
+      done
+    weight: 1
+    timeout_sec: 10

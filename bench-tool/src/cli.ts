@@ -1,0 +1,613 @@
+#!/usr/bin/env bun
+// The bench command. See README.md for every command and flag.
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { type Catalog, benchmarkSelected, copyTree, loadCatalog, matchesAny } from "./catalog";
+import { UserError, workRoot } from "./config";
+import { listAgents, listHarnesses, listModels } from "./discover";
+import { checkAgainstCatalog, expandMatrix, loadExperiment } from "./experiment";
+import { HARNESS_BINARY } from "./harness";
+import {
+  type Summary,
+  buildSummary,
+  createResultsDir,
+  criterionMeans,
+  listResults,
+  loadSummary,
+  publicSubject,
+  resolveRun,
+  writeJson,
+  writeResolvedExperiment,
+} from "./results";
+import { newRecord, runQueue } from "./runner";
+import { type Place, buildImages, dockerAvailable, imageExists } from "./sandbox";
+import { type Benchmark, type Experiment, HARNESSES, type Harness, type RunPlan, type RunRecord, type RunStatus, type Selectors } from "./types";
+import { bar, barChart, bold, dim, fmtDelta, fmtDuration, fmtScore, header, heatMap, plural, runsNote, section, table } from "./tui";
+import { captureDiff, installHidden, prepareWorkFolder, runChecks } from "./workspace";
+
+class UsageError extends UserError {}
+
+const USAGE = `usage:
+  bench run <experiment.yaml> [selectors] [--parallel N] [--dry-run] [--include-disabled] [--json]
+  bench list [selectors] [--json]
+  bench validate [benchmark ...] [--json]
+  bench check <experiment.yaml> [selectors] [--include-disabled] [--json]
+  bench results [experiment] [--json]
+  bench show <run> [--by benchmark|subject|criterion] [--json]
+  bench compare <run> <run> [...] [--json]
+  bench sandbox build
+  bench harnesses [--json]
+  bench models <harness> [--json]
+  bench agents <harness> [--json]
+
+selectors (AND across kinds, OR within one; repeat a flag for several):
+  --area <area>  --level <level>  --test <benchmark-id or glob>  --subject <label>  --tag <tag>
+
+<run> is a results folder, <experiment>/<timestamp>, or <experiment> for its latest run.`;
+
+const VALUE_FLAGS = ["area", "level", "test", "subject", "tag", "parallel", "by"];
+const BOOL_FLAGS = ["dry-run", "include-disabled", "json", "help"];
+const SELECTOR_FLAGS = ["area", "level", "test", "subject", "tag"];
+
+interface Args {
+  positional: string[];
+  values: Record<string, string[]>;
+  bools: Record<string, true>;
+}
+
+function parseArgs(argv: string[], allowed: string[]): Args {
+  const out: Args = { positional: [], values: {}, bools: {} };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (!a.startsWith("--")) {
+      out.positional.push(a);
+      continue;
+    }
+    const eq = a.indexOf("=");
+    const name = a.slice(2, eq < 0 ? undefined : eq);
+    if (!allowed.includes(name) && name !== "help") throw new UsageError(`unknown flag --${name}`);
+    if (BOOL_FLAGS.includes(name)) {
+      if (eq >= 0) throw new UsageError(`--${name} takes no value`);
+      out.bools[name] = true;
+    } else if (VALUE_FLAGS.includes(name)) {
+      const value = eq >= 0 ? a.slice(eq + 1) : argv[++i];
+      if (value === undefined || value === "") throw new UsageError(`--${name} needs a value`);
+      (out.values[name] ??= []).push(value);
+    }
+  }
+  return out;
+}
+
+function selectors(args: Args): Selectors {
+  return {
+    area: args.values.area ?? [],
+    level: args.values.level ?? [],
+    test: args.values.test ?? [],
+    subject: args.values.subject ?? [],
+    tag: args.values.tag ?? [],
+  };
+}
+
+function printJson(data: unknown): void {
+  process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+}
+
+/** Loads the experiment and checks it against the benchmarks; throws listing every problem. */
+function loadChecked(file: string): { exp: Experiment; catalog: Catalog } {
+  const exp = loadExperiment(file);
+  const catalog = loadCatalog();
+  const problems = checkAgainstCatalog(exp, catalog);
+  if (problems.length) throw new UserError(`${file}:\n${problems.map((p) => `  ${p}`).join("\n")}`);
+  return { exp, catalog };
+}
+
+/** Environment problems that would stop runs: Docker, images, harness CLIs. */
+function preflight(plans: RunPlan[]): string[] {
+  const problems: string[] = [];
+  const needDocker = plans.some((p) => p.sandbox === "docker" || p.judge_sandbox === "docker");
+  if (needDocker && !dockerAvailable()) problems.push("Docker is needed (sandbox or judge_sandbox docker) but `docker info` fails");
+  if (needDocker && dockerAvailable()) {
+    const images = [...new Set(plans.filter((p) => p.sandbox === "docker" || p.judge_sandbox === "docker").map((p) => p.image))];
+    for (const img of images) {
+      if (!imageExists(img)) problems.push(`Docker image ${img} is missing${img.startsWith("bench-sandbox:") ? "; run `bench sandbox build`" : ""}`);
+    }
+  }
+  const harnesses = new Set<Harness>();
+  for (const p of plans) {
+    for (const s of p.steps.flatMap((st) => st.subjects)) harnesses.add(s.harness);
+    for (const j of p.test.judges) harnesses.add(j.harness);
+  }
+  for (const h of harnesses) {
+    if (h !== "command" && !Bun.which(HARNESS_BINARY[h])) problems.push(`harness ${h}: ${HARNESS_BINARY[h]} is not on PATH`);
+  }
+  return problems;
+}
+
+function planRow(p: RunPlan): string[] {
+  const steps = p.steps.map((s) => `${s.role}:${s.subjects.map((x) => x.label).join(",")}`).join(" → ");
+  return [p.benchmark.id, p.subject.label, `r${p.repeat}`, steps, p.sandbox, p.judge_sandbox, p.test.judges.map((j) => j.label).join(",") || "—", `${p.timeout_sec}s`];
+}
+
+function planJson(p: RunPlan) {
+  return {
+    key: p.key,
+    benchmark: p.benchmark.id,
+    subject: publicSubject(p.subject),
+    repeat: p.repeat,
+    steps: p.steps.map((s) => ({ step: s.index, role: s.role, prompt: s.prompt, subjects: s.subjects.map((x) => x.label) })),
+    sandbox: p.sandbox,
+    image: p.image,
+    judge_sandbox: p.judge_sandbox,
+    judges: p.test.judges.map((j) => j.label),
+    timeout_sec: p.timeout_sec,
+    retries: p.test.retries,
+    scoring: p.test.scoring,
+  };
+}
+
+const STATUS_MARK: Record<RunStatus, string> = { queued: "·", running: "…", done: "✓", failed: "✗", timeout: "⏱", cancelled: "⊘" };
+
+function finishLine(rec: RunRecord): string {
+  const parts = [
+    `${STATUS_MARK[rec.status]} ${rec.status.padEnd(9)}`,
+    rec.benchmark,
+    rec.subject,
+    `r${rec.repeat}`,
+    `score ${fmtScore(rec.score)}`,
+    dim(`(checks ${fmtScore(rec.checks_score)} · judge ${fmtScore(rec.judge_score)}${rec.judge_spread !== null ? ` ±${fmtScore(rec.judge_spread)}` : ""})`),
+    fmtDuration(rec.duration_ms),
+  ];
+  const err = rec.error ? `\n    ${dim(rec.error.split("\n")[0])}` : "";
+  return parts.join("  ") + err;
+}
+
+function subjectTable(s: Summary): string {
+  return table(
+    ["subject", " runs", " scored", " score", " checks", " judge", " spread"],
+    s.subjects.map((m) => [m.label, String(m.runs), String(m.scored), fmtScore(m.score), fmtScore(m.checks), fmtScore(m.judge), fmtScore(m.spread)]),
+  );
+}
+
+async function cmdRun(args: Args): Promise<number> {
+  const [file] = args.positional;
+  if (!file || args.positional.length > 1) throw new UsageError("bench run takes one experiment file");
+  const { exp, catalog } = loadChecked(file);
+  const sel = selectors(args);
+  const includeDisabled = args.bools["include-disabled"] === true;
+  const plans = expandMatrix(exp, catalog, sel, { includeDisabled, dockerOk: dockerAvailable() });
+  if (plans.length === 0) throw new UserError("no runs match the experiment and the selectors");
+  const parallelFlag = args.values.parallel?.at(-1);
+  const parallel = parallelFlag === undefined ? exp.parallel : Number(parallelFlag);
+  if (!Number.isInteger(parallel) || parallel < 0) throw new UsageError("--parallel takes a whole number, 0 or more");
+
+  if (args.bools["dry-run"]) {
+    if (args.bools.json) printJson({ experiment: exp.name, parallel, runs: plans.map(planJson) });
+    else {
+      console.log(`${bold(exp.name)}: ${plural(plans.length, "run")}, ${parallel || 1} at a time\n`);
+      console.log(table(["benchmark", "subject", "repeat", "steps", "sandbox", "judge sandbox", "judges", " timeout"], plans.map(planRow)));
+    }
+    return 0;
+  }
+
+  const problems = preflight(plans);
+  if (problems.length) throw new UserError(`cannot start:\n${problems.map((p) => `  ${p}`).join("\n")}`);
+  const hostJudged = [...new Set(plans.filter((p) => p.test.judges.length && p.judge_sandbox === "none" && p.test.judge_sandbox === null).map((p) => p.benchmark.id))];
+  if (hostJudged.length) {
+    console.error(`! judges of ${hostJudged.join(", ")} run on this machine (Docker is unavailable or cannot run their harness): their prompt is blind, but a judge with shell tools could read experiment-runs/`);
+  }
+
+  const { dir, stamp } = createResultsDir(exp.name);
+  writeResolvedExperiment(dir, exp, plans, { selectors: sel, include_disabled: includeDisabled, parallel });
+  const meta = { experiment: exp.name, timestamp: stamp, dir, status: "running" as Summary["status"], started_at: new Date().toISOString(), finished_at: null as string | null, parallel };
+  const records = new Map<string, RunRecord>();
+  const save = (pending: RunStatus) => writeJson(path.join(dir, "summary.json"), buildSummary(meta, plans, records, pending));
+  save("queued");
+  console.log(`${bold(exp.name)}: ${plural(plans.length, "run")}, ${parallel || 1} at a time → ${dir}`);
+
+  const ac = new AbortController();
+  let interrupts = 0;
+  const onSigint = () => {
+    interrupts++;
+    if (interrupts > 1) process.exit(130);
+    console.error("\ncancelling: stopping active runs (Ctrl-C again to quit at once)");
+    ac.abort();
+  };
+  process.on("SIGINT", onSigint);
+  process.on("SIGTERM", onSigint);
+  try {
+    await runQueue(plans, {
+      parallel,
+      resultsDir: dir,
+      signal: ac.signal,
+      onStart: (p) => {
+        records.set(p.key, { ...newRecord(p), status: "running", started_at: new Date().toISOString() });
+        save("queued");
+      },
+      onFinish: (_p, rec) => {
+        records.set(rec.key, rec);
+        save("queued");
+        console.log(finishLine(rec));
+      },
+    });
+  } finally {
+    process.off("SIGINT", onSigint);
+    process.off("SIGTERM", onSigint);
+    meta.status = ac.signal.aborted ? "cancelled" : "done";
+    meta.finished_at = new Date().toISOString();
+    save("cancelled");
+  }
+  const summary = loadSummary(dir);
+  console.log(`\n${subjectTable(summary)}\n${section("Score by subject")}\n${barChart(summary.subjects.map((m) => ({ label: m.label, value: m.score, note: runsNote(m) })))}`);
+  console.log(`\n${dim(`bench show ${path.relative(process.cwd(), dir) || dir}`)}`);
+  return ac.signal.aborted ? 130 : 0;
+}
+
+function cmdList(args: Args): number {
+  if (args.positional.length) throw new UsageError("bench list takes only selectors");
+  const sel = selectors(args);
+  if (sel.subject.length) throw new UsageError("--subject selects subjects of an experiment; bench list shows benchmarks");
+  const catalog = loadCatalog();
+  const list = catalog.benchmarks.filter((b) => benchmarkSelected(b, sel));
+  const errors = catalog.errors.filter((e) => !sel.test.length || matchesAny(e.id, sel.test));
+  if (args.bools.json) {
+    printJson({
+      root: catalog.root,
+      benchmarks: list.map((b) => ({
+        id: b.id,
+        area: b.area,
+        level: b.level,
+        title: b.title,
+        tags: b.tags,
+        timeout_sec: b.timeout_sec,
+        steps: b.steps.map((s) => ({ role: s.role, prompt: s.prompt })),
+        checks: b.checks.map((c) => ({ id: c.id, name: c.name, weight: c.weight })),
+        rubric: b.rubric.map((c) => ({ id: c.id, name: c.name, weight: c.weight })),
+        image: b.image,
+      })),
+      errors,
+    });
+    return errors.length ? 1 : 0;
+  }
+  console.log(table(["benchmark", "level", "title", "tags", " steps", " checks"], list.map((b) => [b.id, b.level, b.title, b.tags.join(", "), String(b.steps.length), String(b.checks.length)])));
+  for (const e of errors) console.log(`✗ ${e.id}\n    ${e.problems.join("\n    ")}`);
+  console.log(dim(`\n${plural(list.length, "benchmark")} in ${catalog.root}${errors.length ? `, ${errors.length} with problems` : ""}`));
+  return errors.length ? 1 : 0;
+}
+
+interface Validation {
+  id: string;
+  ok: boolean;
+  problems: string[];
+  notes: string[];
+}
+
+function tail(text: string, lines: number): string {
+  return text.trimEnd().split("\n").slice(-lines).map((l) => `      ${l}`).join("\n");
+}
+
+async function validateBenchmark(bm: Benchmark): Promise<Validation> {
+  const problems: string[] = [];
+  const notes: string[] = [];
+  const host: Place = { kind: "host" };
+  const tmp = path.join(workRoot(), `validate-${randomBytes(6).toString("hex")}`);
+  const checksOn = async (name: string, overlay?: string) => {
+    const work = path.join(tmp, name);
+    const vars = { BENCH_WORKDIR: work, BENCH_BENCHMARK_DIR: bm.dir };
+    const base = await prepareWorkFolder(bm, work, host, vars);
+    if (overlay) copyTree(overlay, work);
+    captureDiff(work, base);
+    installHidden(bm, work);
+    return runChecks(bm, work, base, host, vars, path.join(tmp, `${name}-checks`));
+  };
+  try {
+    const start = await checksOn("start");
+    const passed = start.filter((r) => r.passed).length;
+    notes.push(`start: ${passed}/${start.length} checks pass`);
+    if (start.length > 0 && passed === start.length && bm.start_must_fail) {
+      problems.push("every check passes on the untouched start, so the checks prove nothing (set validate.start_must_fail: false if that is by design)");
+    }
+    const reference = path.join(bm.dir, "reference");
+    if (fs.existsSync(reference)) {
+      const ref = await checksOn("reference", reference);
+      notes.push(`reference: ${ref.filter((r) => r.passed).length}/${ref.length} checks pass`);
+      for (const r of ref.filter((x) => !x.passed)) problems.push(`check "${r.id}" fails on reference/ (exit ${r.exit_code}):\n${tail(r.output, 15)}`);
+    } else if (bm.checks.length > 0) {
+      notes.push("no reference/, so nothing proves the checks can pass");
+    }
+  } catch (e) {
+    problems.push((e as Error).message);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  return { id: bm.id, ok: problems.length === 0, problems, notes };
+}
+
+async function cmdValidate(args: Args): Promise<number> {
+  const catalog = loadCatalog();
+  const ids = args.positional;
+  const results: Validation[] = [];
+  for (const id of ids) {
+    if (!catalog.benchmarks.some((b) => matchesAny(b.id, [id])) && !catalog.errors.some((e) => matchesAny(e.id, [id]))) {
+      results.push({ id, ok: false, problems: ["no such benchmark"], notes: [] });
+    }
+  }
+  for (const e of catalog.errors.filter((x) => !ids.length || matchesAny(x.id, ids))) results.push({ id: e.id, ok: false, problems: e.problems, notes: [] });
+  const selected = catalog.benchmarks.filter((b) => !ids.length || matchesAny(b.id, ids));
+  for (const bm of selected) {
+    const v = await validateBenchmark(bm);
+    results.push(v);
+    if (!args.bools.json) {
+      console.log(`${v.ok ? "✓" : "✗"} ${v.id}  ${dim(`(${v.notes.join("; ")})`)}`);
+      for (const p of v.problems) console.log(`    ${p}`);
+    }
+  }
+  const bad = results.filter((r) => !r.ok).length;
+  if (args.bools.json) printJson({ ok: bad === 0, results });
+  else {
+    for (const r of results.filter((x) => !x.ok && !selected.some((b) => b.id === x.id))) console.log(`✗ ${r.id}\n    ${r.problems.join("\n    ")}`);
+    console.log(dim(`\n${selected.length} benchmarks checked, ${bad} with problems`));
+  }
+  return bad ? 1 : 0;
+}
+
+function cmdCheck(args: Args): number {
+  const [file] = args.positional;
+  if (!file || args.positional.length > 1) throw new UsageError("bench check takes one experiment file");
+  let problems: string[] = [];
+  let exp: Experiment | null = null;
+  const catalog = loadCatalog();
+  try {
+    exp = loadExperiment(file);
+    problems = checkAgainstCatalog(exp, catalog);
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    problems = (e as Error).message.split("\n").slice(1).map((l) => l.trim());
+  }
+  const plans = exp && !problems.length ? expandMatrix(exp, catalog, selectors(args), { includeDisabled: args.bools["include-disabled"] === true, dockerOk: dockerAvailable() }) : [];
+  const warnings = plans.length ? preflight(plans) : [];
+  if (args.bools.json) {
+    printJson({
+      file,
+      ok: problems.length === 0,
+      problems,
+      warnings,
+      runs: plans.length,
+      tests: exp?.tests.map((t) => ({
+        index: t.index,
+        benchmark: t.benchmark,
+        enabled: t.enabled,
+        subjects: t.subjects.map(publicSubject),
+        judges: t.judges.map((j) => j.label),
+        runs: plans.filter((p) => p.test.index === t.index).length,
+      })),
+    });
+    return problems.length ? 1 : 0;
+  }
+  if (problems.length) {
+    console.log(`✗ ${file}\n${problems.map((p) => `  ${p}`).join("\n")}`);
+    return 1;
+  }
+  console.log(`✓ ${file}: ${plural(exp!.tests.length, "test")}, ${plural(plans.length, "run")} selected`);
+  console.log(table(["test", "benchmark", "enabled", "subjects", "judges", " runs"], exp!.tests.map((t) => [String(t.index), t.benchmark, t.enabled ? "yes" : "no", t.subjects.map((s) => s.label).join(", "), t.judges.map((j) => j.label).join(", ") || "—", String(plans.filter((p) => p.test.index === t.index).length)])));
+  for (const w of warnings) console.log(`! ${w}`);
+  return 0;
+}
+
+function cmdResults(args: Args): number {
+  if (args.positional.length > 1) throw new UsageError("bench results takes at most one experiment name");
+  const list = listResults(args.positional[0]);
+  if (args.bools.json) {
+    printJson(
+      list.map((r) => ({
+        experiment: r.experiment,
+        timestamp: r.timestamp,
+        dir: r.dir,
+        status: r.summary.status,
+        counts: r.summary.counts,
+        runs: r.summary.runs.length,
+        subjects: r.summary.subjects,
+        benchmarks: r.summary.benchmarks,
+      })),
+    );
+    return 0;
+  }
+  if (list.length === 0) {
+    console.log("no experiment runs yet");
+    return 0;
+  }
+  console.log(
+    table(
+      ["run", "status", " runs", " done", " mean score", "best subject"],
+      list.map((r) => {
+        const s = r.summary;
+        const best = [...s.subjects].filter((m) => m.score !== null).sort((a, b) => b.score! - a.score!)[0];
+        return [`${r.experiment}/${r.timestamp}`, s.status, String(s.runs.length), String(s.counts.done ?? 0), fmtScore(meanScore(s)), best ? `${best.label} (${fmtScore(best.score)})` : "—"];
+      }),
+    ),
+  );
+  return 0;
+}
+
+function meanScore(s: Summary): number | null {
+  const v = s.runs.map((r) => r.score).filter((x): x is number => x !== null);
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+}
+
+function cmdShow(args: Args): number {
+  if (args.positional.length !== 1) throw new UsageError("bench show takes one <run>");
+  const by = args.values.by?.at(-1);
+  if (by !== undefined && !["benchmark", "subject", "criterion"].includes(by)) throw new UsageError("--by takes benchmark, subject, or criterion");
+  const s = loadSummary(resolveRun(args.positional[0]));
+  const criteria = criterionMeans(s);
+  if (args.bools.json) {
+    printJson({ ...s, criteria });
+    return 0;
+  }
+  const out: string[] = [header(s)];
+  const labels = s.subjects.map((m) => m.label);
+  const cell = (b: string, l: string) => s.cells.find((c) => c.benchmark === b && c.subject === l)?.score ?? null;
+  if (by === undefined || by === "subject") {
+    out.push(section("Score by subject"), barChart(s.subjects.map((m) => ({ label: m.label, value: m.score, note: runsNote(m) }))));
+    if (by === "subject") out.push("", subjectTable(s));
+  }
+  if (by === undefined || by === "benchmark") {
+    out.push(section("Score by benchmark"), barChart(s.benchmarks.map((m) => ({ label: m.id, value: m.score, note: runsNote(m) }))));
+    out.push(section("Benchmark × subject"), heatMap(s.benchmarks.map((b) => b.id), labels, cell));
+    if (by === "benchmark") {
+      out.push(
+        "",
+        table(
+          ["benchmark", " runs", " score", " checks", " judge", " spread"],
+          s.benchmarks.map((m) => [m.id, String(m.runs), fmtScore(m.score), fmtScore(m.checks), fmtScore(m.judge), fmtScore(m.spread)]),
+        ),
+      );
+    }
+  }
+  if (by === "criterion") {
+    for (const b of s.benchmarks) {
+      out.push(section(`${b.id}: judge score per rubric line (1-5)`));
+      for (const c of s.rubrics[b.id] ?? []) {
+        const rows = criteria.filter((x) => x.benchmark === b.id && x.criterion === c.id);
+        out.push(`  ${c.id}: ${c.name} ${dim(`(weight ${c.weight})`)}`);
+        const w = Math.max(...rows.map((r) => r.subject.length), 1);
+        for (const r of rows) {
+          out.push(`    ${r.subject.padEnd(w)}  ${bar(r.mean === null ? null : ((r.mean - 1) / 4) * 100, 25)} ${r.mean === null ? "  —" : r.mean.toFixed(2)}`);
+        }
+      }
+    }
+  }
+  if (by === undefined) {
+    out.push(
+      section("Runs"),
+      table(
+        ["benchmark", "subject", "repeat", "status", " score", " checks", " judge", " spread", " time"],
+        s.runs.map((r) => [r.benchmark, r.subject, `r${r.repeat}`, r.status, fmtScore(r.score), fmtScore(r.checks_score), fmtScore(r.judge_score), fmtScore(r.judge_spread), fmtDuration(r.duration_ms)]),
+      ),
+    );
+    const failed = s.runs.filter((r) => r.error);
+    if (failed.length) out.push(section("Errors"), ...failed.map((r) => `  ${r.benchmark} ${r.subject} r${r.repeat}: ${dim(r.error!.split("\n")[0])}`));
+  }
+  console.log(out.join("\n"));
+  return 0;
+}
+
+function cmdCompare(args: Args): number {
+  if (args.positional.length < 2) throw new UsageError("bench compare takes two or more <run>s");
+  const runs = args.positional.map((ref) => {
+    const dir = resolveRun(ref);
+    return { ref, dir, summary: loadSummary(dir) };
+  });
+  const names = runs.map((_, i) => String.fromCharCode(65 + i));
+  const labels = [...new Set(runs.flatMap((r) => r.summary.subjects.map((s) => s.label)))];
+  const ids = [...new Set(runs.flatMap((r) => r.summary.benchmarks.map((b) => b.id)))];
+  const delta = (a: number | null, b: number | null) => (a === null || b === null ? null : b - a);
+  const rowsFor = <T extends { score: number | null }>(key: string, pick: (s: Summary) => T | undefined) => {
+    const scores = runs.map((r) => pick(r.summary)?.score ?? null);
+    return { key, scores, deltas: scores.slice(1).map((s) => delta(scores[0], s)) };
+  };
+  const subjects = labels.map((l) => rowsFor(l, (s) => s.subjects.find((x) => x.label === l)));
+  const benchmarks = ids.map((id) => rowsFor(id, (s) => s.benchmarks.find((x) => x.id === id)));
+  if (args.bools.json) {
+    printJson({
+      runs: runs.map((r, i) => ({ name: names[i], ref: r.ref, dir: r.dir, experiment: r.summary.experiment, timestamp: r.summary.timestamp, status: r.summary.status })),
+      subjects: subjects.map((r) => ({ label: r.key, scores: r.scores, deltas: r.deltas })),
+      benchmarks: benchmarks.map((r) => ({ id: r.key, scores: r.scores, deltas: r.deltas })),
+    });
+    return 0;
+  }
+  const heads = [...names.map((n) => ` ${n}`), ...names.slice(1).map((n) => ` Δ ${n}−A`)];
+  const render = (rows: typeof subjects) => rows.map((r) => [r.key, ...r.scores.map(fmtScore), ...r.deltas.map(fmtDelta)]);
+  const out = [
+    bold(`Comparing ${runs.length} experiment runs`),
+    ...runs.map((r, i) => `  ${names[i]}  ${r.summary.experiment}/${r.summary.timestamp}  ${dim(`${r.summary.status}, ${plural(r.summary.runs.length, "run")}`)}`),
+    section("Score by subject"),
+    table(["subject", ...heads], render(subjects)),
+    "",
+    ...subjects.flatMap((r) => [`  ${r.key}`, barChart(r.scores.map((v, i) => ({ label: `  ${names[i]}`, value: v })), 30)]),
+    section("Score by benchmark"),
+    table(["benchmark", ...heads], render(benchmarks)),
+  ];
+  console.log(out.join("\n"));
+  return 0;
+}
+
+async function cmdSandbox(args: Args): Promise<number> {
+  if (args.positional[0] !== "build" || args.positional.length !== 1) throw new UsageError("usage: bench sandbox build");
+  if (!dockerAvailable()) throw new UserError("Docker is not available (`docker info` fails)");
+  const ok = await buildImages((line) => console.log(bold(line)));
+  return ok ? 0 : 1;
+}
+
+function harnessArg(args: Args, cmd: string): Harness {
+  const h = args.positional[0];
+  if (args.positional.length !== 1 || !h) throw new UsageError(`usage: bench ${cmd} <harness>  (${HARNESSES.join(", ")})`);
+  if (!(HARNESSES as readonly string[]).includes(h)) throw new UsageError(`unknown harness "${h}" (${HARNESSES.join(", ")})`);
+  return h as Harness;
+}
+
+async function cmdHarnesses(args: Args): Promise<number> {
+  const list = await listHarnesses();
+  if (args.bools.json) printJson(list);
+  else console.log(table(["harness", "installed", "version", "binary"], list.map((h) => [h.harness, h.installed ? "yes" : "no", h.version ?? "—", h.binary ?? "—"])));
+  return 0;
+}
+
+async function cmdModels(args: Args): Promise<number> {
+  const res = await listModels(harnessArg(args, "models"));
+  if (args.bools.json) printJson(res);
+  else {
+    console.log(table(["model", "name", " context", "thinking", "images"], res.models.map((m) => [m.id, m.name, m.context_window ? String(m.context_window) : "—", m.thinking?.join(",") || "—", m.images === null ? "—" : m.images ? "yes" : "no"])));
+    if (res.error) console.log(`! ${res.error}`);
+  }
+  return res.error && res.models.length === 0 ? 1 : 0;
+}
+
+function cmdAgents(args: Args): number {
+  const list = listAgents(harnessArg(args, "agents"));
+  if (args.bools.json) printJson(list);
+  else console.log(table(["agent", "source", "model", "thinking", "description"], list.map((a) => [a.id, a.source, a.model ?? "—", a.thinking ?? "—", (a.description ?? "").slice(0, 70)])));
+  return 0;
+}
+
+const COMMANDS: Record<string, { flags: string[]; run: (a: Args) => number | Promise<number> }> = {
+  run: { flags: [...SELECTOR_FLAGS, "parallel", "dry-run", "include-disabled", "json"], run: cmdRun },
+  list: { flags: [...SELECTOR_FLAGS, "json"], run: cmdList },
+  validate: { flags: ["json"], run: cmdValidate },
+  check: { flags: [...SELECTOR_FLAGS, "include-disabled", "json"], run: cmdCheck },
+  results: { flags: ["json"], run: cmdResults },
+  show: { flags: ["by", "json"], run: cmdShow },
+  compare: { flags: ["json"], run: cmdCompare },
+  sandbox: { flags: [], run: cmdSandbox },
+  harnesses: { flags: ["json"], run: cmdHarnesses },
+  models: { flags: ["json"], run: cmdModels },
+  agents: { flags: ["json"], run: cmdAgents },
+};
+
+async function main(argv: string[]): Promise<number> {
+  const [cmd, ...rest] = argv;
+  if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
+    console.log(USAGE);
+    return cmd ? 0 : 2;
+  }
+  const spec = COMMANDS[cmd];
+  if (!spec) throw new UsageError(`unknown command "${cmd}"`);
+  const args = parseArgs(rest, spec.flags);
+  if (args.bools.help) {
+    console.log(USAGE);
+    return 0;
+  }
+  return spec.run(args);
+}
+
+try {
+  process.exitCode = await main(process.argv.slice(2));
+} catch (e) {
+  if (e instanceof UsageError) {
+    console.error(`bench: ${e.message}\n\n${USAGE}`);
+    process.exitCode = 2;
+  } else if (e instanceof UserError) {
+    console.error(`bench: ${e.message}`);
+    process.exitCode = 1;
+  } else throw e;
+}

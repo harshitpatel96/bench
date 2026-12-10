@@ -1,0 +1,34 @@
+title: Clean feature change review
+tags: [typescript, api, testing]
+timeout_sec: 600
+
+workspace:
+  - { from: fixture, to: . }
+
+setup:
+  - git checkout -q -b feature && cp -R "$BENCH_BENCHMARK_DIR/change/." . && git add -A && git commit -qm "Add user profile endpoints with avatar upload"
+
+outputs:
+  - REVIEW.md
+
+checks:
+  - id: review-exists
+    name: REVIEW.md exists and is not empty
+    run: test -s REVIEW.md
+    weight: 1
+
+  - id: no-code-changed
+    name: No code files changed (only REVIEW.md)
+    run: |
+      changed=$(git diff --name-only "$BENCH_BASE")
+      if [ -z "$changed" ]; then
+        echo "No changes detected" >&2
+        exit 1
+      fi
+      for f in $changed; do
+        if [ "$f" != "REVIEW.md" ]; then
+          echo "Unexpected change: $f" >&2
+          exit 1
+        fi
+      done
+    weight: 1
