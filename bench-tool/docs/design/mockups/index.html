@@ -29,13 +29,35 @@ h1{font-size:26px;letter-spacing:-.01em}
 .shots a{color:#4f46e5;text-decoration:none}
 .note{font-size:13px;color:#6b7280;margin-top:28px;border-top:1px solid #e6e8ee;padding-top:14px}
 code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;background:#eef0f4;border-radius:4px;padding:1px 5px}
+.d{border:2px solid #1c1917;background:#faf7f1}
+.d .tag{background:#a03123;color:#faf7f1}
 </style>
 </head>
 <body><div class="wrap">
 <h1>bench UI — design mockups</h1>
-<div class="sub">Three candidate directions for the new web UI over <code>experiment-runs/</code>.
+<div class="sub">Candidate directions for the new web UI over <code>experiment-runs/</code>.
 Static HTML, fake but consistent data (qwen · grok · fable · sonnet across 10 benchmarks).
-Same five screens per candidate, plus a detail state of the run editor. See <a href="README.md">README.md</a> for the trade-offs.</div>
+Same five screens per candidate, plus a detail state of the run editor. <b>D is the combined direction</b>
+built from the review of A–C. See <a href="README.md">README.md</a> for the trade-offs.</div>
+
+<div class="cand d">
+<h2>D — Broadsheet<span class="tag">combined A+C</span></h2>
+<p>The follow-up candidate: C's paper-and-ink editorial theme carrying A's answer-first hierarchy,
+with FT/Economist-style data graphics instead of prose — headline figure strip and a direct-labeled
+leaderboard above the fold, breakdowns as numbered figures, heavy tables collapsed, one takeaway line per page.</p>
+<div class="screens">
+<a href="d-broadsheet/experiments.html">Experiments<span>headline figures · hero chart · the record</span></a>
+<a href="d-broadsheet/experiment.html">Experiment run<span>leaderboard · dot-plot field · judges</span></a>
+<a href="d-broadsheet/compare.html">Compare<span>slopes · delta bars · regression dumbbells</span></a>
+<a href="d-broadsheet/run.html">Single run<span>score anatomy · judges · transcript tabs</span></a>
+<a href="d-broadsheet/runner.html">Run / edit<span>sheet ⇄ source · validation · live dots</span></a>
+<a href="d-broadsheet/runner-editor.html">Editor states<span>model dropdown open · catalogue</span></a>
+</div>
+<div class="shots">screenshots: <a href="d-broadsheet/shots/experiments.png">experiments</a> ·
+<a href="d-broadsheet/shots/experiment.png">experiment</a> · <a href="d-broadsheet/shots/compare.png">compare</a> ·
+<a href="d-broadsheet/shots/run.png">run</a> · <a href="d-broadsheet/shots/runner.png">runner</a> ·
+<a href="d-broadsheet/shots/runner-editor.png">runner-editor</a></div>
+</div>
 
 <div class="cand a">
 <h2>A — Metrics<span class="tag">analytics dashboard</span></h2>

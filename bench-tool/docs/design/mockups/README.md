@@ -1,6 +1,6 @@
 # bench UI — design mockups
 
-Three candidate directions for the web UI over `experiment-runs/`. Each candidate covers the same six
+Candidate directions for the web UI over `experiment-runs/`. Each candidate covers the same six
 screens with the same fake data (quad-eval: qwen · grok · fable · sonnet × 10 benchmarks × 2 repeats,
 a blind two-judge panel, one run live): **Experiments** home, **Experiment run** detail, **Compare**
 (three runs), **Single run** (transcript / diff / checks / judges), **Run/edit** (graphical experiment
@@ -9,6 +9,23 @@ subject editor with its harness-dependent model dropdown open, and the area → 
 add-test browser). Everything is self-contained HTML/CSS with inline SVG charts; the only JavaScript
 is a 10-line tab switcher. Screenshots (1600×1000) sit in each candidate's `shots/`. Start at
 [index.html](index.html).
+
+## D — Broadsheet (`d-broadsheet/`) — the combined direction, built from the review of A–C
+
+C's visual language carrying A's information architecture, with the talking done by data graphics
+rather than prose. From **C** it takes the theme the owner liked: paper ground, ink text, serif
+display type, small-caps labels, hairline rules, booktabs tables, a masthead across the top, and one
+crimson accent — no cards, shadows, pills, gradients, or SaaS palette (what the owner disliked about
+A's look, and the "cookie-cutter AI dashboard" feel of B). From **A** it takes the hierarchy the
+owner liked: every page opens with the answer — a figure strip of headline numbers (best subject,
+mean, cost, failures, panel spread) and a large direct-labeled leaderboard above the fold; breakdowns
+follow as numbered, self-contained figures; per-run lists and raw tables are collapsed behind
+`<details>` or live one click deeper. Where C talked in ledes and margin notes (the part that didn't
+attract the eye), D draws: FT/Economist-style thick bars with previous-run ticks, dot-plot rows for
+the benchmark field and rubric criteria, slope charts and regression dumbbells on Compare, a
+score-anatomy bar and 1–5 judge dot pairs on the single run, a filling dot grid for live progress —
+annotations sit on the charts, and each page keeps at most one short, data-computable takeaway line.
+Density sits at A's level, body and table text at 15–15.5px on the paper ground.
 
 ## A — Metrics (`a-dashboard/`) — analytics dashboard
 
@@ -48,8 +65,7 @@ scroll on list-heavy screens.
 
 ## Recommendation
 
-**B (Console) as the base, stealing C's judge-reason presentation for the single-run page.** The
-owner is one engineer who already drives everything through the `bench` CLI; B mirrors that mental
-model, fits whole answers on one screen, and its live-run view is genuinely better than a progress
-widget. C is the best *reading* experience and A the safest, but B is the one a power user enjoys
-daily.
+**D (Broadsheet)** — it is the synthesis the owner asked for after reviewing A–C: A's
+answer-first hierarchy in C's editorial skin, with charts doing the work. Among the originals the
+earlier recommendation was B for its density and CLI kinship; the owner found B too dense and
+generic, liked A's hierarchy and C's theme, and D folds both preferences in.

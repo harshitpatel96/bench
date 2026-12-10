@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench — compare three runs</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:light}
+body{font:15.5px/1.55 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;
+ background:#f8f5ef;color:#1b1812;font-variant-numeric:oldstyle-nums}
+a{color:#a03123;text-decoration:none}a:hover{text-decoration:underline}
+.sheet{max-width:1320px;margin:0 auto;padding:26px 46px 70px}
+.masthead{display:flex;align-items:baseline;gap:16px;border-bottom:3px double #1b1812;padding-bottom:9px}
+.masthead .t{font-size:23px;font-weight:700}
+.masthead .t i{font-style:normal;color:#a03123}
+.masthead .sub{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#6f6758}
+.masthead nav{margin-left:auto;display:flex;gap:22px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;
+ text-transform:uppercase;letter-spacing:.12em}
+.masthead nav a{color:#6f6758}.masthead nav a.active{color:#1b1812;border-bottom:2px solid #a03123;padding-bottom:2px}
+.kicker{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;
+ color:#a03123;margin:26px 0 6px;font-weight:700}
+h1{font-size:30px;line-height:1.12;font-weight:700;letter-spacing:-.01em;max-width:960px}
+.meta{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;color:#6f6758;margin-top:7px}
+.meta b{color:#1b1812;font-weight:600}
+.takeaway{font-size:17px;margin:12px 0 0;max-width:900px}
+.takeaway b{font-weight:700}
+.takeaway::before{content:"—";color:#a03123;margin-right:8px;font-weight:700}
+.statline{display:flex;gap:40px;flex-wrap:wrap;border-top:2px solid #1b1812;border-bottom:1px solid #1b1812;
+ padding:14px 2px;margin:22px 0 30px}
+.statline .s .k{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.13em;
+ text-transform:uppercase;color:#6f6758;display:block;margin-bottom:1px}
+.statline .s .v{font-size:25px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.statline .s .v small{font-size:13.5px;color:#6f6758;font-weight:400}
+.statline .s .v .crim{color:#a03123}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:34px 40px;align-items:start}
+.fig{position:relative;border-top:1px solid #1b1812;padding-top:13px;min-width:0}
+.fig::before{content:"";position:absolute;top:-4px;left:0;width:36px;height:4px;background:#a03123}
+.figtitle{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ font-weight:700;color:#1b1812;margin-bottom:3px}
+.figtitle .fno{color:#a03123;margin-right:7px}
+.figsub{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-bottom:12px}
+.figcap{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-top:9px;max-width:620px}
+.figcap b{color:#1b1812}
+.legend{display:flex;gap:16px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-bottom:10px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+.bt{border-top:2px solid #1b1812;border-bottom:2px solid #1b1812}
+.bt thead th{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ color:#6f6758;font-weight:700;text-align:left;padding:8px 10px;border-bottom:1px solid #1b1812}
+.bt td{padding:8px 10px;border-bottom:1px solid #e8e1d1;vertical-align:baseline}
+.bt tbody tr:last-child td{border-bottom:none}
+.bt .num,.bt th.num{text-align:right;font-variant-numeric:tabular-nums oldstyle-nums}
+.small{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758}
+.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+.pos{color:#1f6f50}.neg{color:#a03123}.zero{color:#8c8371}
+.blind{font:10px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:#1b1812;color:#e9bf62;padding:2px 8px;border-radius:2px;vertical-align:2px}
+.ok{color:#1f6f50;font-weight:700}.bad{color:#a03123;font-weight:700}
+details{border-top:1px solid #d9d2c2;margin-top:26px}
+details summary{cursor:pointer;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;
+ text-transform:uppercase;color:#6f6758;padding:11px 0;list-style:none;font-weight:700}
+details summary::before{content:"▸ ";color:#a03123}
+details[open] summary::before{content:"▾ "}
+details .inner{padding:4px 0 18px}
+.tabs{display:flex;border-bottom:2px solid #1b1812;margin:0 0 18px}
+.tabs button{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:none;border:none;padding:9px 20px;color:#6f6758;cursor:pointer;font-weight:700}
+.tabs button.active{background:#1b1812;color:#f8f5ef}
+.tabpane{display:none}.tabpane.active{display:block}
+.turn{display:grid;grid-template-columns:80px minmax(0,1fr);gap:16px;padding:10px 0;border-bottom:1px solid #e8e1d1}
+.turn .who{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;
+ color:#6f6758;padding-top:4px;font-weight:700}
+.turn .who.agent{color:#27456b}.turn .who.tool{color:#1f6f50}
+.turn .body{white-space:pre-wrap}
+.turn .body.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px;background:#f0ebdf;padding:9px 12px;border-radius:2px}
+pre.code{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px;line-height:1.6;background:#f0ebdf;
+ border:1px solid #e0d9c6;padding:12px 14px;overflow-x:auto;border-radius:2px}
+pre.code .add{color:#1f6f50}pre.code .del{color:#a03123}pre.code .hunk{color:#6f6758}pre.code .meta{font-weight:700}
+.field{margin-bottom:16px;min-width:0}
+.field .k{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;
+ color:#6f6758;display:block;margin-bottom:3px;font-weight:700}
+.field input,.field select{font:15px 'Iowan Old Style',Palatino,Georgia,serif;background:transparent;border:none;
+ border-bottom:1px solid #a89f8d;padding:2px 2px 4px;width:100%;color:#1b1812}
+.field input:focus,.field select:focus{outline:none;border-bottom:2px solid #a03123}
+.field.err input{border-bottom:2px solid #a03123;background:#f5e8e3}
+.proof{color:#a03123;font-size:13.5px}
+.proof::before{content:"✗ ";font-weight:700}
+.frow{display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+.toggle{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em}
+.toggle b{color:#1b1812;border-bottom:2px solid #a03123;font-weight:700}
+.toggle span{color:#8c8371}
+.dag{color:#a03123;font-weight:700}
+.btn{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:#1b1812;color:#f8f5ef;border:none;padding:12px 26px;cursor:pointer;border-radius:2px;font-weight:700}
+.btn[disabled]{background:#8c8371;cursor:not-allowed}
+.btn.ghost{background:transparent;color:#1b1812;border:1px solid #1b1812}
+.yaml{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px;line-height:1.66;overflow-x:auto}
+.yaml .l{display:block;padding:0 8px;white-space:pre}
+.yaml .ln{display:inline-block;width:30px;color:#b3aa97;text-align:right;padding-right:12px;user-select:none}
+.yaml .l.bad{background:#f5e8e3;box-shadow:inset 2px 0 0 #a03123}
+.yaml .emsg{display:block;padding-left:50px;color:#a03123;font:13px 'Iowan Old Style',Georgia,serif}
+.listopen{border:1px solid #1b1812;background:#fffdf7;box-shadow:5px 5px 0 rgba(27,24,18,.1);margin-top:6px}
+.listopen .opt{padding:8px 12px;border-bottom:1px solid #e8e1d1;display:flex;gap:10px;align-items:baseline;font-size:14.5px}
+.listopen .opt:last-child{border-bottom:none}
+.listopen .opt.hov{background:#efe7d6}
+.listopen .opt .pt{color:#a03123;width:16px}
+.listopen .cap{font:11.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;padding:7px 12px;border-top:1px solid #1b1812}
+.cat{display:grid;grid-template-columns:160px 125px minmax(0,1fr);border-top:2px solid #1b1812;border-bottom:2px solid #1b1812}
+.cat .col{border-right:1px solid #d9d2c2;padding:10px 0}
+.cat .col:last-child{border-right:none;padding:10px 18px}
+.cat .it{padding:5px 14px;display:flex;justify-content:space-between;font-size:14.5px}
+.cat .it.sel{background:#1b1812;color:#f8f5ef}
+.cat .it .n{color:#8c8371}.cat .it.sel .n{color:#cfc7b4}
+.bo{padding:10px 0;border-bottom:1px solid #e8e1d1;display:flex;gap:12px}
+.bo:last-child{border-bottom:none}
+.bo .bx{font-size:16px;width:20px;color:#1f6f50}
+.bo .meta2{font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-top:2px}
+.footer{margin-top:54px;border-top:1px solid #d9d2c2;padding-top:10px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;
+ color:#8c8371;display:flex;gap:20px}
+.live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#a03123;margin-right:6px;vertical-align:1px}
+</style></head>
+<body><div class="sheet">
+<div class="masthead"><span class="t">bench<i>.</i></span><span class="sub">the experiment record</span><nav><a href="experiments.html">Experiments</a><a class="active" href="compare.html">Compare</a><a href="runner.html">Run</a></nav></div>
+
+<div class="kicker">Compare</div>
+<h1>quad-eval — three runs compared</h1>
+<div class="meta"><b>R1</b> 24 Nov · <b>R2</b> 1 Dec · <b>R3</b> 8 Dec · deltas read R3 − R2 ·
+<a href="#">+ add run</a> (up to four)</div>
+<div class="takeaway"><b>grok</b> +6.9 after <span class="mono">thinking: high</span>; <b>sonnet</b> -3.2 with <b>6</b> regressions, worst −9 on order-pricing-refactor.</div>
+<div class="statline">
+ <span class="s"><span class="k"><span class="sw" style="background:#bc5210"></span>grok</span><span class="v pos">+6.9</span></span>
+ <span class="s"><span class="k"><span class="sw" style="background:#8a7227"></span>qwen</span><span class="v">+1.8</span></span>
+ <span class="s"><span class="k"><span class="sw" style="background:#27456b"></span>fable</span><span class="v">-0.4</span></span>
+ <span class="s"><span class="k"><span class="sw" style="background:#1f6f50"></span>sonnet</span><span class="v crim">-3.2</span></span>
+ <span class="s"><span class="k">Regressions ≤ −3</span><span class="v"><span class="crim">6</span><small> all sonnet</small></span></span>
+</div>
+<div class="grid">
+<div class="fig" style="grid-column:span 7"><div class="figtitle"><span class="fno">Fig. 1</span>Mean score per run</div><div class="figsub">quad-eval, per subject</div><svg viewBox="0 0 640 330" width="640" height="330" xmlns="http://www.w3.org/2000/svg" role="img"><line x1="46.0" y1="18" x2="46.0" y2="306" stroke="#d9d2c2" stroke-width="1"/><text x="46.0" y="322" text-anchor="middle" font-size="12.5" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">24 Nov</text><line x1="293.0" y1="18" x2="293.0" y2="306" stroke="#d9d2c2" stroke-width="1"/><text x="293.0" y="322" text-anchor="middle" font-size="12.5" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">1 Dec</text><line x1="540.0" y1="18" x2="540.0" y2="306" stroke="#d9d2c2" stroke-width="1"/><text x="540.0" y="322" text-anchor="middle" font-size="12.5" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">8 Dec</text><path d="M46.0,277.6 L293.0,268.4 L540.0,255.6" fill="none" stroke="#8a7227" stroke-width="2"/><circle cx="46.0" cy="277.6" r="3" fill="#8a7227"/><circle cx="293.0" cy="268.4" r="3" fill="#8a7227"/><circle cx="540.0" cy="255.6" r="3" fill="#8a7227"/><text x="548.0" y="259.6" font-size="12.5" fill="#8a7227" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">qwen 56.9</text><text x="38.0" y="281.6" text-anchor="end" font-size="11.5" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">53.8</text><path d="M46.0,219.5 L293.0,195.3 L540.0,146.4" fill="none" stroke="#bc5210" stroke-width="2"/><circle cx="46.0" cy="219.5" r="3" fill="#bc5210"/><circle cx="293.0" cy="195.3" r="3" fill="#bc5210"/><circle cx="540.0" cy="146.4" r="3" fill="#bc5210"/><text x="548.0" y="150.4" font-size="12.5" fill="#bc5210" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">grok 72.3</text><text x="38.0" y="223.5" text-anchor="end" font-size="11.5" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">62.0</text><path d="M46.0,54.9 L293.0,46.4 L540.0,49.2" fill="none" stroke="#27456b" stroke-width="2"/><circle cx="46.0" cy="54.9" r="3" fill="#27456b"/><circle cx="293.0" cy="46.4" r="3" fill="#27456b"/><circle cx="540.0" cy="49.2" r="3" fill="#27456b"/><text x="548.0" y="53.2" font-size="12.5" fill="#27456b" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">fable 86.0</text><text x="38.0" y="58.9" text-anchor="end" font-size="11.5" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">85.2</text><path d="M46.0,96.0 L293.0,69.1 L540.0,91.8" fill="none" stroke="#1f6f50" stroke-width="2"/><circle cx="46.0" cy="96.0" r="3" fill="#1f6f50"/><circle cx="293.0" cy="69.1" r="3" fill="#1f6f50"/><circle cx="540.0" cy="91.8" r="3" fill="#1f6f50"/><text x="548.0" y="95.8" font-size="12.5" fill="#1f6f50" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">sonnet 80.0</text><text x="38.0" y="100.0" text-anchor="end" font-size="11.5" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">79.4</text></svg><div class="figcap">One line moves: grok. When a subject shifts on <b>every</b> benchmark at once, suspect the config — R3 enabled grok's thinking budget.</div></div>
+<div class="fig" style="grid-column:span 5"><div class="figtitle"><span class="fno">Fig. 2</span>The week's change — R3 vs R2</div><div class="figsub">Mean final score, points</div><svg viewBox="0 0 470 180" width="470" height="180" xmlns="http://www.w3.org/2000/svg" role="img"><line x1="96.0" y1="14" x2="96.0" y2="168" stroke="#d9d2c2" stroke-width="1"/><text x="96.0" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">-10</text><line x1="174.5" y1="14" x2="174.5" y2="168" stroke="#d9d2c2" stroke-width="1"/><text x="174.5" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">-5</text><line x1="253.0" y1="14" x2="253.0" y2="168" stroke="#1b1812" stroke-width="1.4"/><text x="253.0" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">0</text><line x1="331.5" y1="14" x2="331.5" y2="168" stroke="#d9d2c2" stroke-width="1"/><text x="331.5" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">+5</text><line x1="410.0" y1="14" x2="410.0" y2="168" stroke="#d9d2c2" stroke-width="1"/><text x="410.0" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">+10</text><text x="84" y="35.0" text-anchor="end" font-size="13" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif" fill="#1b1812" letter-spacing=".08em" font-weight="700">GROK</text><rect x="253.0" y="20" width="108.3" height="22" fill="#bc5210"/><text x="369.3" y="36.0" text-anchor="start" font-size="14.5" font-weight="700" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif" fill="#1b1812">+6.9</text><text x="84" y="75.0" text-anchor="end" font-size="13" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif" fill="#1b1812" letter-spacing=".08em" font-weight="700">QWEN</text><rect x="253.0" y="60" width="28.3" height="22" fill="#8a7227"/><text x="289.3" y="76.0" text-anchor="start" font-size="14.5" font-weight="700" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif" fill="#1b1812">+1.8</text><text x="84" y="115.0" text-anchor="end" font-size="13" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif" fill="#1b1812" letter-spacing=".08em" font-weight="700">FABLE</text><rect x="246.7" y="100" width="6.3" height="22" fill="#a03123"/><text x="238.7" y="116.0" text-anchor="end" font-size="14.5" font-weight="700" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif" fill="#1b1812">-0.4</text><text x="84" y="155.0" text-anchor="end" font-size="13" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif" fill="#1b1812" letter-spacing=".08em" font-weight="700">SONNET</text><rect x="202.8" y="140" width="50.2" height="22" fill="#a03123"/><text x="194.8" y="156.0" text-anchor="end" font-size="14.5" font-weight="700" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif" fill="#1b1812">-3.2</text></svg></div>
+<div class="fig" style="grid-column:span 7"><div class="figtitle"><span class="fno">Fig. 3</span>Every regression, before → after</div><div class="figsub">Cells moving ≤ −3 · open ring = 1 Dec · filled = 8 Dec</div><svg viewBox="0 0 640 232" width="640" height="232" xmlns="http://www.w3.org/2000/svg" role="img"><line x1="280.0" y1="16" x2="280.0" y2="226" stroke="#d9d2c2" stroke-width="1"/><text x="280.0" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">55</text><line x1="324.3" y1="16" x2="324.3" y2="226" stroke="#d9d2c2" stroke-width="1"/><text x="324.3" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">60</text><line x1="368.6" y1="16" x2="368.6" y2="226" stroke="#d9d2c2" stroke-width="1"/><text x="368.6" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">65</text><line x1="412.9" y1="16" x2="412.9" y2="226" stroke="#d9d2c2" stroke-width="1"/><text x="412.9" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">70</text><line x1="457.1" y1="16" x2="457.1" y2="226" stroke="#d9d2c2" stroke-width="1"/><text x="457.1" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">75</text><line x1="501.4" y1="16" x2="501.4" y2="226" stroke="#d9d2c2" stroke-width="1"/><text x="501.4" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">80</text><line x1="545.7" y1="16" x2="545.7" y2="226" stroke="#d9d2c2" stroke-width="1"/><text x="545.7" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">85</text><line x1="590.0" y1="16" x2="590.0" y2="226" stroke="#d9d2c2" stroke-width="1"/><text x="590.0" y="11" text-anchor="middle" font-size="11" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">90</text><text x="268" y="41.0" text-anchor="end" font-size="13.5" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif" fill="#1b1812">order-pricing-refactor · sonnet</text><line x1="492.6" y1="37.0" x2="412.9" y2="37.0" stroke="#a03123" stroke-width="2"/><circle cx="492.6" cy="37.0" r="4.6" fill="none" stroke="#6f6758" stroke-width="1.8"/><circle cx="412.9" cy="37.0" r="5" fill="#a03123"/><text x="502.6" y="41.0" text-anchor="start" font-size="12" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">79</text><text x="402.9" y="41.0" text-anchor="end" font-size="12.5" font-weight="700" fill="#a03123" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">70</text><text x="268" y="75.0" text-anchor="end" font-size="13.5" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif" fill="#1b1812">architecture-doc · sonnet</text><line x1="536.9" y1="71.0" x2="501.4" y2="71.0" stroke="#a03123" stroke-width="2"/><circle cx="536.9" cy="71.0" r="4.6" fill="none" stroke="#6f6758" stroke-width="1.8"/><circle cx="501.4" cy="71.0" r="5" fill="#a03123"/><text x="546.9" y="75.0" text-anchor="start" font-size="12" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">84</text><text x="491.4" y="75.0" text-anchor="end" font-size="12.5" font-weight="700" fill="#a03123" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">80</text><text x="268" y="109.0" text-anchor="end" font-size="13.5" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif" fill="#1b1812">token-bucket-limiter · sonnet</text><line x1="536.9" y1="105.0" x2="510.3" y2="105.0" stroke="#a03123" stroke-width="2"/><circle cx="536.9" cy="105.0" r="4.6" fill="none" stroke="#6f6758" stroke-width="1.8"/><circle cx="510.3" cy="105.0" r="5" fill="#a03123"/><text x="546.9" y="109.0" text-anchor="start" font-size="12" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">84</text><text x="500.3" y="109.0" text-anchor="end" font-size="12.5" font-weight="700" fill="#a03123" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">81</text><text x="268" y="143.0" text-anchor="end" font-size="13.5" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif" fill="#1b1812">python-planted-bugs · sonnet</text><line x1="501.4" y1="139.0" x2="474.9" y2="139.0" stroke="#a03123" stroke-width="2"/><circle cx="501.4" cy="139.0" r="4.6" fill="none" stroke="#6f6758" stroke-width="1.8"/><circle cx="474.9" cy="139.0" r="5" fill="#a03123"/><text x="511.4" y="143.0" text-anchor="start" font-size="12" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">80</text><text x="464.9" y="143.0" text-anchor="end" font-size="12.5" font-weight="700" fill="#a03123" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">77</text><text x="268" y="177.0" text-anchor="end" font-size="13.5" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif" fill="#1b1812">ts-security · sonnet</text><line x1="395.1" y1="173.0" x2="368.6" y2="173.0" stroke="#a03123" stroke-width="2"/><circle cx="395.1" cy="173.0" r="4.6" fill="none" stroke="#6f6758" stroke-width="1.8"/><circle cx="368.6" cy="173.0" r="5" fill="#a03123"/><text x="405.1" y="177.0" text-anchor="start" font-size="12" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">68</text><text x="358.6" y="177.0" text-anchor="end" font-size="12.5" font-weight="700" fill="#a03123" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">65</text><text x="268" y="211.0" text-anchor="end" font-size="13.5" font-family="'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif" fill="#1b1812">write-review-revise · sonnet</text><line x1="474.9" y1="207.0" x2="448.3" y2="207.0" stroke="#a03123" stroke-width="2"/><circle cx="474.9" cy="207.0" r="4.6" fill="none" stroke="#6f6758" stroke-width="1.8"/><circle cx="448.3" cy="207.0" r="5" fill="#a03123"/><text x="484.9" y="211.0" text-anchor="start" font-size="12" fill="#6f6758" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">77</text><text x="438.3" y="211.0" text-anchor="end" font-size="12.5" font-weight="700" fill="#a03123" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">74</text></svg><div class="figcap">All six are sonnet's; the −9 on <b>order-pricing-refactor</b> repeats across both repeats and both judges.</div></div>
+<div class="fig" style="grid-column:span 5"><div class="figtitle"><span class="fno">Fig. 4</span>By criterion — Δ judge score</div><div class="figsub">R3 − R2</div><table class='bt'><thead><tr><th>Criterion</th><th class=num><span class="sw" style="background:#8a7227"></span>qwen</th><th class=num><span class="sw" style="background:#bc5210"></span>grok</th><th class=num><span class="sw" style="background:#27456b"></span>fable</th><th class=num><span class="sw" style="background:#1f6f50"></span>sonnet</th></tr></thead><tbody><tr><td>correctness</td><td class='num'><span class="pos">+2.0</span></td><td class='num'><span class="pos">+7.0</span></td><td class='num'><span class="zero">0.0</span></td><td class='num'><span class="neg">-4.0</span></td></tr><tr><td>root-cause</td><td class='num'><span class="pos">+1.0</span></td><td class='num'><span class="pos">+8.0</span></td><td class='num'><span class="neg">-1.0</span></td><td class='num'><span class="neg">-5.0</span></td></tr><tr><td>tests</td><td class='num'><span class="pos">+2.0</span></td><td class='num'><span class="pos">+6.0</span></td><td class='num'><span class="zero">0.0</span></td><td class='num'><span class="neg">-2.0</span></td></tr><tr><td>clarity</td><td class='num'><span class="pos">+1.0</span></td><td class='num'><span class="pos">+4.0</span></td><td class='num'><span class="pos">+1.0</span></td><td class='num'><span class="neg">-1.0</span></td></tr><tr><td>scope</td><td class='num'><span class="pos">+1.0</span></td><td class='num'><span class="pos">+5.0</span></td><td class='num'><span class="zero">0.0</span></td><td class='num'><span class="neg">-3.0</span></td></tr></tbody></table><div class="figcap">The panel sees the same story: grok up everywhere, sonnet down on root-cause and correctness.</div></div>
+</div>
+<details><summary>Full delta table — benchmark × subject</summary><div class="inner">
+<table class="bt"><thead><tr><th>Benchmark · Δ with R2 → R3 scores</th><th class='num'><span class="sw" style="background:#8a7227"></span>qwen</th><th class='num'><span class="sw" style="background:#bc5210"></span>grok</th><th class='num'><span class="sw" style="background:#27456b"></span>fable</th><th class='num'><span class="sw" style="background:#1f6f50"></span>sonnet</th></tr></thead>
+<tbody><tr><td>coding/easy/csv-import-bug</td><td class='num'>+2 <span class='small'>70→72</span></td><td class='num'>+6 <span class='small'>78→84</span></td><td class='num'>-1 <span class='small'>94→93</span></td><td class='num'>-2 <span class='small'>90→88</span></td></tr><tr><td>coding/medium/token-bucket-limiter</td><td class='num'>+2 <span class='small'>56→58</span></td><td class='num'>+8 <span class='small'>68→76</span></td><td class='num'>-1 <span class='small'>90→89</span></td><td class='num'><b class=neg>-3 ▾</b> <span class='small'>84→81</span></td></tr><tr><td>coding/hard/order-pricing-refactor</td><td class='num'>+1 <span class='small'>33→34</span></td><td class='num'>+6 <span class='small'>55→61</span></td><td class='num'>+1 <span class='small'>77→78</span></td><td class='num'><b class=neg>-9 ▾</b> <span class='small'>79→70</span></td></tr><tr><td>code-review/easy/clean-change</td><td class='num'>+2 <span class='small'>64→66</span></td><td class='num'>+9 <span class='small'>70→79</span></td><td class='num'>-1 <span class='small'>92→91</span></td><td class='num'>-2 <span class='small'>88→86</span></td></tr><tr><td>code-review/medium/python-planted-bugs</td><td class='num'>+2 <span class='small'>47→49</span></td><td class='num'>+10 <span class='small'>58→68</span></td><td class='num'>-1 <span class='small'>85→84</span></td><td class='num'><b class=neg>-3 ▾</b> <span class='small'>80→77</span></td></tr><tr><td>code-review/hard/ts-security</td><td class='num'>+1 <span class='small'>27→28</span></td><td class='num'>+10 <span class='small'>44→54</span></td><td class='num'>-1 <span class='small'>73→72</span></td><td class='num'><b class=neg>-3 ▾</b> <span class='small'>68→65</span></td></tr><tr><td>docs/easy/cli-readme</td><td class='num'>+1 <span class='small'>80→81</span></td><td class='num'>+3 <span class='small'>82→85</span></td><td class='num'>+1 <span class='small'>93→94</span></td><td class='num'>-2 <span class='small'>92→90</span></td></tr><tr><td>docs/easy/python-docstrings</td><td class='num'>+1 <span class='small'>76→77</span></td><td class='num'>+3 <span class='small'>79→82</span></td><td class='num'>+0 <span class='small'>92→92</span></td><td class='num'>-1 <span class='small'>90→89</span></td></tr><tr><td>docs/medium/architecture-doc</td><td class='num'>+2 <span class='small'>58→60</span></td><td class='num'>+5 <span class='small'>66→71</span></td><td class='num'>-1 <span class='small'>87→86</span></td><td class='num'><b class=neg>-4 ▾</b> <span class='small'>84→80</span></td></tr><tr><td>workflows/medium/write-review-revise</td><td class='num'>+4 <span class='small'>40→44</span></td><td class='num'>+9 <span class='small'>54→63</span></td><td class='num'>+0 <span class='small'>81→81</span></td><td class='num'><b class=neg>-3 ▾</b> <span class='small'>77→74</span></td></tr></tbody></table></div></details>
+<div class="footer"><span>bench — experiment-runs/</span><span>candidate D · “Broadsheet” (A’s hierarchy × C’s theme)</span>
+<span style="margin-left:auto"><a href="../index.html">mockups index</a></span></div>
+</div></body></html>

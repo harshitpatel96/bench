@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench — subject editor</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:light}
+body{font:15.5px/1.55 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;
+ background:#f8f5ef;color:#1b1812;font-variant-numeric:oldstyle-nums}
+a{color:#a03123;text-decoration:none}a:hover{text-decoration:underline}
+.sheet{max-width:1320px;margin:0 auto;padding:26px 46px 70px}
+.masthead{display:flex;align-items:baseline;gap:16px;border-bottom:3px double #1b1812;padding-bottom:9px}
+.masthead .t{font-size:23px;font-weight:700}
+.masthead .t i{font-style:normal;color:#a03123}
+.masthead .sub{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#6f6758}
+.masthead nav{margin-left:auto;display:flex;gap:22px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;
+ text-transform:uppercase;letter-spacing:.12em}
+.masthead nav a{color:#6f6758}.masthead nav a.active{color:#1b1812;border-bottom:2px solid #a03123;padding-bottom:2px}
+.kicker{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;
+ color:#a03123;margin:26px 0 6px;font-weight:700}
+h1{font-size:30px;line-height:1.12;font-weight:700;letter-spacing:-.01em;max-width:960px}
+.meta{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;color:#6f6758;margin-top:7px}
+.meta b{color:#1b1812;font-weight:600}
+.takeaway{font-size:17px;margin:12px 0 0;max-width:900px}
+.takeaway b{font-weight:700}
+.takeaway::before{content:"—";color:#a03123;margin-right:8px;font-weight:700}
+.statline{display:flex;gap:40px;flex-wrap:wrap;border-top:2px solid #1b1812;border-bottom:1px solid #1b1812;
+ padding:14px 2px;margin:22px 0 30px}
+.statline .s .k{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.13em;
+ text-transform:uppercase;color:#6f6758;display:block;margin-bottom:1px}
+.statline .s .v{font-size:25px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.statline .s .v small{font-size:13.5px;color:#6f6758;font-weight:400}
+.statline .s .v .crim{color:#a03123}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:34px 40px;align-items:start}
+.fig{position:relative;border-top:1px solid #1b1812;padding-top:13px;min-width:0}
+.fig::before{content:"";position:absolute;top:-4px;left:0;width:36px;height:4px;background:#a03123}
+.figtitle{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ font-weight:700;color:#1b1812;margin-bottom:3px}
+.figtitle .fno{color:#a03123;margin-right:7px}
+.figsub{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-bottom:12px}
+.figcap{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-top:9px;max-width:620px}
+.figcap b{color:#1b1812}
+.legend{display:flex;gap:16px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-bottom:10px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+.bt{border-top:2px solid #1b1812;border-bottom:2px solid #1b1812}
+.bt thead th{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ color:#6f6758;font-weight:700;text-align:left;padding:8px 10px;border-bottom:1px solid #1b1812}
+.bt td{padding:8px 10px;border-bottom:1px solid #e8e1d1;vertical-align:baseline}
+.bt tbody tr:last-child td{border-bottom:none}
+.bt .num,.bt th.num{text-align:right;font-variant-numeric:tabular-nums oldstyle-nums}
+.small{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758}
+.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+.pos{color:#1f6f50}.neg{color:#a03123}.zero{color:#8c8371}
+.blind{font:10px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:#1b1812;color:#e9bf62;padding:2px 8px;border-radius:2px;vertical-align:2px}
+.ok{color:#1f6f50;font-weight:700}.bad{color:#a03123;font-weight:700}
+details{border-top:1px solid #d9d2c2;margin-top:26px}
+details summary{cursor:pointer;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;
+ text-transform:uppercase;color:#6f6758;padding:11px 0;list-style:none;font-weight:700}
+details summary::before{content:"▸ ";color:#a03123}
+details[open] summary::before{content:"▾ "}
+details .inner{padding:4px 0 18px}
+.tabs{display:flex;border-bottom:2px solid #1b1812;margin:0 0 18px}
+.tabs button{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:none;border:none;padding:9px 20px;color:#6f6758;cursor:pointer;font-weight:700}
+.tabs button.active{background:#1b1812;color:#f8f5ef}
+.tabpane{display:none}.tabpane.active{display:block}
+.turn{display:grid;grid-template-columns:80px minmax(0,1fr);gap:16px;padding:10px 0;border-bottom:1px solid #e8e1d1}
+.turn .who{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;
+ color:#6f6758;padding-top:4px;font-weight:700}
+.turn .who.agent{color:#27456b}.turn .who.tool{color:#1f6f50}
+.turn .body{white-space:pre-wrap}
+.turn .body.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px;background:#f0ebdf;padding:9px 12px;border-radius:2px}
+pre.code{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px;line-height:1.6;background:#f0ebdf;
+ border:1px solid #e0d9c6;padding:12px 14px;overflow-x:auto;border-radius:2px}
+pre.code .add{color:#1f6f50}pre.code .del{color:#a03123}pre.code .hunk{color:#6f6758}pre.code .meta{font-weight:700}
+.field{margin-bottom:16px;min-width:0}
+.field .k{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;
+ color:#6f6758;display:block;margin-bottom:3px;font-weight:700}
+.field input,.field select{font:15px 'Iowan Old Style',Palatino,Georgia,serif;background:transparent;border:none;
+ border-bottom:1px solid #a89f8d;padding:2px 2px 4px;width:100%;color:#1b1812}
+.field input:focus,.field select:focus{outline:none;border-bottom:2px solid #a03123}
+.field.err input{border-bottom:2px solid #a03123;background:#f5e8e3}
+.proof{color:#a03123;font-size:13.5px}
+.proof::before{content:"✗ ";font-weight:700}
+.frow{display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+.toggle{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em}
+.toggle b{color:#1b1812;border-bottom:2px solid #a03123;font-weight:700}
+.toggle span{color:#8c8371}
+.dag{color:#a03123;font-weight:700}
+.btn{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:#1b1812;color:#f8f5ef;border:none;padding:12px 26px;cursor:pointer;border-radius:2px;font-weight:700}
+.btn[disabled]{background:#8c8371;cursor:not-allowed}
+.btn.ghost{background:transparent;color:#1b1812;border:1px solid #1b1812}
+.yaml{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px;line-height:1.66;overflow-x:auto}
+.yaml .l{display:block;padding:0 8px;white-space:pre}
+.yaml .ln{display:inline-block;width:30px;color:#b3aa97;text-align:right;padding-right:12px;user-select:none}
+.yaml .l.bad{background:#f5e8e3;box-shadow:inset 2px 0 0 #a03123}
+.yaml .emsg{display:block;padding-left:50px;color:#a03123;font:13px 'Iowan Old Style',Georgia,serif}
+.listopen{border:1px solid #1b1812;background:#fffdf7;box-shadow:5px 5px 0 rgba(27,24,18,.1);margin-top:6px}
+.listopen .opt{padding:8px 12px;border-bottom:1px solid #e8e1d1;display:flex;gap:10px;align-items:baseline;font-size:14.5px}
+.listopen .opt:last-child{border-bottom:none}
+.listopen .opt.hov{background:#efe7d6}
+.listopen .opt .pt{color:#a03123;width:16px}
+.listopen .cap{font:11.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;padding:7px 12px;border-top:1px solid #1b1812}
+.cat{display:grid;grid-template-columns:160px 125px minmax(0,1fr);border-top:2px solid #1b1812;border-bottom:2px solid #1b1812}
+.cat .col{border-right:1px solid #d9d2c2;padding:10px 0}
+.cat .col:last-child{border-right:none;padding:10px 18px}
+.cat .it{padding:5px 14px;display:flex;justify-content:space-between;font-size:14.5px}
+.cat .it.sel{background:#1b1812;color:#f8f5ef}
+.cat .it .n{color:#8c8371}.cat .it.sel .n{color:#cfc7b4}
+.bo{padding:10px 0;border-bottom:1px solid #e8e1d1;display:flex;gap:12px}
+.bo:last-child{border-bottom:none}
+.bo .bx{font-size:16px;width:20px;color:#1f6f50}
+.bo .meta2{font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-top:2px}
+.footer{margin-top:54px;border-top:1px solid #d9d2c2;padding-top:10px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;
+ color:#8c8371;display:flex;gap:20px}
+.live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#a03123;margin-right:6px;vertical-align:1px}
+</style></head>
+<body><div class="sheet">
+<div class="masthead"><span class="t">bench<i>.</i></span><span class="sub">the experiment record</span><nav><a href="experiments.html">Experiments</a><a href="compare.html">Compare</a><a class="active" href="runner.html">Run</a></nav></div>
+
+<div class="kicker">Run · editor states</div>
+<h1>The subject editor &amp; the catalogue</h1>
+<div class="meta">two states of <a href="runner.html">Compose</a> · every list below is read live from the harness, never typed from memory</div>
+<div class="takeaway">Pick a harness and the model, agent, and thinking lists change with it — here, <b>claude</b> reports three models.</div>
+<div class="grid" style="margin-top:26px">
+<div class="fig" style="grid-column:span 5">
+ <div class="figtitle">Subject editor — defaults.subjects[3]</div>
+ <div class="figsub">the model list is open; `sonet` does not match it</div>
+ <div class="field"><span class="k">Harness</span><select><option>omp</option><option selected>claude</option><option>codex</option><option>kiro</option><option>command</option></select>
+  <span class="figcap">switching the harness replaces the model and agent lists below</span></div>
+ <div class="field err"><span class="k">Model</span><input value="sonet">
+  <span class="proof">`claude` reports no model `sonet`</span>
+  <div class="listopen"><div class="opt hov"><span class="pt">☞</span><span class="mono">sonnet</span></div><div class="opt"><span class="pt"></span><span class="mono">opus</span></div><div class="opt"><span class="pt"></span><span class="mono">haiku</span></div>
+   <div class="cap">models reported by <span class="mono">claude</span> · read 2 minutes ago</div></div></div>
+ <div class="field"><span class="k">Agent</span><select><option selected>base agent (none)</option><option>code-reviewer</option><option>test-writer</option></select>
+  <span class="figcap">installed agents of <span class="mono">claude</span>, plus the base agent</span></div>
+ <div class="field"><span class="k">Thinking</span><select><option>off</option><option selected>extended</option></select>
+  <span class="figcap">levels <span class="mono">sonnet</span> supports — pick opus and this list changes</span></div>
+ <div class="field"><span class="k">Label</span><input value="sonnet"></div>
+ <div style="display:flex;gap:14px;margin-top:16px"><button class="btn ghost">Cancel</button><button class="btn">Save subject</button></div>
+</div>
+<div class="fig" style="grid-column:span 7">
+ <div class="figtitle">Add tests — the catalogue</div>
+ <div class="figsub">area → level → benchmark · title, tags, and the README's first line</div>
+ <div class="cat">
+  <div class="col">
+   <div class="it"><span>coding</span><span class="n">3</span></div>
+   <div class="it"><span>code-review</span><span class="n">3</span></div>
+   <div class="it sel"><span>docs</span><span class="n">3</span></div>
+   <div class="it"><span>workflows</span><span class="n">1</span></div>
+  </div>
+  <div class="col">
+   <div class="it sel"><span>easy</span><span class="n">2</span></div>
+   <div class="it"><span>medium</span><span class="n">1</span></div>
+  </div>
+  <div class="col"><div class="bo"><span class="bx">☑</span><div>
+<b class="mono" style="font-size:13px">docs/easy/cli-readme</b><br>Write a README for a small CLI
+<div class="meta2">A README from --help output and the source. Checks verify every flag is documented and examples run.</div>
+<div class="small" style="margin-top:3px;letter-spacing:.08em;text-transform:uppercase">docs</div></div></div><div class="bo"><span class="bx">☑</span><div>
+<b class="mono" style="font-size:13px">docs/easy/python-docstrings</b><br>Add docstrings to a Python module
+<div class="meta2">Docstrings that state behavior, not implementation. The rubric punishes restating the code.</div>
+<div class="small" style="margin-top:3px;letter-spacing:.08em;text-transform:uppercase">python · docs</div></div></div></div>
+ </div>
+ <div style="display:flex;align-items:center;margin-top:16px;gap:16px">
+  <span class="small"><b>2 selected</b> — added tests inherit every default until overridden</span>
+  <button class="btn" style="margin-left:auto">Add 2 tests</button></div>
+</div>
+</div>
+<div class="footer"><span>bench — experiment-runs/</span><span>candidate D · “Broadsheet” (A’s hierarchy × C’s theme)</span>
+<span style="margin-left:auto"><a href="../index.html">mockups index</a></span></div>
+</div></body></html>
