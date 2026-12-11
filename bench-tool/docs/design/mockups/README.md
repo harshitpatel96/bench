@@ -69,3 +69,30 @@ scroll on list-heavy screens.
 answer-first hierarchy in C's editorial skin, with charts doing the work. Among the originals the
 earlier recommendation was B for its density and CLI kinship; the owner found B too dense and
 generic, liked A's hierarchy and C's theme, and D folds both preferences in.
+
+## Themed (for fun) — E–H
+
+Four skins over one shared data/chart core (same fake data, same hierarchy: takeaway → stat strip →
+hero → breakdowns; matrices, model tooltips, and benchmark links kept). Inspired-by only — no real
+league, promotion, or artist marks. Three screens each: season home, main event, rematch.
+
+**E — Face-off (`e-faceoff/`).** An ice-hockey night: rink white and ice blue with a red centre
+line, a navy scoreboard stat strip with amber numerals, a centre-ice circle behind the top-two
+versus card, levels as periods, checks as shots on goal, and a penalty box listing runs that took a
+check failure with a "2:00" call each. The most legible of the four — the ice palette keeps the
+sequential matrix close to a normal blue ramp.
+
+**F — Showdown (`f-showdown/`).** A title match in a dark arena: gold-framed stat plates, skewed
+block headlines, a tale-of-the-tape card (weight class = level, finisher = best criterion), a
+champion's badge on the leader, and rope lines under the VS. Loudest contrast; the dark ground costs
+a little matrix legibility at the low end.
+
+**G — Dance-off (`g-danceoff/`).** The grand final on a lit stage: a dotted marquee of stage lights,
+italic serif headlines, rounds for levels, segmented crowd-meter bars, and the blind panel as a
+judges' table raising paddles — one pair per subject, split (Δ) printed under them. Classiest of the
+four; sequins stay implied.
+
+**H — The Cypher (`h-rapbattle/`).** A battle flyer on kraft paper: black sticker blocks with a
+slight rotation, stencil-mono labels, round cards for levels, crowd-reaction segments in the bars,
+judges' scorecards with their splits, and a mic-drop mark on the decisive 10–0 head-to-head. The
+ink-density matrix (tan → black) is the most striking of the set.
