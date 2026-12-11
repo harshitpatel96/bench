@@ -203,6 +203,11 @@ async function editor(main, ctx, file) {
     const scroller = main.querySelector(".yed");
     const scroll = scroller ? [scroller.scrollTop, scroller.scrollLeft] : null;
     ctx.patch(page(S, { harnesses, catalog, bmById, models, agents }));
+    // Dev check: the sheet shows every problem the server returned somewhere, or this says which it lost.
+    if (shown) {
+      const lost = sheetProblems(S.v).filter((p) => !shown.has(problemKey(p)));
+      if (lost.length) console.error("runner: problems the sheet does not show:", lost.map((p) => `${p.path || "(no path)"}: ${p.message}`));
+    }
     const nextScroller = main.querySelector(".yed");
     if (scroll && nextScroller) [nextScroller.scrollTop, nextScroller.scrollLeft] = scroll;
     if (!key) return;
@@ -365,7 +370,7 @@ async function editor(main, ctx, file) {
         if (a.v === "source" && a.line) gotoLine(main, Number(a.line));
         break;
       case "focus-problem":
-        focusProblem(a.path ?? "", a.line ? Number(a.line) : null);
+        focusProblem(a.path ?? null, a.line ? Number(a.line) : null);
         break;
       case "set":
         setAt(d, a.path, a.type === "bool" ? a.v === "true" : a.v);
@@ -604,24 +609,33 @@ async function editor(main, ctx, file) {
   main.addEventListener("change", onChange);
   main.addEventListener("click", onClick);
   main.addEventListener("focusin", onFocus);
-  /** A problem's field in the sheet (its path, else the nearest enclosing path on screen), else its YAML line. */
+  /**
+   * Shows a problem: in the source view (or with no path) its YAML line; else its place in the
+   * sheet (the nearest rendered ancestor, or "Not shown in the sheet"), scrolled to and flashed.
+   */
   function focusProblem(path, line) {
-    if (S.tab === "sheet" && !S.panel && path) {
-      const ks = sheetPath(S.v.doc, path).split(/(?=[.[])/);
-      for (let n = ks.length; n > 0; n--) {
-        const p = ks.slice(0, n).join("");
-        const el = main.querySelector(`[data-path="${CSS.escape(p)}"],[data-ppath="${CSS.escape(p)}"]`);
-        if (!el) continue;
-        el.scrollIntoView({ block: "center" });
-        (el.matches("input,select,textarea,button") ? el : el.querySelector("input,select,button"))?.focus();
-        return;
-      }
+    if (path === null || (S.tab === "source" && isNum(line))) {
+      if (!isNum(line)) return;
+      S.tab = "source";
+      S.panel = null;
+      draw();
+      gotoLine(main, line);
+      return;
     }
-    if (!isNum(line)) return;
-    S.tab = "source";
-    S.panel = null;
-    draw();
-    gotoLine(main, line);
+    if (S.tab !== "sheet" || S.panel) {
+      S.tab = "sheet";
+      S.panel = null;
+      draw();
+    }
+    const anchor = placeOf(sheetAnchors(S.v.doc), sheetPath(S.v.doc, path)) ?? "";
+    const el = main.querySelector(`[data-anchor="${CSS.escape(anchor)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    el.querySelector("input,select")?.focus({ preventScroll: true });
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 1600);
   }
 
   ctx.onLeave(() => {
@@ -698,6 +712,7 @@ function gate(S) {
 // ---- drawing ----
 function page(S, env) {
   const { v } = S;
+  shown = null;
   const d = v.doc;
   const problems = v.problems ?? [];
   const errs = problems.filter((p) => severity(p) === "error");
@@ -716,7 +731,7 @@ function page(S, env) {
 
   const warnText = nWarn ? html`; ${count(nWarn, "warning")} ${nWarn === 1 ? "does" : "do"} not hold it` : "";
   const takeaway = nErr
-    ? html`<b>${count(nErr, "error")}</b> hold the run: ${errs.slice(0, 3).map((p, i) => html`${i ? "; " : ""}${clip(p.message.split("\n")[0], 90)}`)}${errs.length > 3 ? "; …" : ""}${nWarn ? html` · ${count(nWarn, "warning")}` : ""}.`
+    ? html`<b>${count(nErr, "error")}</b> ${nErr === 1 ? "holds" : "hold"} the run: ${errs.slice(0, 3).map((p, i) => html`${i ? "; " : ""}${clip(p.message.split("\n")[0], 90)}`)}${errs.length > 3 ? "; …" : ""}${nWarn ? html` · ${count(nWarn, "warning")}` : ""}.`
     : html`Ready: <b>${count(runs, "run")}</b> selected${v.estimate?.basis ? html`, estimated from ${count(v.estimate.basis, "past run")}` : ""}${warnText}.`;
   const stats = statline([
     { k: t("runner.planned", "Planned"), def: "planned", v: runs, small: runs === 1 ? t("word.run", "run") : t("word.runs", "runs") },
@@ -765,8 +780,9 @@ function sevClass(list) {
   return list.some((p) => severity(p) === "error") ? " err" : list.length ? " warn" : "";
 }
 
-/** The messages under a control: errors first; the line link opens the source there. */
+/** The messages under a control: errors first; the line link opens the source there. Records each on the sheet's tally. */
 function proofs(list) {
+  for (const p of list) shown?.add(problemKey(p));
   return sortProblems(list).map((p) => html`<span class="proof${severity(p) === "warning" ? " warn" : ""}">${p.message}${isNum(p.line) ? html` <button class="linkbtn quiet small" data-act="focus-problem" data-line="${p.line}">(line ${p.line})</button>` : ""}</span>`);
 }
 
@@ -828,13 +844,18 @@ function sourceView(S) {
 <div class="small" style="margin-top:8px">Edits here are checked as you type; the sheet follows once the YAML parses. ✗ marks a line with an error, ! a warning.</div>`;
 }
 
+/** A control's problems: `problems` is a list (the test editor: the path and under it) or the sheet's anchor lookup. */
+function pick(problems, path) {
+  return typeof problems === "function" ? problems(path) : under(problems, path);
+}
+
 /** A sheet input bound to a doc path; inherited values show as an italic placeholder. */
 function field(S, label, path, { type = "text", span = 1, inherit, problems, hint } = {}) {
   const val = getAt(S.v.doc, path);
   const own = val !== undefined && val !== null;
-  const ps = under(problems, path);
+  const ps = pick(problems, path);
   const reset = own && inherit !== undefined && path.startsWith("tests[");
-  return html`<div class="field${sevClass(ps)}${own ? "" : " inh"}" style="${span > 1 ? `grid-column:span ${span}` : ""}"><span class="k">${label}${reset ? html`<button class="linkbtn reset" data-act="unset" data-path="${path}" title="back to the default">reset</button><span class="dag">†</span>` : ""}</span><input data-path="${path}" data-type="${type}"${type === "number" ? ' inputmode="decimal"' : ""} data-optional="1" value="${own ? val : ""}" placeholder="${inherit ?? ""}" spellcheck="false">${hint ? html`<span class="hint">${hint}</span>` : ""}${proofs(ps)}</div>`;
+  return html`<div class="field${sevClass(ps)}${own ? "" : " inh"}" data-anchor="${path}" style="${span > 1 ? `grid-column:span ${span}` : ""}"><span class="k">${label}${reset ? html`<button class="linkbtn reset" data-act="unset" data-path="${path}" title="back to the default">reset</button><span class="dag">†</span>` : ""}</span><input data-path="${path}" data-type="${type}"${type === "number" ? ' inputmode="decimal"' : ""} data-optional="1" value="${own ? val : ""}" placeholder="${inherit ?? ""}" spellcheck="false">${hint ? html`<span class="hint">${hint}</span>` : ""}${proofs(ps)}</div>`;
 }
 
 /**
@@ -843,61 +864,103 @@ function field(S, label, path, { type = "text", span = 1, inherit, problems, hin
  */
 function toggle(S, label, path, options, inherit, problems, unset = null) {
   const val = getAt(S.v.doc, path);
-  const ps = under(problems, path);
+  const ps = pick(problems, path);
   const override = val !== undefined && path.startsWith("tests[");
   // With an unset choice (auto, inherit), the hint names what unset means; without one it names the default.
-  return html`<div class="field${sevClass(ps)}" data-ppath="${path}"><span class="k">${label}${override ? html`<span class="dag">†</span>` : ""}</span><span class="toggle">${unset ? html`<button class="${val === undefined ? "on" : ""}" data-act="unset" data-path="${path}">${unset} (${inherit})</button> / ` : ""}${options.map((o, i) => html`${i ? " / " : ""}<button class="${val === o ? "on" : ""}" data-act="set" data-path="${path}" data-v="${o}">${o}</button>`)}${!unset && val === undefined ? html`<span class="inh">${inherit}</span>` : ""}</span>${proofs(ps)}</div>`;
+  return html`<div class="field${sevClass(ps)}" data-anchor="${path}"><span class="k">${label}${override ? html`<span class="dag">†</span>` : ""}</span><span class="toggle">${unset ? html`<button class="${val === undefined ? "on" : ""}" data-act="unset" data-path="${path}">${unset} (${inherit})</button> / ` : ""}${options.map((o, i) => html`${i ? " / " : ""}<button class="${val === o ? "on" : ""}" data-act="set" data-path="${path}" data-v="${o}">${o}</button>`)}${!unset && val === undefined ? html`<span class="inh">${inherit}</span>` : ""}</span>${proofs(ps)}</div>`;
 }
 
 function subjectRows(S, env, listPath, list, problems, { judge = false } = {}) {
   const ix = (i) => `${listPath}[${i}]`;
   return html`<table class="bt"><thead><tr><th>Label</th><th>Harness</th><th>Model</th><th>Agent</th><th>Thinking</th><th></th></tr></thead><tbody>${list.map((s, i) => {
-    const ps = under(problems, ix(i));
+    const ps = pick(problems, ix(i));
     const bad = (k) => under(ps, `${ix(i)}.${k}`);
     const cell = (k, body) => html`<td class="${bad(k).length ? (sevClass(bad(k)) === " err" ? "neg" : "warnc") : ""}">${body}</td>`;
     const label = labelOf(s);
     const info = { harness: s?.harness, model: s?.model, agent: s?.agent && s.agent !== "none" ? { name: s.agent } : null, thinking: s?.thinking };
-    return html`<tr data-ppath="${ix(i)}"><td style="white-space:nowrap">${judge ? "" : swatch(label, info)}<b>${label}</b>${s?.label ? "" : html` <span class="small muted">(default)</span>`}</td>${cell("harness", s?.harness ?? html`<span class="neg">—</span>`)}${cell("model", s?.model ? html`<span class="mono">${s.model}</span>` : html`<span class="zero">harness default</span>`)}${cell("agent", html`<span class="small">${s?.agent && s.agent !== "none" ? s.agent : "base agent (none)"}</span>`)}${cell("thinking", html`<span class="small">${s?.thinking ?? "—"}</span>`)}<td class="nowrap"><button class="linkbtn" data-act="edit-subject" data-list="${listPath}" data-i="${i}">edit</button> · <button class="linkbtn quiet" data-act="remove-subject" data-list="${listPath}" data-i="${i}">remove</button></td></tr>${ps.length ? html`<tr><td></td><td colspan="5" style="border-bottom:1px solid var(--rule-soft)">${proofs(ps)} <button class="linkbtn small" data-act="edit-subject" data-list="${listPath}" data-i="${i}">Open the editor.</button></td></tr>` : ""}`;
+    return html`<tr data-anchor="${ix(i)}"><td style="white-space:nowrap">${judge ? "" : swatch(label, info)}<b>${label}</b>${s?.label ? "" : html` <span class="small muted">(default)</span>`}</td>${cell("harness", s?.harness ?? html`<span class="neg">—</span>`)}${cell("model", s?.model ? html`<span class="mono">${s.model}</span>` : html`<span class="zero">harness default</span>`)}${cell("agent", html`<span class="small">${s?.agent && s.agent !== "none" ? s.agent : "base agent (none)"}</span>`)}${cell("thinking", html`<span class="small">${s?.thinking ?? "—"}</span>`)}<td class="nowrap"><button class="linkbtn" data-act="edit-subject" data-list="${listPath}" data-i="${i}">edit</button> · <button class="linkbtn quiet" data-act="remove-subject" data-list="${listPath}" data-i="${i}">remove</button></td></tr>${ps.length ? html`<tr><td></td><td colspan="5" style="border-bottom:1px solid var(--rule-soft)">${proofs(ps)} <button class="linkbtn small" data-act="edit-subject" data-list="${listPath}" data-i="${i}">Open the editor.</button></td></tr>` : ""}`;
   })}</tbody></table><div style="margin-top:8px"><button class="linkbtn" data-act="add-subject" data-list="${listPath}">+ add ${judge ? "a judge" : "a subject"}</button></div>`;
 }
+
+/** The places the sheet renders problems at: its controls, its tables and their rows, and the tests section. */
+function sheetAnchors(d) {
+  const out = new Set(["name", "description", "repeats", "parallel", "defaults.sandbox", "defaults.judge_sandbox", "defaults.image", "defaults.timeout_multiplier", "defaults.retries", "defaults.scoring", "defaults.subjects", "defaults.judges", "tests"]);
+  asList(d?.defaults?.subjects).forEach((_, i) => out.add(`defaults.subjects[${i}]`));
+  asList(d?.defaults?.judges).forEach((_, i) => out.add(`defaults.judges[${i}]`));
+  if (Array.isArray(d?.tests)) d.tests.forEach((_, i) => out.add(`tests[${i}]`));
+  return out;
+}
+
+/** The nearest rendered ancestor of a (sheet) path, or null: then it goes in "Not shown in the sheet". */
+function placeOf(anchors, path) {
+  const ks = String(path ?? "").split(/(?=[.[])/).filter(Boolean);
+  for (let n = ks.length; n > 0; n--) {
+    const p = ks.slice(0, n).join("");
+    if (anchors.has(p)) return p;
+  }
+  return null;
+}
+
+/** Sheet problems by anchor, and the ones no anchor takes. */
+function placement(d, problems) {
+  const anchors = sheetAnchors(d);
+  const by = new Map();
+  const unshown = [];
+  for (const p of problems) {
+    const a = placeOf(anchors, p.path);
+    if (a === null) unshown.push(p);
+    else by.set(a, [...(by.get(a) ?? []), p]);
+  }
+  return { at: (a) => by.get(a) ?? [], unshown };
+}
+
+/** Keys of the problems the last sheet render showed (the dev check reads it); null outside the sheet. */
+let shown = null;
+const problemKey = (p) => `${p.path}\u0000${p.message}`;
 
 function sheetView(S, env) {
   const d = S.v.doc;
   const problems = sheetProblems(S.v);
   if (!d || typeof d !== "object") return empty(html`The source is not a valid YAML mapping, so there is no sheet to show. <button class="linkbtn" data-act="tab" data-v="source">Fix it in the Source tab →</button>`);
+  shown = new Set();
+  const P = placement(d, problems);
+  const at = P.at;
   const defaults = d.defaults ?? {};
-  // Unknown keys a rename would fix, shown on the field they meant.
-  const renames = new Map();
-  for (const p of problems) {
-    const m = /^(?:(defaults)\.)?([A-Za-z_][\w-]*)$/.exec(p.path);
-    if (!m) continue;
-    const known = m[1] ? DEFAULT_KEYS : TOP_KEYS;
-    if (known.includes(m[2])) continue;
-    const near = closest(m[2], known);
-    if (near) renames.set(m[1] ? `defaults.${near}` : near, { from: p.path, to: m[1] ? `defaults.${near}` : near, msg: p.message });
-  }
-  const renameNote = (path) => (renames.has(path) ? html`<span class="proof">\`${renames.get(path).from}\` is not a field — <button class="linkbtn" data-act="rename-key" data-from="${renames.get(path).from}" data-to="${renames.get(path).to}">rename it to ${path.split(".").pop()}</button></span>` : "");
   const hasComments = /^\s*#/m.test(S.text);
   const sc = defaults.scoring;
   const tests = Array.isArray(d.tests) ? d.tests : [];
-  return html`${hasComments ? html`<div class="small" style="margin:-6px 0 12px">The file has comments; editing the sheet rewrites the YAML without them.</div>` : ""}
-<div class="frow" style="margin-bottom:4px">${field(S, "Name", "name", { problems })}${field(S, "Description", "description", { span: 2, problems })}${field(S, "Repeats", "repeats", { type: "number", inherit: ENGINE.repeats, problems })}</div>
+  // An unknown key a rename would fix gets a rename button.
+  const rename = (p) => {
+    const m = /^(?:(defaults)\.)?([A-Za-z_][\w-]*)$/.exec(p.path);
+    if (!m) return "";
+    const known = m[1] ? DEFAULT_KEYS : TOP_KEYS;
+    const near = known.includes(m[2]) ? null : closest(m[2], known);
+    return near ? html` <button class="linkbtn small" data-act="rename-key" data-from="${p.path}" data-to="${m[1] ? `defaults.${near}` : near}">rename it to ${near}</button>` : "";
+  };
+  const unshown = P.unshown.length
+    ? html`<div class="field${sevClass(P.unshown)} unshown" data-anchor=""><span class="k">${t("runner.unshown", "Not shown in the sheet")}</span>${sortProblems(P.unshown).map((p) => html`<div>${proofs([p])}${p.path ? html` <span class="mono small">${p.path}</span>` : ""}${rename(p)}${isNum(p.line) ? "" : html` <button class="linkbtn quiet small" data-act="tab" data-v="source">open the YAML</button>`}</div>`)}</div>`
+    : "";
+  const section = (anchor, title, sub, style) => {
+    const ps = at(anchor);
+    return html`<div class="figtitle${sevClass(ps)}" data-anchor="${anchor}" style="${style}">${title} <span class="small" style="text-transform:none;letter-spacing:0">${sub}</span></div>${ps.length ? html`<div class="secproofs">${proofs(ps)}${anchor === "tests" ? html` <button class="linkbtn" data-act="open-catalog">+ Add tests</button>` : ""}</div>` : ""}`;
+  };
+  return html`${hasComments ? html`<div class="small" style="margin:-6px 0 12px">The file has comments; editing the sheet rewrites the YAML without them.</div>` : ""}${unshown}
+<div class="frow" style="margin-bottom:4px">${field(S, "Name", "name", { problems: at })}${field(S, "Description", "description", { span: 2, problems: at })}${field(S, "Repeats", "repeats", { type: "number", inherit: ENGINE.repeats, problems: at })}</div>
 <div class="frow" style="margin-bottom:10px">
-<div class="field${renames.has("parallel") ? " err" : sevClass(under(problems, "parallel"))}${d.parallel === undefined ? " inh" : ""}"><span class="k">Parallel</span><input data-path="parallel" data-type="number" data-optional="1" value="${d.parallel ?? ""}" placeholder="0 — one at a time">${proofs(under(problems, "parallel"))}${renameNote("parallel")}</div>
-${toggle(S, "Sandbox", "defaults.sandbox", ["none", "docker"], "none (default)", problems)}
-${toggle(S, "Judge sandbox", "defaults.judge_sandbox", ["none", "docker"], "docker when it can", problems, "auto")}
-${field(S, "Image", "defaults.image", { inherit: ENGINE.image, problems })}
-${field(S, "Timeout ×", "defaults.timeout_multiplier", { type: "number", inherit: ENGINE.timeout_multiplier, problems })}
-${field(S, "Retries", "defaults.retries", { type: "number", inherit: ENGINE.retries, problems })}
-<div class="field${sevClass(under(problems, "defaults.scoring"))}" data-ppath="defaults.scoring" style="grid-column:span 2"><span class="k">Scoring — checks · judge</span><span style="display:flex;gap:14px"><input data-path="defaults.scoring.checks" data-type="number" data-optional="1" value="${sc?.checks ?? ""}" placeholder="0.5" style="width:80px"><input data-path="defaults.scoring.judge" data-type="number" data-optional="1" value="${sc?.judge ?? ""}" placeholder="0.5" style="width:80px"></span>${proofs(under(problems, "defaults.scoring"))}</div>
+${field(S, "Parallel", "parallel", { type: "number", inherit: "0 — one at a time", problems: at })}
+${toggle(S, "Sandbox", "defaults.sandbox", ["none", "docker"], "none (default)", at)}
+${toggle(S, "Judge sandbox", "defaults.judge_sandbox", ["none", "docker"], "docker when it can", at, "auto")}
+${field(S, "Image", "defaults.image", { inherit: ENGINE.image, problems: at })}
+${field(S, "Timeout ×", "defaults.timeout_multiplier", { type: "number", inherit: ENGINE.timeout_multiplier, problems: at })}
+${field(S, "Retries", "defaults.retries", { type: "number", inherit: ENGINE.retries, problems: at })}
+<div class="field${sevClass(at("defaults.scoring"))}" data-anchor="defaults.scoring" style="grid-column:span 2"><span class="k">Scoring — checks · judge</span><span style="display:flex;gap:14px"><input data-path="defaults.scoring.checks" data-type="number" data-optional="1" value="${sc?.checks ?? ""}" placeholder="0.5" style="width:80px"><input data-path="defaults.scoring.judge" data-type="number" data-optional="1" value="${sc?.judge ?? ""}" placeholder="0.5" style="width:80px"></span>${proofs(at("defaults.scoring"))}</div>
 </div>
-${[...renames.values()].filter((r) => !["parallel"].includes(r.to)).map((r) => html`<div class="field err">${renameNote(r.to)}</div>`)}
-<div class="figtitle" style="margin:14px 0 8px">Default subjects <span class="small" style="text-transform:none;letter-spacing:0">— each test runs once per subject</span></div>
-${subjectRows(S, env, "defaults.subjects", asList(defaults.subjects), problems)}${proofs(problems.filter((p) => p.path === "defaults.subjects"))}
-<div class="figtitle" style="margin:20px 0 8px">Judges <span class="blind">${t("badge.blind", "blind")}</span> <span class="small" style="text-transform:none;letter-spacing:0">— identities stripped before judging; several make a panel</span></div>
-${subjectRows(S, env, "defaults.judges", asList(defaults.judges), problems, { judge: true })}
-<div class="figtitle" style="margin:20px 0 8px">Tests <span class="small" style="text-transform:none;letter-spacing:0">— ● enabled ○ disabled · † overrides the defaults, reset restores inheritance · names open the benchmark page</span></div>
-${testsTable(S, env, tests, defaults, problems)}
+${section("defaults.subjects", "Default subjects", "— each test runs once per subject", "margin:14px 0 8px")}
+${subjectRows(S, env, "defaults.subjects", asList(defaults.subjects), at)}
+${section("defaults.judges", html`Judges <span class="blind">${t("badge.blind", "blind")}</span>`, "— identities stripped before judging; several make a panel", "margin:20px 0 8px")}
+${subjectRows(S, env, "defaults.judges", asList(defaults.judges), at, { judge: true })}
+${section("tests", "Tests", "— ● enabled ○ disabled · † overrides the defaults, reset restores inheritance · names open the benchmark page", "margin:20px 0 8px")}
+${testsTable(S, env, tests, defaults, at)}
 <div style="margin-top:12px"><button class="btn ghost" data-act="open-catalog">+ Add tests — browse the catalogue</button></div>`;
 }
 
@@ -906,7 +969,7 @@ function testsTable(S, env, tests, defaults, problems) {
   const inh = (x) => html`<span class="zero">${x}</span>`;
   const ovr = (x) => html`${x}<span class="dag">†</span>`;
   return html`<table class="bt"><thead><tr><th></th><th>Benchmark</th><th>Sandbox</th><th>Judge sb.</th><th class="num">Timeout</th><th>Overrides</th><th></th></tr></thead><tbody>${tests.map((tst, i) => {
-    const ps = under(problems, `tests[${i}]`);
+    const ps = pick(problems, `tests[${i}]`);
     const id = String(tst?.benchmark ?? "");
     const known = env.bmById.has(id);
     const on = tst?.enabled !== false;
@@ -916,7 +979,7 @@ function testsTable(S, env, tests, defaults, problems) {
     const tm = "timeout_multiplier" in (tst ?? {}) ? ovr(`×${tst.timeout_multiplier}`) : inh(`×${defaults.timeout_multiplier ?? ENGINE.timeout_multiplier}`);
     const overText = over.length ? ovr(over.map((k) => (k === "subjects" ? `subjects: ${asList(tst.subjects).map(labelOf).join(", ")}` : k === "roles" ? `roles: ${Object.keys(tst.roles ?? {}).join(", ")}` : k === "timeout_multiplier" ? `timeout ×${tst[k]}` : k)).join(", ")) : inh("inherits");
     const near = known ? null : closest(id, [...env.bmById.keys()]);
-    return html`<tr class="${on ? "" : "off"}" data-ppath="tests[${i}]"><td style="text-align:center"><button class="ena ${on ? "ok" : "zero"}" data-act="toggle-enabled" data-i="${i}" title="${on ? "enabled — click to disable" : "disabled — click to enable"}">${on ? "●" : "○"}</button></td><td>${known ? html`<a class="bm" href="${bmHref(id)}">${id}</a>` : html`<span class="neg"><b>${id || "(no benchmark)"}</b></span>`}</td><td>${sb}</td><td>${jsb}</td><td class="num">${tm}</td><td class="small">${overText}</td><td class="nowrap">${over.length ? html`<button class="linkbtn" data-act="reset-test" data-i="${i}">reset</button> · ` : ""}<button class="linkbtn" data-act="edit-test" data-i="${i}">edit</button> · <button class="linkbtn quiet" data-act="remove-test" data-i="${i}">remove</button></td></tr>${ps.length ? html`<tr><td></td><td colspan="6" style="border-bottom:1px solid var(--rule-soft)">${proofs(ps)}${!known && near ? html`<span class="proof warn">closest benchmark: <a class="bm" href="${bmHref(near)}">${near}</a></span>` : ""}</td></tr>` : ""}`;
+    return html`<tr class="${on ? "" : "off"}${ps.length ? (sevClass(ps) === " err" ? " rowerr" : " rowwarn") : ""}" data-anchor="tests[${i}]"><td style="text-align:center"><button class="ena ${on ? "ok" : "zero"}" data-act="toggle-enabled" data-i="${i}" title="${on ? "enabled — click to disable" : "disabled — click to enable"}">${on ? "●" : "○"}</button></td><td>${known ? html`<a class="bm" href="${bmHref(id)}">${id}</a>` : html`<span class="neg"><b>${id || "(no benchmark)"}</b></span>`}</td><td>${sb}</td><td>${jsb}</td><td class="num">${tm}</td><td class="small">${overText}</td><td class="nowrap">${over.length ? html`<button class="linkbtn" data-act="reset-test" data-i="${i}">reset</button> · ` : ""}<button class="linkbtn" data-act="edit-test" data-i="${i}">edit</button> · <button class="linkbtn quiet" data-act="remove-test" data-i="${i}">remove</button></td></tr>${ps.length ? html`<tr><td></td><td colspan="6" style="border-bottom:1px solid var(--rule-soft)">${proofs(ps)}${!known && near ? html`<span class="proof warn">closest benchmark: <a class="bm" href="${bmHref(near)}">${near}</a></span>` : ""}</td></tr>` : ""}`;
   })}</tbody></table>`;
 }
 
@@ -1021,8 +1084,19 @@ ${tags.length ? html`<div class="field" style="grid-column:span 2"><span class="
 <div class="field" style="grid-column:span 2"><span class="k">Disabled tests</span><span class="toggle"><button class="${S.exec.includeDisabled ? "" : "on"}" data-act="exec-disabled">skip</button> / <button class="${S.exec.includeDisabled ? "on" : ""}" data-act="exec-disabled">include</button></span></div>
 </div>
 <button class="btn why" id="runbtn" data-act="run" style="width:100%"${g.ok ? "" : " disabled"}>${label}</button>
-<div class="figcap" style="margin-top:8px">${count(runs, "run")} · ${isNum(estCost) || isNum(estWall) ? `~${isNum(estCost) ? money(estCost) : "$—"} · ~${isNum(estWall) ? duration(estWall) : "—"}` : "no past runs to estimate from"}${parallel ? ` · parallel ${parallel}` : " · one at a time"}${warningsOf(S.v) && g.ok ? html` · <span class="counts"><span class="w">${count(warningsOf(S.v), "warning")}</span></span>, not blocking` : ""}</div>`,
+<div class="figcap" style="margin-top:8px">${count(runs, "run")} · ${isNum(estCost) || isNum(estWall) ? `~${isNum(estCost) ? money(estCost) : "$—"} · ~${isNum(estWall) ? duration(estWall) : "—"}` : "no past runs to estimate from"}${parallel ? ` · parallel ${parallel}` : " · one at a time"}${warningsOf(S.v) && g.ok ? html` · <span class="counts"><span class="w">${count(warningsOf(S.v), "warning")}</span></span>, not blocking` : ""}</div>
+${railProblems(S)}`,
   });
+}
+
+/** Every error, then the warnings (three, the rest folded): each opens its place in the sheet, or its line in the source. */
+function railProblems(S) {
+  const ps = S.v.problems ?? [];
+  const item = (p) => html`<div class="proof go${severity(p) === "warning" ? " warn" : ""}" data-act="focus-problem" data-path="${p.path}"${isNum(p.line) ? html` data-line="${p.line}"` : ""}>${p.message}${p.path ? html` <span class="mono small">${p.path}</span>` : ""}</div>`;
+  const errs = ps.filter((p) => severity(p) === "error");
+  const warns = ps.filter((p) => severity(p) === "warning");
+  if (!errs.length && !warns.length) return "";
+  return html`<div class="raillist">${errs.length ? html`<div class="grp">${defLabel("errors", `${t("runner.errors", "Errors")} · ${errs.length}`)}</div>${errs.map(item)}` : ""}${warns.length ? html`<div class="grp">${defLabel("warnings", `${t("runner.warnings", "Warnings")} · ${warns.length}`)}</div>${warns.slice(0, 3).map(item)}${warns.length > 3 ? html`<details class="more"><summary>${count(warns.length - 3, "more warning")}</summary>${warns.slice(3).map(item)}</details>` : ""}` : ""}</div>`;
 }
 
 function liveProgress(runs) {

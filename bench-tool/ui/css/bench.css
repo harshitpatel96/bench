@@ -234,6 +234,20 @@ pre.code .add{color:var(--pos)}pre.code .del{color:var(--accent)}pre.code .hunk{
 .plist .proof .linkbtn{font:12.5px var(--font-sans)}
 .plist .proof + .grp{margin-top:14px}
 .counts .e{color:var(--neg);font-weight:700}.counts .w{color:var(--warn);font-weight:700}.counts .ok{color:var(--pos)}
+.figtitle.err{color:var(--neg);border-left:3px solid var(--neg);padding-left:8px}
+.figtitle.warn{color:var(--warn);border-left:3px solid var(--warn);padding-left:8px}
+.secproofs{margin:-2px 0 10px 11px}.secproofs .proof{display:block;margin-bottom:3px}
+.bt tr.rowerr td{box-shadow:inset 0 -1px 0 var(--neg)}.bt tr.rowerr td:first-child{box-shadow:inset 3px 0 0 var(--neg)}
+.bt tr.rowwarn td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+.field.unshown{border:1px solid var(--neg);background:var(--err-bg);padding:8px 12px;margin-bottom:16px}
+.field.unshown.warn{border-color:var(--warn);background:var(--warn-bg)}
+.field.unshown .proof{display:inline;margin-top:0}
+.raillist{margin-top:12px;border-top:1px solid var(--rule-soft);padding-top:8px}
+.raillist .grp{font:10.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:6px 0 4px}
+.raillist .proof{display:block;font-size:13px;margin-bottom:5px}
+.raillist details.more summary{font:12px var(--font-sans);color:var(--warn);cursor:pointer;margin-bottom:4px}
+.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%,40%{outline:2px solid var(--neg);outline-offset:3px;background-color:var(--err-bg)}100%{outline:2px solid transparent;outline-offset:3px}}
 .btn.why[disabled]{white-space:normal}
 .bt td.warnc,.bt td.warnc .mono{color:var(--warn)}
 .masthead .root{font:11px var(--font-mono);color:var(--muted);border:1px solid var(--link-rule);padding:1px 7px;border-radius:var(--radius)}
