@@ -1,0 +1,97 @@
+/* Metrics — the light analytics-dashboard look of mockups candidate A (docs/design/mockups/a-dashboard),
+   on Broadsheet's page structure: system sans, white surfaces, indigo accent, a pale heat map. */
+[data-theme="metrics"] {
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-num: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-label: var(--font-sans);
+  --h1-style: normal;
+  --num-variant: tabular-nums;
+  --h1-size: 24px;
+  --h1-weight: 700;
+  --h1-spacing: -.01em;
+  --h1-transform: none;
+  --brand-weight: 800;
+  --takeaway-mark: none;
+
+  --bg: #f4f5f7;
+  --bg-image: none;
+  --paper: #f4f5f7;
+  --card: #ffffff;
+  --panel: #f3f4f6;
+  --panel-soft: #f8fafc;
+  --panel-rule: #e6e8ee;
+  --hover: #eef2ff;
+  --track: #eef0f4;
+  --ink: #111827;
+  --on-ink: #ffffff;
+  --muted: #6b7280;
+  --faint: #8b929e;
+  --faintest: #9ca3af;
+  --sel-sub: #c7d2fe;
+  --accent: #4f46e5;
+  --accent-ink: #ffffff;
+  --link: #4f46e5;
+  --pos: #047857;
+  --neg: #b91c1c;
+  --err-bg: #fef2f2;
+  --add-bg: #ecfdf5;
+  --agent-ink: #4338ca;
+  --badge-bg: #eef2ff;
+  --badge-ink: #4338ca;
+  --judge-bar: #6366f1;
+  --queued: #d7dae0;
+  --shadow: rgba(16, 24, 40, .08);
+
+  --rule: #e6e8ee;
+  --rule-soft: #f1f2f5;
+  --range: #9ca3af;
+  --link-rule: #c7d2fe;
+  --radius: 6px;
+  --masthead-rule: 1px solid #e6e8ee;
+  --masthead-shadow: none;
+  --fig-rule: 1px solid #e6e8ee;
+  --fig-tab: #4f46e5;
+  --fig-tab-top: -2px;
+  --table-rule: 1px solid #e6e8ee;
+  --table-head-rule: 1px solid #e6e8ee;
+  --tip-border: 1px solid #e6e8ee;
+
+  --stat-bg: #ffffff;
+  --stat-ink: #111827;
+  --stat-num: #111827;
+  --stat-key: #6b7280;
+  --stat-pos: #047857;
+  --stat-neg: #b91c1c;
+  --stat-rule-top: 1px solid #e6e8ee;
+  --stat-rule-bottom: 1px solid #e6e8ee;
+  --stat-pad: 14px 18px;
+
+  --subject-1: #0284c7;
+  --subject-2: #d97706;
+  --subject-3: #7c3aed;
+  --subject-4: #059669;
+  --subject-5: #db2777;
+  --subject-6: #0891b2;
+  --subject-7: #65a30d;
+  --subject-8: #4f46e5;
+
+  --seq-0: #ffc9b5;
+  --seq-mid: #f1ec90;
+  --seq-mid-at: .54;
+  --seq-1: #8bf2ad;
+  --div-neg: #fca5a5;
+  --div-zero: #f8fafc;
+  --div-pos: #86efac;
+  --cell-light-ink: #111827;
+  --cell-light-sub: #4b5563;
+  --cell-dark-ink: #111827;
+  --cell-dark-sub: #4b5563;
+  --cell-dark-from: .625;
+  --div-dark-from: .8;
+}
+
+[data-theme="metrics"] .statline { border-left: 1px solid #e6e8ee; border-right: 1px solid #e6e8ee; border-radius: 12px; }
+[data-theme="metrics"] .mx td.mxc { border-radius: 4px; }

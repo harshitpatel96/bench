@@ -1,0 +1,115 @@
+/* Rap battle — the open cypher (docs/design/mockups/h-rapbattle): flyer paper, black ink, red
+   marker, typewriter labels, a scorecard band set slightly off square. */
+[data-theme="rapbattle"] {
+  --font-body: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-display: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-num: 'Courier New', Courier, monospace;
+  --font-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-mono: 'Courier New', Courier, monospace;
+  --font-label: 'Courier New', Courier, monospace;
+  --h1-style: normal;
+  --num-variant: tabular-nums;
+  --h1-size: 40px;
+  --h1-weight: 900;
+  --h1-spacing: -.01em;
+  --h1-transform: uppercase;
+  --brand-weight: 900;
+  --takeaway-mark: "//";
+
+  --bg: #f2ead8;
+  --bg-image: none;
+  --paper: #f2ead8;
+  --card: #f8f2e2;
+  --panel: #e9dfc8;
+  --panel-soft: #efe6d2;
+  --panel-rule: #ddd2b8;
+  --hover: #e5dac2;
+  --track: #e2d9c2;
+  --ink: #141211;
+  --on-ink: #f2ead8;
+  --muted: #6e675c;
+  --faint: #857d70;
+  --faintest: #9a9184;
+  --sel-sub: #c9c0ab;
+  --accent: #d02a2a;
+  --accent-ink: #f2ead8;
+  --link: #d02a2a;
+  --pos: #1f6f50;
+  --neg: #c01f1f;
+  --err-bg: #f6d9cf;
+  --add-bg: #dfe8d6;
+  --agent-ink: #2b4a8a;
+  --badge-bg: #141211;
+  --badge-ink: #f2ead8;
+  --judge-bar: #6e675c;
+  --queued: #c9c0ab;
+  --shadow: #d02a2a;
+
+  --rule: #c9c0ab;
+  --rule-soft: #ddd2b8;
+  --range: #9a9184;
+  --link-rule: #9a9184;
+  --radius: 0;
+  --masthead-rule: 5px solid #141211;
+  --masthead-shadow: 0 9px 0 -6px #d02a2a;
+  --fig-rule: 4px solid #141211;
+  --fig-tab: #d02a2a;
+  --fig-tab-top: -8px;
+  --table-rule: 3px solid #141211;
+  --table-head-rule: 1px solid #141211;
+  --tip-border: 2px solid #141211;
+
+  --stat-bg: #141211;
+  --stat-ink: #f2ead8;
+  --stat-num: #f2ead8;
+  --stat-key: #9a9184;
+  --stat-pos: #7fd0a8;
+  --stat-neg: #ff7b6b;
+  --stat-rule-top: 0 solid transparent;
+  --stat-rule-bottom: 0 solid transparent;
+  --stat-pad: 14px 18px;
+
+  --subject-1: #8a7227;
+  --subject-2: #c75b12;
+  --subject-3: #2b4a8a;
+  --subject-4: #1f6f50;
+  --subject-5: #6d3f6b;
+  --subject-6: #3f6f7a;
+  --subject-7: #7a5a2e;
+  --subject-8: #4a4f8c;
+
+  --seq-0: #d8c9a0;
+  --seq-mid: #a89972;
+  --seq-mid-at: .44;
+  --seq-1: #1f1b17;
+  --div-neg: #d93535;
+  --div-zero: #e3d7c5;
+  --div-pos: #1f6f50;
+  --cell-light-ink: #141211;
+  --cell-light-sub: #6e675c;
+  --cell-dark-ink: #f2ead8;
+  --cell-dark-sub: #cfc5ab;
+  --cell-dark-from: .5;
+  --div-dark-from: .7;
+
+  --vs-bg: #141211;
+  --vs-ink: #f2ead8;
+  --vs-muted: #9a9184;
+  --vs-border: 0 solid transparent;
+  --vs-transform: rotate(.4deg);
+  --vs-a-score: #f2ead8;
+  --vs-b-score: #9a9184;
+  --vs-big-shadow: 3px 3px 0 #d02a2a;
+  --vs-pos: #7fd0a8;
+  --vs-neg: #ff7b6b;
+  --vs-belt-bg: #d02a2a;
+  --vs-belt-ink: #f2ead8;
+  --vs-belt-transform: rotate(-2deg);
+  --vs-key: #d02a2a;
+}
+
+[data-theme="rapbattle"] h1 { text-shadow: 3px 3px 0 #d02a2a33; }
+[data-theme="rapbattle"] .statline { transform: rotate(-.4deg); }
+[data-theme="rapbattle"] .masthead nav a.active { color: #f2ead8; background: #141211; padding: 3px 10px; border-bottom: none; }
+[data-theme="rapbattle"] .meta { font-family: 'Courier New', Courier, monospace; }
+[data-theme="rapbattle"] .vs-card .vs-cor.b .vs-big { text-shadow: none; }

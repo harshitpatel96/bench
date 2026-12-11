@@ -1,0 +1,110 @@
+/* Showdown — Saturday-night wrestling (docs/design/mockups/f-showdown): arena black, title-belt
+   gold, ring-rope red, heavy skewed capitals. */
+[data-theme="showdown"] {
+  --font-body: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-display: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-num: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-mono: 'SF Mono', Menlo, Consolas, monospace;
+  --font-label: var(--font-sans);
+  --h1-style: normal;
+  --num-variant: tabular-nums;
+  --h1-size: 40px;
+  --h1-weight: 800;
+  --h1-spacing: .03em;
+  --h1-transform: uppercase;
+  --brand-weight: 800;
+  --takeaway-mark: "◆";
+
+  --bg: #17141a;
+  --bg-image: none;
+  --paper: #17141a;
+  --card: #1d1920;
+  --panel: #231e27;
+  --panel-soft: #1f1b23;
+  --panel-rule: #3a3340;
+  --hover: #2a2530;
+  --track: #2a2530;
+  --ink: #ece5d8;
+  --on-ink: #17141a;
+  --muted: #9b9184;
+  --faint: #847a6d;
+  --faintest: #6b6258;
+  --sel-sub: #6b6258;
+  --accent: #d4af37;
+  --accent-ink: #17141a;
+  --link: #d4af37;
+  --pos: #3fae6a;
+  --neg: #e4572e;
+  --err-bg: #3a1f22;
+  --add-bg: #1e3326;
+  --agent-ink: #4f9ddb;
+  --badge-bg: #d4af37;
+  --badge-ink: #17141a;
+  --judge-bar: #9b9184;
+  --queued: #4a4250;
+  --shadow: rgba(0, 0, 0, .5);
+
+  --rule: #3a3340;
+  --rule-soft: #2a2530;
+  --range: #6b6258;
+  --link-rule: #6b6258;
+  --radius: 2px;
+  --masthead-rule: 4px solid #d4af37;
+  --masthead-shadow: 0 8px 0 -6px #b3202c;
+  --fig-rule: 3px solid #d4af37;
+  --fig-tab: #b3202c;
+  --fig-tab-top: -7px;
+  --table-rule: 2px solid #d4af37;
+  --table-head-rule: 1px solid #3a3340;
+  --tip-border: 2px solid #d4af37;
+
+  --stat-bg: #1d1920;
+  --stat-ink: #ece5d8;
+  --stat-num: #ece5d8;
+  --stat-key: #9b9184;
+  --stat-pos: #3fae6a;
+  --stat-neg: #e4572e;
+  --stat-rule-top: 2px solid #d4af37;
+  --stat-rule-bottom: 2px solid #d4af37;
+  --stat-pad: 14px 18px;
+
+  --subject-1: #caa24f;
+  --subject-2: #f05d23;
+  --subject-3: #4f9ddb;
+  --subject-4: #3fae6a;
+  --subject-5: #b07cd8;
+  --subject-6: #2bb3c0;
+  --subject-7: #d4708f;
+  --subject-8: #8fa34a;
+
+  --seq-0: #5a3324;
+  --seq-mid: #463d29;
+  --seq-mid-at: .44;
+  --seq-1: #205c38;
+  --div-neg: #7b2820;
+  --div-zero: #29232a;
+  --div-pos: #1f5c38;
+  --cell-light-ink: #f4ead2;
+  --cell-light-sub: #c9bfa8;
+  --cell-dark-ink: #f4ead2;
+  --cell-dark-sub: #c9bfa8;
+  --cell-dark-from: .625;
+  --div-dark-from: .8;
+
+  --vs-bg: #1d1920;
+  --vs-border: 3px solid #d4af37;
+  --vs-shadow: 0 0 0 6px #17141a, 0 0 0 8px #b3202c;
+  --vs-a-score: #d4af37;
+  --vs-b-score: #ece5d8;
+  --vs-pos: #3fae6a;
+  --vs-neg: #e4572e;
+  --vs-belt-bg: #d4af37;
+  --vs-belt-ink: #17141a;
+  --vs-key: #d4af37;
+  --vs-who-skew: skewX(-4deg);
+  --rope: #b3202c;
+}
+
+[data-theme="showdown"] h1 { transform: skewX(-4deg); transform-origin: left bottom; }
+[data-theme="showdown"] .statline { border-left: 2px solid #d4af37; border-right: 2px solid #d4af37; }

@@ -1,0 +1,109 @@
+/* Dance-off — the ballroom final (docs/design/mockups/g-danceoff): midnight violet, spotlight
+   amber, sequin pink, italic serif headlines, a row of footlights under the masthead. */
+[data-theme="danceoff"] {
+  --font-body: Georgia, 'Times New Roman', serif;
+  --font-display: Georgia, 'Times New Roman', serif;
+  --font-num: Georgia, 'Times New Roman', serif;
+  --font-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-mono: 'SF Mono', Menlo, Consolas, monospace;
+  --font-label: var(--font-sans);
+  --h1-style: italic;
+  --num-variant: lining-nums;
+  --h1-size: 36px;
+  --h1-weight: 700;
+  --h1-spacing: .01em;
+  --h1-transform: none;
+  --brand-weight: 700;
+  --takeaway-mark: "✦";
+
+  --bg: #171022;
+  --bg-image: none;
+  --paper: #171022;
+  --card: #1d1529;
+  --panel: #221a31;
+  --panel-soft: #1f172d;
+  --panel-rule: #3b2d4e;
+  --hover: #2a2040;
+  --track: #271d3a;
+  --ink: #f0e9f2;
+  --on-ink: #171022;
+  --muted: #a393b4;
+  --faint: #8a7aa0;
+  --faintest: #6d5b86;
+  --sel-sub: #6d5b86;
+  --accent: #c2439b;
+  --accent-ink: #171022;
+  --link: #e8a33d;
+  --pos: #45b5ad;
+  --neg: #e8625f;
+  --err-bg: #3a1a2e;
+  --add-bg: #173a38;
+  --agent-ink: #9d7bd8;
+  --badge-bg: #c2439b;
+  --badge-ink: #171022;
+  --judge-bar: #a393b4;
+  --queued: #3b2d4e;
+  --shadow: rgba(0, 0, 0, .5);
+
+  --rule: #3b2d4e;
+  --rule-soft: #271d3a;
+  --range: #6d5b86;
+  --link-rule: #6d5b86;
+  --radius: 2px;
+  --masthead-rule: 1px solid #3b2d4e;
+  --masthead-shadow: none;
+  --fig-rule: 1px solid #c2439b;
+  --fig-tab: #e8a33d;
+  --fig-tab-top: -4px;
+  --table-rule: 2px solid #c2439b;
+  --table-head-rule: 1px solid #3b2d4e;
+  --tip-border: 1px solid #c2439b;
+
+  --stat-bg: #1d1529;
+  --stat-ink: #f0e9f2;
+  --stat-num: #f0e9f2;
+  --stat-key: #a393b4;
+  --stat-pos: #45b5ad;
+  --stat-neg: #e8625f;
+  --stat-rule-top: 1px solid #c2439b;
+  --stat-rule-bottom: 1px solid #c2439b;
+  --stat-pad: 14px 18px;
+
+  --subject-1: #e0a93f;
+  --subject-2: #e8625f;
+  --subject-3: #9d7bd8;
+  --subject-4: #45b5ad;
+  --subject-5: #c2439b;
+  --subject-6: #6fa8dc;
+  --subject-7: #b5d16b;
+  --subject-8: #d98cb3;
+
+  --seq-0: #43285a;
+  --seq-mid: #3b3057;
+  --seq-mid-at: .44;
+  --seq-1: #1c695e;
+  --div-neg: #872956;
+  --div-zero: #2a2139;
+  --div-pos: #1c6b5e;
+  --cell-light-ink: #f0e9f2;
+  --cell-light-sub: #c9bcd6;
+  --cell-dark-ink: #f0e9f2;
+  --cell-dark-sub: #c9bcd6;
+  --cell-dark-from: .625;
+  --div-dark-from: .8;
+
+  --vs-bg: #1d1529;
+  --vs-border: 1px solid #c2439b;
+  --vs-a-score: #9d7bd8;
+  --vs-b-score: #45b5ad;
+  --vs-pos: #45b5ad;
+  --vs-neg: #e8625f;
+  --vs-belt-bg: #e8a33d;
+  --vs-belt-ink: #171022;
+  --vs-key: #c2439b;
+  --vs-who-style: italic;
+}
+
+/* Footlights under the masthead. */
+[data-theme="danceoff"] .masthead { position: relative; padding-bottom: 16px; }
+[data-theme="danceoff"] .masthead::after { content: "• • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • •"; position: absolute; left: 0; right: 0; bottom: 2px; color: #e8a33d; font-size: 9px; letter-spacing: 6px; overflow: hidden; white-space: nowrap; opacity: .9; }

@@ -1,0 +1,8 @@
+[
+  { "id": "broadsheet", "name": "Broadsheet" },
+  { "id": "metrics", "name": "Metrics" },
+  { "id": "faceoff", "name": "Face-off" },
+  { "id": "showdown", "name": "Showdown" },
+  { "id": "danceoff", "name": "Dance-off" },
+  { "id": "rapbattle", "name": "Rap battle" }
+]

@@ -1,0 +1,100 @@
+/* Broadsheet — the approved design (docs/design/final-mockups): paper, ink, crimson, editorial serif.
+   Every token a theme must set. Copy this file to start a new theme. */
+[data-theme="broadsheet"] {
+  /* type */
+  --font-body: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif;
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  --font-num: var(--font-display);
+  --font-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-mono: 'SF Mono', Menlo, Consolas, monospace;
+  --font-label: var(--font-sans);
+  --h1-style: normal;
+  --num-variant: oldstyle-nums;
+  --h1-size: 30px;
+  --h1-weight: 700;
+  --h1-spacing: -.01em;
+  --h1-transform: none;
+  --brand-weight: 700;
+  --takeaway-mark: "—";
+
+  /* surfaces and inks */
+  --bg: #f8f5ef;
+  --bg-image: none;
+  --paper: #f8f5ef;
+  --card: #fffdf7;
+  --panel: #f0ebdf;
+  --panel-soft: #f6f1e6;
+  --panel-rule: #e0d9c6;
+  --hover: #efe7d6;
+  --track: #eae3d3;
+  --ink: #1b1812;
+  --on-ink: #f8f5ef;
+  --muted: #6f6758;
+  --faint: #8c8371;
+  --faintest: #b3aa97;
+  --sel-sub: #cfc7b4;
+  --accent: #a03123;
+  --accent-ink: #f8f5ef;
+  --link: #a03123;
+  --pos: #1f6f50;
+  --neg: #a03123;
+  --err-bg: #f5e8e3;
+  --add-bg: #e6efe2;
+  --agent-ink: #27456b;
+  --badge-bg: #1b1812;
+  --badge-ink: #e9bf62;
+  --judge-bar: #6b5e46;
+  --queued: #c9c1ad;
+  --shadow: rgba(27, 24, 18, .12);
+
+  /* rules and corners */
+  --rule: #d9d2c2;
+  --rule-soft: #e8e1d1;
+  --range: #b9b09c;
+  --link-rule: #a89f8d;
+  --radius: 2px;
+  --masthead-rule: 3px double #1b1812;
+  --masthead-shadow: none;
+  --fig-rule: 1px solid #1b1812;
+  --fig-tab: #a03123;
+  --fig-tab-top: -4px;
+  --table-rule: 2px solid #1b1812;
+  --tip-border: 1px solid #1b1812;
+  --table-head-rule: 1px solid #1b1812;
+
+  /* stat strip */
+  --stat-bg: transparent;
+  --stat-ink: #1b1812;
+  --stat-num: #1b1812;
+  --stat-key: #6f6758;
+  --stat-pos: #1f6f50;
+  --stat-neg: #a03123;
+  --stat-rule-top: 2px solid #1b1812;
+  --stat-rule-bottom: 1px solid #1b1812;
+  --stat-pad: 14px 2px;
+
+  /* subjects, in first-seen order on a page */
+  --subject-1: #8a7227;
+  --subject-2: #bc5210;
+  --subject-3: #27456b;
+  --subject-4: #1f6f50;
+  --subject-5: #6d3f6b;
+  --subject-6: #3f6f7a;
+  --subject-7: #7a5a2e;
+  --subject-8: #4a4f8c;
+
+  /* matrices: sequential ochre → khaki → sage; diverging rust ← paper → moss (hex only) */
+  --seq-0: #d8a84e;
+  --seq-mid: #cec495;
+  --seq-mid-at: .45;
+  --seq-1: #55774f;
+  --div-neg: #b4654f;
+  --div-zero: #f0ebdf;
+  --div-pos: #6f8f5f;
+  --cell-light-ink: #1b1812;
+  --cell-light-sub: #6f6758;
+  --cell-dark-ink: #f8f5ef;
+  --cell-dark-sub: #eee8da;
+  --cell-dark-from: .625;
+  --div-dark-from: .8;
+}

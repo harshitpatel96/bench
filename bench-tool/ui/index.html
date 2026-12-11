@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="broadsheet"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench</title>
+<link rel="stylesheet" href="/css/bench.css">
+<script>
+// The theme before first paint: ?theme=<id> (a preview, not stored), else the stored choice, else broadsheet.
+(function () {
+  var q = /[?&]theme=([a-z0-9-]+)/.exec(location.search);
+  var id = q ? q[1] : null;
+  try {
+    if (!id) id = localStorage.getItem("bench.theme");
+  } catch (e) {}
+  if (!id || !/^[a-z0-9-]+$/.test(id)) id = "broadsheet";
+  document.documentElement.setAttribute("data-theme", id);
+  document.write('<link id="theme-css" rel="stylesheet" href="/css/themes/' + id + '.css">');
+})();
+</script>
+</head>
+<body><div class="sheet">
+<div class="masthead"><a class="t" href="/">bench<i>.</i></a><span class="sub" data-word="masthead.sub">the experiment record</span><nav><a href="/" data-nav="home" data-word="nav.home">Experiments</a><a href="/compare" data-nav="compare" data-word="nav.compare">Compare</a><a href="/run" data-nav="run" data-word="nav.run">Run</a><label class="themer"><span data-word="theme.label">Theme</span><select id="theme-pick" aria-label="Theme"></select></label></nav></div>
+<main id="main"><div class="loading">Loading…</div></main>
+<div class="footer"><span>bench — experiment-runs/</span><span id="theme-name"></span></div>
+</div>
+<div class="tip"></div>
+<script type="module" src="/js/app.js"></script>
+</body></html>

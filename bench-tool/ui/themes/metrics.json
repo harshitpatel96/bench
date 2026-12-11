@@ -1,0 +1,29 @@
+{
+  "id": "metrics",
+  "name": "Metrics",
+  "words": {
+    "masthead.sub": "evaluation dashboard",
+    "nav.home": "Overview",
+    "fig.prefix": "",
+    "stat.best": "Top subject",
+    "stat.mean": "Average score",
+    "stat.spread": "Judge spread",
+    "stat.wall": "Duration",
+    "home.kicker": "Overview",
+    "home.title": "Benchmark results",
+    "home.record": "All experiment runs",
+    "exp.kicker": "Experiment run · {exp}",
+    "exp.title": "{exp} · {date}",
+    "exp.fig1": "Score by subject",
+    "exp.fig2": "Score by benchmark",
+    "exp.fig3": "Cost vs score",
+    "exp.fig4": "Score by difficulty",
+    "exp.fig5": "Score by rubric criterion",
+    "exp.fig6": "Judge agreement",
+    "exp.fig7": "Largest judge disagreements",
+    "cmp.fig1": "Mean score by run",
+    "cmp.fig2": "Change in mean score, {a} vs {b}",
+    "cmp.fig3": "Regressions",
+    "cmp.fig4": "Change by criterion"
+  }
+}

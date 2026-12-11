@@ -1,0 +1,109 @@
+/* Face-off — hockey night (docs/design/mockups/e-faceoff): ice white, rink blue, goal-light red,
+   a navy scoreboard band for the stat strip, heavy uppercase headings, mono numbers. */
+[data-theme="faceoff"] {
+  --font-body: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-display: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-num: 'DejaVu Sans Mono', 'SF Mono', Menlo, monospace;
+  --font-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-mono: 'SF Mono', Menlo, Consolas, monospace;
+  --font-label: var(--font-sans);
+  --h1-style: normal;
+  --num-variant: tabular-nums;
+  --h1-size: 34px;
+  --h1-weight: 800;
+  --h1-spacing: .02em;
+  --h1-transform: uppercase;
+  --brand-weight: 800;
+  --takeaway-mark: "▸";
+
+  --bg: #f5f8fb;
+  --bg-image: none;
+  --paper: #f5f8fb;
+  --card: #ffffff;
+  --panel: #e9eff6;
+  --panel-soft: #eef3f8;
+  --panel-rule: #c9d6e6;
+  --hover: #dde7f1;
+  --track: #e3ebf4;
+  --ink: #0b2545;
+  --on-ink: #f5f8fb;
+  --muted: #5d7290;
+  --faint: #8aa0bb;
+  --faintest: #9fb3cc;
+  --sel-sub: #9fb3cc;
+  --accent: #c8102e;
+  --accent-ink: #ffffff;
+  --link: #c8102e;
+  --pos: #0033a0;
+  --neg: #c8102e;
+  --err-bg: #fbe7ea;
+  --add-bg: #e3ebf9;
+  --agent-ink: #0033a0;
+  --badge-bg: #0b2545;
+  --badge-ink: #ffb81c;
+  --judge-bar: #5d7290;
+  --queued: #c9d6e6;
+  --shadow: rgba(11, 37, 69, .15);
+
+  --rule: #c9d6e6;
+  --rule-soft: #dde7f1;
+  --range: #9fb3cc;
+  --link-rule: #9fb3cc;
+  --radius: 2px;
+  --masthead-rule: 6px solid #0033a0;
+  --masthead-shadow: 0 8px 0 -5px #c8102e;
+  --fig-rule: 3px solid #0033a0;
+  --fig-tab: #c8102e;
+  --fig-tab-top: -7px;
+  --table-rule: 2px solid #0b2545;
+  --tip-border: 2px solid #0033a0;
+  --table-head-rule: 1px solid #0033a0;
+
+  --stat-bg: #0b2545;
+  --stat-ink: #f5f8fb;
+  --stat-num: #ffb81c;
+  --stat-key: #9fb3cc;
+  --stat-pos: #7fd3ff;
+  --stat-neg: #ff6b61;
+  --stat-rule-top: 4px solid #c8102e;
+  --stat-rule-bottom: 4px solid #c8102e;
+  --stat-pad: 14px 18px;
+
+  --subject-1: #b9975b;
+  --subject-2: #fa4616;
+  --subject-3: #0033a0;
+  --subject-4: #00843d;
+  --subject-5: #6f2c91;
+  --subject-6: #008b9a;
+  --subject-7: #8a5a2b;
+  --subject-8: #5b6770;
+
+  --seq-0: #eef3fa;
+  --seq-mid: #98b5db;
+  --seq-mid-at: .45;
+  --seq-1: #0d3f94;
+  --div-neg: #c8102e;
+  --div-zero: #f5f8fb;
+  --div-pos: #0a3d91;
+  --cell-light-ink: #0b2545;
+  --cell-light-sub: #5d7290;
+  --cell-dark-ink: #f5f8fb;
+  --cell-dark-sub: #cdd9ea;
+  --cell-dark-from: .5;
+  --div-dark-from: .7;
+
+  /* the versus card */
+  --vs-bg: #ffffff;
+  --vs-border: 3px solid #0033a0;
+  --vs-a-score: #0033a0;
+  --vs-b-score: #00843d;
+  --vs-pos: #0033a0;
+  --vs-belt-bg: #ffb81c;
+  --vs-belt-ink: #0b2545;
+  --vs-key: #5d7290;
+}
+
+/* Rink boards on the card's inner edges; a light ring on swatches in the navy stat band. */
+[data-theme="faceoff"] .vs-card::before,[data-theme="faceoff"] .vs-card::after{content:"";position:absolute;top:0;bottom:0;width:4px;background:#c8102e}
+[data-theme="faceoff"] .vs-card::before{left:14px}[data-theme="faceoff"] .vs-card::after{right:14px}
+[data-theme="faceoff"] .statline .s .v .sw{box-shadow:0 0 0 1px #f5f8fb}

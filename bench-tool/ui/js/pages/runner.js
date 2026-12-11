@@ -1,0 +1,969 @@
+// Run / edit (runner.html, runner-editor.html): pick an experiment file, edit it as a sheet or as
+// YAML (one document: the sheet edits the raw `doc`, the server renders it to YAML and validates
+// it), the subject editor fed by the harnesses, the add-test catalogue, the Execute rail, and the
+// live dot grid of a running experiment.
+import { api } from "../api.js";
+import { dotGrid } from "../charts.js";
+import { bmHref, clock, color, count, duration, esc, html, isNum, levelRank, money, num, shortDate, stampLabel, swatch, tip } from "../format.js";
+import { empty, fig, header, statline } from "../parts.js";
+import { t } from "../theme.js";
+
+const NEW_TEMPLATE = `name: new-experiment
+description: ""
+parallel: 0
+repeats: 1
+
+defaults:
+  subjects:
+    - { label: subject-1, harness: omp }
+  judges:
+    - { label: judge-1, harness: omp }
+  sandbox: none
+
+tests: []
+`;
+
+const ENGINE = { parallel: 0, repeats: 1, sandbox: "none", judge_sandbox: "auto", image: "bench-sandbox:base", timeout_multiplier: 1, retries: 0, scoring: { checks: 0.5, judge: 0.5 } };
+const TEST_OVERRIDES = ["repeats", "subjects", "roles", "judges", "sandbox", "image", "judge_sandbox", "timeout_multiplier", "retries", "scoring", "env"];
+const TOP_KEYS = ["name", "description", "parallel", "repeats", "defaults", "tests"];
+const DEFAULT_KEYS = ["subjects", "roles", "judges", "sandbox", "image", "judge_sandbox", "timeout_multiplier", "retries", "scoring", "env"];
+
+// ---- the raw document: paths like "defaults.subjects[2].model" ----
+function parsePath(p) {
+  return p.split(".").flatMap((seg) => seg.split(/\[(\d+)\]/).filter(Boolean).map((s) => (/^\d+$/.test(s) ? Number(s) : s)));
+}
+function getAt(doc, p) {
+  return parsePath(p).reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), doc);
+}
+function setAt(doc, p, value) {
+  const ks = parsePath(p);
+  let o = doc;
+  ks.slice(0, -1).forEach((k, i) => {
+    if (o[k] === null || typeof o[k] !== "object") o[k] = typeof ks[i + 1] === "number" ? [] : {};
+    o = o[k];
+  });
+  o[ks.at(-1)] = value;
+}
+function delAt(doc, p) {
+  const ks = parsePath(p);
+  const parent = ks.slice(0, -1).reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), doc);
+  if (!parent || typeof parent !== "object") return;
+  if (Array.isArray(parent)) parent.splice(ks.at(-1), 1);
+  else delete parent[ks.at(-1)];
+}
+
+/** The engine's label for a subject without one: <harness>-<model without provider>[+<agent>]. */
+function defaultLabel(s) {
+  const agent = s.agent && s.agent !== "none" ? String(s.agent).split("/").pop().replace(/\.md$/, "") : null;
+  const model = s.model ? String(s.model).split("/").pop() : s.harness === "command" && s.command?.length ? String(s.command[0]).split("/").pop() : "default";
+  return `${s.harness}-${model}${agent ? `+${agent}` : ""}`.replace(/[^A-Za-z0-9._+-]+/g, "-");
+}
+const labelOf = (s) => (s && typeof s === "object" ? s.label ?? (s.harness ? defaultLabel(s) : "?") : "?");
+const asList = (v) => (Array.isArray(v) ? v : v && typeof v === "object" ? [v] : []);
+
+/** `*` stays within one path part, as `bench run --test`. */
+function globMatch(id, pattern) {
+  const re = new RegExp(`^${pattern.split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")}$`);
+  return re.test(id);
+}
+
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+const closest = (x, options) => options.map((o) => [o, editDistance(String(x), String(o))]).sort((p, q) => p[1] - q[1]).find(([, dist]) => dist <= Math.max(2, String(x).length / 3))?.[0] ?? null;
+
+export async function render(main, ctx) {
+  const file = ctx.query.get("file");
+  if (!file) return picker(main, ctx);
+  return editor(main, ctx, file);
+}
+
+// ---- the experiment picker ----
+async function picker(main, ctx) {
+  ctx.title("run");
+  const [list, rows] = await Promise.all([api.experiments(), api.results()]);
+  let pasted = "";
+  const draw = () => ctx.patch(html`${header({ kicker: t("runner.kicker", "Run"), title: t("runner.pickTitle", "Pick an experiment"), meta: html`files in <span class="mono">experiments/</span> · open one to edit it as a sheet or as YAML, then run it`, takeaway: list.length ? html`${count(list.length, "experiment file")}; ${count(list.filter((x) => x.problems).length, "file")} with problems.` : html`No experiment files yet — start a new one below.` })}
+<div class="grid" style="margin-top:26px">
+${fig({ title: t("runner.files", "Experiment files"), span: 8, body: list.length ? html`<table class="bt"><thead><tr><th>File</th><th>Description</th><th class="num">Tests</th><th>Problems</th><th>Last run</th><th class="num">Changed</th></tr></thead><tbody>${list.map((x) => {
+    const last = x.last_run ? rows.find((r) => r.ref === x.last_run) : null;
+    return html`<tr><td class="nowrap"><a href="/run?file=${encodeURIComponent(x.file)}"><b>${x.name ?? x.file}</b></a><br><span class="small mono">${x.file}</span></td><td class="small" style="white-space:normal">${x.description ?? ""}</td><td class="num">${x.tests}</td><td>${x.problems ? html`<span class="neg"><b>${x.problems}</b></span>` : html`<span class="ok">✓</span>`}</td><td class="small">${x.last_run ? html`<a href="/e/${x.last_run}">${stampLabel(x.last_run.split("/")[1])}</a>${last?.status === "running" ? html` <span class="live"></span>live` : ""}` : "—"}</td><td class="num small">${shortDate(isoStamp(x.mtime))}</td></tr>`;
+  })}</tbody></table>` : empty("experiments/ has no .yaml files.") })}
+${fig({ title: t("runner.start", "Start another"), span: 4, body: html`<div class="field" style="margin-top:10px"><span class="k">New</span><button class="btn ghost" data-act="new">New experiment from a template</button></div>
+<div class="field"><span class="k">Paste YAML</span><textarea data-act-input="paste" placeholder="name: my-experiment&#10;defaults: …">${pasted}</textarea></div>
+<div class="field"><span class="k">Or upload a file</span><label class="dropzone" data-drop="1">Drop a .yaml file here, or <u>choose one</u><input type="file" accept=".yaml,.yml,text/yaml" data-act-file="upload" hidden></label></div>
+<button class="btn" data-act="open-pasted"${pasted.trim() ? "" : " disabled"}>Open in the editor</button>` })}
+</div>`);
+  draw();
+  const openText = (text) => {
+    sessionStorage.setItem("bench.draft", text);
+    ctx.navigate("/run?file=__new__");
+  };
+  const onClick = (e) => {
+    const act = e.target.closest?.("[data-act]")?.dataset.act;
+    if (act === "new") openText(NEW_TEMPLATE);
+    if (act === "open-pasted" && pasted.trim()) openText(pasted);
+  };
+  const onInput = (e) => {
+    if (e.target.dataset?.actInput !== "paste") return;
+    const had = !!pasted.trim();
+    pasted = e.target.value;
+    if (had !== !!pasted.trim()) main.querySelector('[data-act="open-pasted"]').disabled = !pasted.trim();
+  };
+  const readFile = (f) => f && f.text().then(openText);
+  const onChange = (e) => {
+    if (e.target.dataset?.actFile === "upload") readFile(e.target.files[0]);
+  };
+  const onDrag = (e) => {
+    const zone = e.target.closest?.("[data-drop]");
+    if (!zone) return;
+    e.preventDefault();
+    zone.classList.toggle("over", e.type === "dragover");
+    if (e.type === "drop") readFile(e.dataTransfer.files[0]);
+  };
+  main.addEventListener("click", onClick);
+  main.addEventListener("input", onInput);
+  main.addEventListener("change", onChange);
+  for (const ev of ["dragover", "dragleave", "drop"]) main.addEventListener(ev, onDrag);
+  ctx.onLeave(() => {
+    main.removeEventListener("click", onClick);
+    main.removeEventListener("input", onInput);
+    main.removeEventListener("change", onChange);
+    for (const ev of ["dragover", "dragleave", "drop"]) main.removeEventListener(ev, onDrag);
+  });
+  ctx.setRedraw(draw);
+}
+
+/** ISO time → bench stamp, for shortDate. */
+function isoStamp(iso) {
+  const d = new Date(iso);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+// ---- the editor ----
+async function editor(main, ctx, file) {
+  const isNew = file === "__new__";
+  const S = {
+    path: isNew ? null : file,
+    newPath: "experiments/new-experiment.yaml",
+    text: "",
+    saved: "",
+    v: null,
+    tab: "sheet",
+    panel: null,
+    draft: null,
+    combo: false,
+    cat: { area: null, level: null, picked: new Set() },
+    exec: { area: "", levels: new Set(), test: "", subjects: new Set(), tags: new Set(), parallel: null, includeDisabled: false },
+    note: null,
+    launching: false,
+    live: null,
+    liveRef: null,
+    gen: 0,
+  };
+  if (isNew) {
+    S.text = sessionStorage.getItem("bench.draft") ?? NEW_TEMPLATE;
+    S.saved = null;
+  } else {
+    const f = await api.experimentFile(file);
+    S.text = f.text;
+    S.saved = f.text;
+  }
+  const [harnesses, catalog, rows] = await Promise.all([api.harnesses(), api.benchmarks(), api.results()]);
+  S.rows = rows;
+  const models = new Map();
+  const agents = new Map();
+  const loadHarness = async (h) => {
+    if (!h) return;
+    const jobs = [];
+    if (!models.has(h)) jobs.push(api.models(h).then((m) => models.set(h, m)).catch((e) => models.set(h, { models: [], error: e.message })));
+    if (!agents.has(h)) jobs.push(api.agents(h).then((a) => agents.set(h, a)).catch(() => agents.set(h, [])));
+    await Promise.all(jobs);
+  };
+  S.v = await api.validate(S.text);
+  if (isNew && S.v.doc?.name) S.newPath = `experiments/${S.v.doc.name}.yaml`;
+  ctx.title(`run · ${S.v.doc?.name ?? file}`);
+  const bmById = new Map(catalog.benchmarks.map((b) => [b.id, b]));
+  // Subjects of the file, for the model checks in the sheet.
+  for (const s of [...asList(S.v.doc?.defaults?.subjects), ...asList(S.v.doc?.defaults?.judges)]) await loadHarness(s?.harness);
+
+  // Focus and caret survive a redraw.
+  const draw = () => {
+    const a = document.activeElement;
+    const key = a && main.contains(a) ? a.dataset.path ?? a.dataset.subj ?? a.dataset.exec ?? (a.id === "yaml" ? "#yaml" : null) : null;
+    const sel = key && "selectionStart" in a ? [a.selectionStart, a.selectionEnd] : null;
+    const scroller = main.querySelector(".yed");
+    const scroll = scroller ? [scroller.scrollTop, scroller.scrollLeft] : null;
+    ctx.patch(page(S, { harnesses, catalog, bmById, models, agents }));
+    const nextScroller = main.querySelector(".yed");
+    if (scroll && nextScroller) [nextScroller.scrollTop, nextScroller.scrollLeft] = scroll;
+    if (!key) return;
+    const el = key === "#yaml" ? main.querySelector("#yaml") : main.querySelector(`[data-path="${CSS.escape(key)}"],[data-subj="${CSS.escape(key)}"],[data-exec="${CSS.escape(key)}"]`);
+    if (el) {
+      el.focus();
+      if (sel && "setSelectionRange" in el) try { el.setSelectionRange(...sel); } catch {}
+    }
+  };
+  ctx.setRedraw(draw);
+  ctx.setGuard(() => (S.saved === null || S.text !== S.saved ? "This experiment has unsaved changes. Leave anyway?" : null));
+
+  /** Text changed (Source tab): validate it, keep the sheet's doc in step. */
+  let srcTimer = null;
+  /** The tab bar says the server is checking; the next draw replaces it with the result. */
+  const checking = () => {
+    const el = main.querySelector("#vstate");
+    if (el) {
+      el.className = "small muted";
+      el.textContent = "checking…";
+    }
+  };
+  const failed = (err) => {
+    S.note = { msg: `The server could not check the file: ${err.message}`, bad: true };
+    draw();
+  };
+  const fromText = (text, now = false) => {
+    S.text = text;
+    clearTimeout(srcTimer);
+    const run = async () => {
+      const g = ++S.gen;
+      checking();
+      try {
+        const v = await api.validate(text);
+        if (g !== S.gen) return;
+        S.v = v;
+        draw();
+      } catch (err) {
+        if (g === S.gen) failed(err);
+      }
+    };
+    if (now) return run();
+    srcTimer = setTimeout(run, 350);
+  };
+  /** The sheet changed the doc: render it to YAML, then validate (which can take seconds). */
+  let docTimer = null;
+  const fromDoc = (doc, now = false) => {
+    S.v = { ...S.v, doc };
+    clearTimeout(docTimer);
+    const run = async () => {
+      const g = ++S.gen;
+      checking();
+      try {
+        const { text } = await api.render(doc);
+        if (g !== S.gen) return;
+        S.text = text;
+        const v = await api.validate(text);
+        if (g !== S.gen) return;
+        S.v = v;
+        draw();
+      } catch (err) {
+        if (g === S.gen) failed(err);
+      }
+    };
+    if (now) return run();
+    docTimer = setTimeout(run, 350);
+  };
+  const doc = () => structuredClone(S.v.doc ?? {});
+  const flash = (msg, bad = false) => {
+    S.note = { msg, bad };
+    draw();
+  };
+
+  const onInput = (e) => {
+    const el = e.target;
+    if (el.id === "yaml") {
+      fromText(el.value);
+      // Keep the backdrop and gutter in step while the server answers.
+      syncSource(main, el.value);
+      return;
+    }
+    if (el.dataset.path) {
+      const d = doc();
+      const raw = el.value;
+      const typed = el.dataset.type === "number" ? (raw.trim() === "" ? undefined : Number(raw)) : raw === "" && el.dataset.optional ? undefined : raw;
+      if (typed === undefined || (el.dataset.type === "number" && Number.isNaN(typed))) delAt(d, el.dataset.path);
+      else setAt(d, el.dataset.path, typed);
+      fromDoc(d);
+      return;
+    }
+    if (el.dataset.subj) {
+      S.draft[el.dataset.subj] = el.value;
+      if (el.dataset.subj === "model") {
+        S.combo = true;
+        draw();
+      }
+      return;
+    }
+    if (el.dataset.exec) {
+      if (el.dataset.exec === "parallel") S.exec.parallel = el.value === "" ? null : Number(el.value);
+      if (el.dataset.exec === "test") S.exec.test = el.value;
+      if (el.dataset.exec === "newPath") S.newPath = el.value;
+      draw();
+    }
+  };
+  const onChange = async (e) => {
+    const el = e.target;
+    if (el.dataset.exec === "area") {
+      S.exec.area = el.value;
+      draw();
+    }
+    if (el.dataset.subj && el.tagName === "SELECT") {
+      S.draft[el.dataset.subj] = el.value;
+      if (el.dataset.subj === "harness") {
+        await loadHarness(el.value);
+        const list = models.get(el.value)?.models ?? [];
+        if (S.draft.model && list.length && !list.some((m) => m.id === S.draft.model)) S.draft.model = "";
+        S.draft.agent = "none";
+        S.draft.thinking = "";
+      }
+      if (el.dataset.subj === "model" || el.dataset.subj === "harness") {
+        const m = (models.get(S.draft.harness)?.models ?? []).find((x) => x.id === S.draft.model);
+        if (S.draft.thinking && m?.thinking && !m.thinking.includes(S.draft.thinking)) S.draft.thinking = "";
+      }
+      draw();
+    }
+  };
+  const onFocus = (e) => {
+    if (e.target.dataset?.subj === "model" && !S.combo) {
+      S.combo = true;
+      draw();
+    }
+  };
+  const onClick = async (e) => {
+    const btn = e.target.closest?.("[data-act]");
+    if (!btn) {
+      if (S.combo && !e.target.closest?.(".combo")) {
+        S.combo = false;
+        draw();
+      }
+      return;
+    }
+    const a = btn.dataset;
+    const d = doc();
+    switch (a.act) {
+      case "tab":
+        S.tab = a.v;
+        draw();
+        if (a.v === "source" && a.line) gotoLine(main, Number(a.line));
+        break;
+      case "goto-line":
+        S.tab = "source";
+        draw();
+        gotoLine(main, Number(a.line));
+        break;
+      case "set":
+        setAt(d, a.path, a.type === "bool" ? a.v === "true" : a.v);
+        fromDoc(d, true);
+        break;
+      case "unset":
+        delAt(d, a.path);
+        fromDoc(d, true);
+        break;
+      case "rename-key": {
+        const v = getAt(d, a.from);
+        delAt(d, a.from);
+        setAt(d, a.to, v);
+        fromDoc(d, true);
+        break;
+      }
+      case "toggle-enabled": {
+        const tst = d.tests[Number(a.i)];
+        if (tst.enabled === false) delete tst.enabled;
+        else tst.enabled = false;
+        fromDoc(d, true);
+        break;
+      }
+      case "reset-test": {
+        const tst = d.tests[Number(a.i)];
+        for (const k of TEST_OVERRIDES) delete tst[k];
+        fromDoc(d, true);
+        break;
+      }
+      case "remove-test":
+        d.tests.splice(Number(a.i), 1);
+        fromDoc(d, true);
+        break;
+      case "edit-test":
+        S.panel = { kind: "test", i: Number(a.i) };
+        draw();
+        break;
+      case "edit-subject":
+      case "add-subject": {
+        const listPath = a.list;
+        const list = asList(getAt(d, listPath));
+        const i = a.act === "add-subject" ? null : Number(a.i);
+        const cur = i === null ? { harness: "omp" } : { ...list[i] };
+        S.draft = { harness: cur.harness ?? "omp", model: cur.model ?? "", agent: cur.agent ?? "none", thinking: cur.thinking ?? "", label: cur.label ?? "", args: (cur.args ?? []).join(" "), command: (cur.command ?? []).join(" "), _orig: cur };
+        S.panel = { kind: "subject", list: listPath, i, judge: /judges$/.test(listPath) };
+        S.combo = false;
+        await loadHarness(S.draft.harness);
+        draw();
+        break;
+      }
+      case "remove-subject": {
+        const list = asList(getAt(d, a.list));
+        list.splice(Number(a.i), 1);
+        setAt(d, a.list, list);
+        fromDoc(d, true);
+        break;
+      }
+      case "use-defaults":
+        delAt(d, a.path);
+        fromDoc(d, true);
+        break;
+      case "override-list": {
+        setAt(d, a.path, structuredClone(asList(getAt(d, a.from))));
+        fromDoc(d, true);
+        break;
+      }
+      case "combo-pick":
+        S.draft.model = a.v;
+        S.combo = false;
+        {
+          const m = (models.get(S.draft.harness)?.models ?? []).find((x) => x.id === a.v);
+          if (S.draft.thinking && m?.thinking && !m.thinking.includes(S.draft.thinking)) S.draft.thinking = "";
+        }
+        draw();
+        break;
+      case "subj-save": {
+        const p = S.panel;
+        const o = { ...S.draft._orig };
+        const put = (k, v) => {
+          if (v === "" || v === null || v === undefined || (Array.isArray(v) && !v.length)) delete o[k];
+          else o[k] = v;
+        };
+        put("label", S.draft.label.trim());
+        put("harness", S.draft.harness);
+        put("model", S.draft.harness === "command" ? "" : S.draft.model.trim());
+        put("agent", S.draft.agent === "none" ? "" : S.draft.agent);
+        put("thinking", S.draft.thinking);
+        put("args", S.draft.args.trim() ? S.draft.args.trim().split(/\s+/) : []);
+        put("command", S.draft.harness === "command" && S.draft.command.trim() ? S.draft.command.trim().split(/\s+/) : []);
+        const list = asList(getAt(d, p.list));
+        if (p.i === null) list.push(o);
+        else list[p.i] = o;
+        setAt(d, p.list, list);
+        S.panel = p.list.startsWith("tests[") ? { kind: "test", i: Number(/^tests\[(\d+)\]/.exec(p.list)[1]) } : null;
+        S.draft = null;
+        fromDoc(d, true);
+        break;
+      }
+      case "panel-close":
+        S.panel = S.panel?.back ?? (S.panel?.kind === "subject" && S.panel.list.startsWith("tests[") ? { kind: "test", i: Number(/^tests\[(\d+)\]/.exec(S.panel.list)[1]) } : null);
+        S.draft = null;
+        S.combo = false;
+        draw();
+        break;
+      case "open-catalog":
+        S.panel = { kind: "catalog" };
+        S.cat.picked = new Set();
+        draw();
+        break;
+      case "cat-area":
+        S.cat.area = a.v;
+        S.cat.level = null;
+        draw();
+        break;
+      case "cat-level":
+        S.cat.level = a.v;
+        draw();
+        break;
+      case "cat-pick":
+        if (S.cat.picked.has(a.v)) S.cat.picked.delete(a.v);
+        else S.cat.picked.add(a.v);
+        draw();
+        break;
+      case "cat-add":
+        d.tests = Array.isArray(d.tests) ? d.tests : [];
+        for (const id of S.cat.picked) d.tests.push({ benchmark: id });
+        S.panel = null;
+        fromDoc(d, true);
+        break;
+      case "chip": {
+        const set = S.exec[a.set];
+        if (set.has(a.v)) set.delete(a.v);
+        else set.add(a.v);
+        draw();
+        break;
+      }
+      case "exec-disabled":
+        S.exec.includeDisabled = !S.exec.includeDisabled;
+        draw();
+        break;
+      case "revert":
+        if (S.saved !== null) await fromText(S.saved, true);
+        break;
+      case "save":
+        await save();
+        break;
+      case "run":
+        await launch();
+        break;
+      case "cancel-run":
+        if (S.liveRef && confirm(`Stop ${S.liveRef}? Active runs are stopped; the rest are marked cancelled.`)) {
+          try {
+            await api.cancel(S.liveRef);
+            flash(`Sent the stop signal to ${S.liveRef}.`);
+          } catch (err) {
+            flash(err.message, true);
+          }
+        }
+        break;
+    }
+  };
+
+  async function save() {
+    const target = S.path ?? S.newPath.trim();
+    if (!/^experiments\/[^/]+\.ya?ml$/.test(target)) return flash("Save as experiments/<name>.yaml", true);
+    try {
+      await api.save(target, S.text, S.path === null);
+      S.saved = S.text;
+      if (S.path === null) {
+        S.path = target;
+        sessionStorage.removeItem("bench.draft");
+        history.replaceState(null, "", `/run?file=${encodeURIComponent(target)}`);
+      }
+      flash(`Saved ${target}${S.v.problems.length ? `, with ${count(S.v.problems.length, "problem")}` : ""}.`);
+    } catch (err) {
+      flash(err.message, true);
+    }
+  }
+
+  async function launch() {
+    if (S.v.problems.length || S.launching) return;
+    if (S.path === null || S.text !== S.saved) {
+      await save();
+      if (S.text !== S.saved) return;
+    }
+    const sel = selection(S, bmById);
+    S.launching = true;
+    draw();
+    try {
+      const out = await api.launch({ path: S.path, selectors: sel.selectors, ...(isNum(S.exec.parallel) ? { parallel: S.exec.parallel } : {}), include_disabled: S.exec.includeDisabled });
+      S.liveRef = out.ref;
+      S.note = { msg: `Started ${out.ref} (pid ${out.pid}).`, bad: false };
+      await pollLive();
+    } catch (err) {
+      S.note = { msg: err.body?.problems ? `${err.message}: ${err.body.problems.map((p) => p.message).join("; ")}` : err.message, bad: true };
+    }
+    S.launching = false;
+    draw();
+  }
+
+  /** Live view: the running experiment run of this file (or the one just launched). */
+  async function pollLive() {
+    const name = S.v.doc?.name;
+    if (!S.liveRef) {
+      S.rows = await api.results();
+      S.liveRef = S.rows.find((r) => r.experiment === name && r.status === "running")?.ref ?? null;
+    }
+    if (!S.liveRef) {
+      S.live = null;
+      return;
+    }
+    const [live, rep] = await Promise.all([api.live(), api.report(S.liveRef).catch(() => null)]);
+    S.live = { runs: live.runs.filter((r) => r.ref === S.liveRef), rep };
+    if (rep && !rep.live && !live.runs.some((r) => r.ref === S.liveRef)) S.live.done = true;
+  }
+  await pollLive();
+  draw();
+  let tick = 0;
+  ctx.every(2000, async () => {
+    tick++;
+    if (!S.liveRef && tick % 5) return;
+    await pollLive();
+    draw();
+  });
+
+  main.addEventListener("input", onInput);
+  main.addEventListener("change", onChange);
+  main.addEventListener("click", onClick);
+  main.addEventListener("focusin", onFocus);
+  ctx.onLeave(() => {
+    clearTimeout(srcTimer);
+    clearTimeout(docTimer);
+    main.removeEventListener("input", onInput);
+    main.removeEventListener("change", onChange);
+    main.removeEventListener("click", onClick);
+    main.removeEventListener("focusin", onFocus);
+  });
+}
+
+function gotoLine(main, line) {
+  const ta = main.querySelector("#yaml");
+  if (!ta) return;
+  const lines = ta.value.split("\n");
+  const start = lines.slice(0, line - 1).reduce((a, l) => a + l.length + 1, 0);
+  ta.focus();
+  ta.setSelectionRange(start, start + (lines[line - 1]?.length ?? 0));
+  const yed = main.querySelector(".yed");
+  if (yed) yed.scrollTop = Math.max(0, (line - 6) * 12.5 * 1.66);
+}
+
+/** Resizes the source textarea and its backdrop to the text while the server is answering. */
+function syncSource(main, text) {
+  const lines = text.split("\n");
+  const ta = main.querySelector("#yaml");
+  const back = main.querySelector(".yed .back");
+  const gut = main.querySelector(".yed .gut");
+  if (!ta || !back || !gut) return;
+  const size = sourceSize(lines);
+  ta.style.height = size.h;
+  ta.style.width = size.w;
+  if (gut.children.length !== lines.length) gut.innerHTML = lines.map((_, i) => `<span>${i + 1}</span>`).join("");
+  if (back.children.length !== lines.length) back.innerHTML = lines.map(() => "<span> </span>").join("");
+}
+function sourceSize(lines) {
+  return { h: `calc(${lines.length} * 12.5px * 1.66 + 16px)`, w: `max(100%, calc(${Math.max(...lines.map((l) => l.length), 20)}ch + 24px))` };
+}
+
+// ---- selection: which runs the Execute rail would start ----
+/** The runs the rail would start, counted from the doc (tests whose benchmark the catalogue lacks never run). */
+function selection(S, bmById) {
+  const d = S.v.doc ?? {};
+  const defaults = d.defaults ?? {};
+  const tests = Array.isArray(d.tests) ? d.tests : [];
+  const ex = S.exec;
+  let runs = 0;
+  let all = 0;
+  for (const tst of tests) {
+    if (!tst || typeof tst !== "object") continue;
+    const id = String(tst.benchmark ?? "");
+    const bm = bmById.get(id);
+    if (!bm) continue;
+    const subjects = asList(tst.subjects ?? defaults.subjects).map(labelOf);
+    const reps = Number(tst.repeats ?? d.repeats ?? 1) || 1;
+    if (tst.enabled !== false) all += subjects.length * reps;
+    if (tst.enabled === false && !ex.includeDisabled) continue;
+    if (ex.area && bm.area !== ex.area) continue;
+    if (ex.levels.size && !ex.levels.has(bm.level)) continue;
+    if (ex.test.trim() && !ex.test.split(",").some((g) => globMatch(id, g.trim()))) continue;
+    if (ex.tags.size && !bm.tags.some((tg) => ex.tags.has(tg))) continue;
+    runs += subjects.filter((l) => !ex.subjects.size || ex.subjects.has(l)).length * reps;
+  }
+  const selectors = {};
+  if (ex.area) selectors.area = [ex.area];
+  if (ex.levels.size) selectors.level = [...ex.levels];
+  if (ex.test.trim()) selectors.test = ex.test.split(",").map((s) => s.trim()).filter(Boolean);
+  if (ex.subjects.size) selectors.subject = [...ex.subjects];
+  if (ex.tags.size) selectors.tag = [...ex.tags];
+  return { runs, all, selectors };
+}
+
+// ---- drawing ----
+function page(S, env) {
+  const { v } = S;
+  const d = v.doc;
+  const problems = v.problems ?? [];
+  const dirty = S.saved === null || S.text !== S.saved;
+  const name = d?.name ?? "untitled";
+  const sel = selection(S, env.bmById);
+  const parallel = isNum(S.exec.parallel) ? S.exec.parallel : Number(d?.parallel ?? 0);
+  const scale = v.plan?.runs ? sel.runs / v.plan.runs : 0;
+  const estCost = isNum(v.estimate?.cost_usd) ? v.estimate.cost_usd * scale : null;
+  const estWall = isNum(v.estimate?.wall_ms) ? (v.estimate.wall_ms * scale * Math.max(1, Number(d?.parallel ?? 0) || 1)) / Math.max(1, parallel || 1) : null;
+  const subjLabels = [...new Set([...asList(d?.defaults?.subjects), ...(Array.isArray(d?.tests) ? d.tests : []).flatMap((x) => asList(x?.subjects))].map(labelOf))];
+  for (const l of subjLabels) color(l);
+  const liveP = S.live?.runs?.length ? liveProgress(S.live.runs) : null;
+
+  const takeaway = problems.length
+    ? html`<b>${count(problems.length, "problem")}</b> hold the run: ${problems.slice(0, 3).map((p, i) => html`${i ? "; " : ""}${p.message.split("\n")[0].slice(0, 90)}`)}${problems.length > 3 ? "; …" : ""}.`
+    : html`Ready: <b>${count(sel.runs, "run")}</b> selected${v.estimate?.basis ? html`, estimated from ${count(v.estimate.basis, "past run")}` : ""}.`;
+  const stats = statline([
+    { k: t("runner.planned", "Planned"), v: sel.runs, small: sel.runs !== sel.all ? `of ${sel.all} runs` : "runs" },
+    { k: t("runner.estCost", "Estimated cost"), v: isNum(estCost) ? money(estCost) : "—", small: v.estimate?.basis ? "" : "no history" },
+    { k: t("runner.estWall", "Estimated wall"), v: isNum(estWall) ? duration(estWall) : "—", small: `at parallel ${parallel || 1}` },
+    { k: t("runner.problems", "Problems"), v: problems.length ? html`<span class="crim">${problems.length}</span>` : "0" },
+    { k: t("stat.live", "Live now"), v: liveP ? html`<span class="crim">${liveP.finished}</span>` : t("phrase.none", "none"), small: liveP ? `of ${liveP.total} · ${S.liveRef.split("/")[1]}` : "" },
+  ]);
+
+  const meta = html`<span class="mono">${S.path ?? "a new file, not saved yet"}</span> · the sheet and the source are one document — edit either, both move · the server validates every change`;
+  let left;
+  if (S.panel?.kind === "subject") left = subjectEditor(S, env);
+  else if (S.panel?.kind === "catalog") left = catalogue(S, env);
+  else if (S.panel?.kind === "test") left = testEditor(S, env);
+  else left = sheetAndSource(S, env);
+
+  return html`${header({ kicker: t("runner.kicker", "Run"), title: html`${t("runner.compose", "Compose")} — ${name}`, meta, takeaway })}${stats}
+<div class="grid">
+<div style="grid-column:span 8;min-width:0">${left}
+${saveBar(S, dirty)}</div>
+<div style="grid-column:span 4;min-width:0">${executeRail(S, env, sel, { estCost, estWall, parallel, subjLabels, problems, dirty })}${liveFig(S)}</div>
+</div>`;
+}
+
+function saveBar(S, dirty) {
+  return html`<div class="savebar">${S.note ? html`<span class="small ${S.note.bad ? "neg" : "pos"}">${S.note.msg}</span>` : html`<span class="small">${dirty ? (S.path ? "Unsaved changes." : "Not saved yet.") : "Saved; the file and the sheet agree."}</span>`}
+${S.path === null ? html`<span class="newpath"><span class="small">Save as</span><input data-exec="newPath" value="${S.newPath}" spellcheck="false"></span>` : ""}
+${S.path !== null ? html`<button class="btn ghost" data-act="revert"${dirty ? "" : " disabled"}>Revert</button>` : ""}<button class="btn" data-act="save"${dirty ? "" : " disabled"}>${S.path ? "Save" : "Save file"}</button></div>`;
+}
+
+/** Problems whose path is `p` or lies under it. */
+function under(problems, p) {
+  return problems.filter((x) => x.path === p || x.path.startsWith(`${p}.`) || x.path.startsWith(`${p}[`));
+}
+
+function proofs(list) {
+  return list.map((p) => html`<span class="proof">${p.message}${isNum(p.line) ? html` <button class="linkbtn quiet small" data-act="goto-line" data-line="${p.line}">(line ${p.line})</button>` : ""}</span>`);
+}
+
+function sheetAndSource(S, env) {
+  const { v } = S;
+  const problems = v.problems ?? [];
+  const tabs = html`<div class="tabs"><button class="${S.tab === "sheet" ? "active" : ""}" data-act="tab" data-v="sheet">${t("runner.sheet", "Sheet")}</button><button class="${S.tab === "source" ? "active" : ""}" data-act="tab" data-v="source">${t("runner.source", "Source · YAML")}</button><span id="vstate" style="margin-left:auto;align-self:center" class="${problems.length ? "proof" : "small ok"}">${problems.length ? count(problems.length, "problem") : "✓ no problems"}</span></div>`;
+  const body = S.tab === "source" ? sourceView(S) : sheetView(S, env);
+  const list = problems.length
+    ? html`<div class="plist">${problems.map((p) => html`<div class="proof">${p.path ? html`<span class="mono small">${p.path}</span> — ` : ""}${p.message}${isNum(p.line) ? html` <button class="linkbtn quiet small" data-act="goto-line" data-line="${p.line}">(yaml line ${p.line})</button>` : ""}</div>`)}</div>`
+    : "";
+  return html`${tabs}${body}${list}`;
+}
+
+function sourceView(S) {
+  const lines = S.text.split("\n");
+  const bad = new Map();
+  for (const p of S.v.problems ?? []) if (isNum(p.line)) bad.set(p.line, [...(bad.get(p.line) ?? []), p.message]);
+  const size = sourceSize(lines);
+  return html`<div class="yed"><div class="gut">${lines.map((_, i) => (bad.has(i + 1) ? html`<span class="bad" data-tip="${bad.get(i + 1).map((m) => `✗ ${esc(m)}`).join("<br>")}">✗${i + 1}</span>` : html`<span>${i + 1}</span>`))}</div><div class="area"><div class="back">${lines.map((_, i) => html`<span class="${bad.has(i + 1) ? "bad" : ""}"> </span>`)}</div><textarea id="yaml" spellcheck="false" wrap="off" style="height:${size.h};width:${size.w}">${S.text}</textarea></div></div>
+<div class="small" style="margin-top:8px">Edits here are validated as you type; the sheet follows once the YAML parses. ✗ marks a line with a problem — hover it for the message.</div>`;
+}
+
+/** A sheet input bound to a doc path; inherited values show as an italic placeholder. */
+function field(S, label, path, { type = "text", span = 1, inherit, problems, hint } = {}) {
+  const val = getAt(S.v.doc, path);
+  const own = val !== undefined && val !== null;
+  const ps = under(problems, path);
+  const reset = own && inherit !== undefined && path.startsWith("tests[");
+  return html`<div class="field${ps.length ? " err" : ""}${own ? "" : " inh"}" style="${span > 1 ? `grid-column:span ${span}` : ""}"><span class="k">${label}${reset ? html`<button class="linkbtn reset" data-act="unset" data-path="${path}" title="back to the default">reset</button><span class="dag">†</span>` : ""}</span><input data-path="${path}" data-type="${type}"${type === "number" ? ' inputmode="decimal"' : ""} data-optional="1" value="${own ? val : ""}" placeholder="${inherit ?? ""}" spellcheck="false">${hint ? html`<span class="hint">${hint}</span>` : ""}${proofs(ps)}</div>`;
+}
+
+/**
+ * A choice bound to a doc path. `unset` names the choice that removes the key (the inherited
+ * value, e.g. "inherit" on a test or "auto" for the judge sandbox); `inherit` says what it means.
+ */
+function toggle(S, label, path, options, inherit, problems, unset = null) {
+  const val = getAt(S.v.doc, path);
+  const ps = under(problems, path);
+  const override = val !== undefined && path.startsWith("tests[");
+  return html`<div class="field${ps.length ? " err" : ""}"><span class="k">${label}${override ? html`<span class="dag">†</span>` : ""}</span><span class="toggle">${unset ? html`<button class="${val === undefined ? "on" : ""}" data-act="unset" data-path="${path}">${unset}</button> / ` : ""}${options.map((o, i) => html`${i ? " / " : ""}<button class="${val === o ? "on" : ""}" data-act="set" data-path="${path}" data-v="${o}">${o}</button>`)}${val === undefined ? html`<span class="inh">${inherit}</span>` : ""}</span>${proofs(ps)}</div>`;
+}
+
+function subjectRows(S, env, listPath, list, problems, { judge = false } = {}) {
+  const ix = (i) => `${listPath}[${i}]`;
+  return html`<table class="bt"><thead><tr><th>Label</th><th>Harness</th><th>Model</th><th>Agent</th><th>Thinking</th><th></th></tr></thead><tbody>${list.map((s, i) => {
+    const ps = under(problems, ix(i));
+    const label = labelOf(s);
+    const known = env.models.get(s?.harness)?.models ?? [];
+    const unknownModel = s?.model && known.length && !known.some((m) => m.id === s.model);
+    const info = { harness: s?.harness, model: s?.model, agent: s?.agent && s.agent !== "none" ? { name: s.agent } : null, thinking: s?.thinking };
+    return html`<tr><td style="white-space:nowrap">${judge ? "" : swatch(label, info)}<b>${label}</b>${s?.label ? "" : html` <span class="small muted">(default)</span>`}</td><td>${s?.harness ?? html`<span class="neg">—</span>`}</td><td>${s?.model ? (unknownModel ? html`<span class="neg" title="${s.harness} does not list this model"><b>${s.model}</b></span>` : html`<span class="mono">${s.model}</span>`) : html`<span class="zero">harness default</span>`}</td><td class="small">${s?.agent && s.agent !== "none" ? s.agent : "base agent (none)"}</td><td class="small">${s?.thinking ?? "—"}</td><td class="nowrap"><button class="linkbtn" data-act="edit-subject" data-list="${listPath}" data-i="${i}">edit</button> · <button class="linkbtn quiet" data-act="remove-subject" data-list="${listPath}" data-i="${i}">remove</button></td></tr>${ps.length || unknownModel ? html`<tr><td></td><td colspan="5" style="border-bottom:1px solid var(--rule-soft)">${proofs(ps)}${unknownModel ? html`<span class="proof">harness \`${s.harness}\` lists no model \`${s.model}\`${closest(s.model, known.map((m) => m.id)) ? html` — closest: \`${closest(s.model, known.map((m) => m.id))}\`` : ""}. <button class="linkbtn" data-act="edit-subject" data-list="${listPath}" data-i="${i}">Open the editor.</button></span>` : ""}</td></tr>` : ""}`;
+  })}</tbody></table><div style="margin-top:8px"><button class="linkbtn" data-act="add-subject" data-list="${listPath}">+ add ${judge ? "a judge" : "a subject"}</button></div>`;
+}
+
+function sheetView(S, env) {
+  const d = S.v.doc;
+  const problems = S.v.problems ?? [];
+  if (!d || typeof d !== "object") return empty(html`The source is not a valid YAML mapping, so there is no sheet to show. <button class="linkbtn" data-act="tab" data-v="source">Fix it in the Source tab →</button>`);
+  const defaults = d.defaults ?? {};
+  // Unknown keys a rename would fix, shown on the field they meant.
+  const renames = new Map();
+  for (const p of problems) {
+    const m = /^(?:(defaults)\.)?([A-Za-z_][\w-]*)$/.exec(p.path);
+    if (!m) continue;
+    const known = m[1] ? DEFAULT_KEYS : TOP_KEYS;
+    if (known.includes(m[2])) continue;
+    const near = closest(m[2], known);
+    if (near) renames.set(m[1] ? `defaults.${near}` : near, { from: p.path, to: m[1] ? `defaults.${near}` : near, msg: p.message });
+  }
+  const renameNote = (path) => (renames.has(path) ? html`<span class="proof">\`${renames.get(path).from}\` is not a field — <button class="linkbtn" data-act="rename-key" data-from="${renames.get(path).from}" data-to="${renames.get(path).to}">rename it to ${path.split(".").pop()}</button></span>` : "");
+  const hasComments = /^\s*#/m.test(S.text);
+  const sc = defaults.scoring;
+  const tests = Array.isArray(d.tests) ? d.tests : [];
+  return html`${hasComments ? html`<div class="small" style="margin:-6px 0 12px">The file has comments; editing the sheet rewrites the YAML without them.</div>` : ""}
+<div class="frow" style="margin-bottom:4px">${field(S, "Name", "name", { problems })}${field(S, "Description", "description", { span: 2, problems })}${field(S, "Repeats", "repeats", { type: "number", inherit: ENGINE.repeats, problems })}</div>
+<div class="frow" style="margin-bottom:10px">
+<div class="field${renames.has("parallel") || under(problems, "parallel").length ? " err" : ""}${d.parallel === undefined ? " inh" : ""}"><span class="k">Parallel</span><input data-path="parallel" data-type="number" data-optional="1" value="${d.parallel ?? ""}" placeholder="0 — one at a time">${proofs(under(problems, "parallel"))}${renameNote("parallel")}</div>
+${toggle(S, "Sandbox", "defaults.sandbox", ["none", "docker"], "none (default)", problems)}
+${toggle(S, "Judge sandbox", "defaults.judge_sandbox", ["none", "docker"], "docker when it can", problems, "auto")}
+${field(S, "Image", "defaults.image", { inherit: ENGINE.image, problems })}
+${field(S, "Timeout ×", "defaults.timeout_multiplier", { type: "number", inherit: ENGINE.timeout_multiplier, problems })}
+${field(S, "Retries", "defaults.retries", { type: "number", inherit: ENGINE.retries, problems })}
+<div class="field${under(problems, "defaults.scoring").length ? " err" : ""}" style="grid-column:span 2"><span class="k">Scoring — checks · judge</span><span style="display:flex;gap:14px"><input data-path="defaults.scoring.checks" data-type="number" data-optional="1" value="${sc?.checks ?? ""}" placeholder="0.5" style="width:80px"><input data-path="defaults.scoring.judge" data-type="number" data-optional="1" value="${sc?.judge ?? ""}" placeholder="0.5" style="width:80px"></span>${proofs(under(problems, "defaults.scoring"))}</div>
+</div>
+${[...renames.values()].filter((r) => !["parallel"].includes(r.to)).map((r) => html`<div class="field err">${renameNote(r.to)}</div>`)}
+<div class="figtitle" style="margin:14px 0 8px">Default subjects <span class="small" style="text-transform:none;letter-spacing:0">— each test runs once per subject</span></div>
+${subjectRows(S, env, "defaults.subjects", asList(defaults.subjects), problems)}${proofs(problems.filter((p) => p.path === "defaults.subjects"))}
+<div class="figtitle" style="margin:20px 0 8px">Judges <span class="blind">${t("badge.blind", "blind")}</span> <span class="small" style="text-transform:none;letter-spacing:0">— identities stripped before judging; several make a panel</span></div>
+${subjectRows(S, env, "defaults.judges", asList(defaults.judges), problems, { judge: true })}
+<div class="figtitle" style="margin:20px 0 8px">Tests <span class="small" style="text-transform:none;letter-spacing:0">— ● enabled ○ disabled · † overrides the defaults, reset restores inheritance · names open the benchmark page</span></div>
+${testsTable(S, env, tests, defaults, problems)}
+<div style="margin-top:12px"><button class="btn ghost" data-act="open-catalog">+ Add tests — browse the catalogue</button></div>`;
+}
+
+function testsTable(S, env, tests, defaults, problems) {
+  if (!tests.length) return empty(html`No tests yet. <button class="linkbtn" data-act="open-catalog">Browse the catalogue →</button>`);
+  const inh = (x) => html`<span class="zero">${x}</span>`;
+  const ovr = (x) => html`${x}<span class="dag">†</span>`;
+  return html`<table class="bt"><thead><tr><th></th><th>Benchmark</th><th>Sandbox</th><th>Judge sb.</th><th class="num">Timeout</th><th>Overrides</th><th></th></tr></thead><tbody>${tests.map((tst, i) => {
+    const ps = under(problems, `tests[${i}]`);
+    const id = String(tst?.benchmark ?? "");
+    const known = env.bmById.has(id);
+    const on = tst?.enabled !== false;
+    const over = TEST_OVERRIDES.filter((k) => tst && k in tst);
+    const sb = "sandbox" in (tst ?? {}) ? ovr(tst.sandbox) : inh(defaults.sandbox ?? ENGINE.sandbox);
+    const jsb = "judge_sandbox" in (tst ?? {}) ? ovr(tst.judge_sandbox) : inh(defaults.judge_sandbox ?? ENGINE.judge_sandbox);
+    const tm = "timeout_multiplier" in (tst ?? {}) ? ovr(`×${tst.timeout_multiplier}`) : inh(`×${defaults.timeout_multiplier ?? ENGINE.timeout_multiplier}`);
+    const overText = over.length ? ovr(over.map((k) => (k === "subjects" ? `subjects: ${asList(tst.subjects).map(labelOf).join(", ")}` : k === "roles" ? `roles: ${Object.keys(tst.roles ?? {}).join(", ")}` : k === "timeout_multiplier" ? `timeout ×${tst[k]}` : k)).join(", ")) : inh("inherits");
+    const near = known ? null : closest(id, [...env.bmById.keys()]);
+    return html`<tr class="${on ? "" : "off"}"><td style="text-align:center"><button class="ena ${on ? "ok" : "zero"}" data-act="toggle-enabled" data-i="${i}" title="${on ? "enabled — click to disable" : "disabled — click to enable"}">${on ? "●" : "○"}</button></td><td>${known ? html`<a class="bm" href="${bmHref(id)}">${id}</a>` : html`<span class="neg"><b>${id || "(no benchmark)"}</b></span>`}</td><td>${sb}</td><td>${jsb}</td><td class="num">${tm}</td><td class="small">${overText}</td><td class="nowrap">${over.length ? html`<button class="linkbtn" data-act="reset-test" data-i="${i}">reset</button> · ` : ""}<button class="linkbtn" data-act="edit-test" data-i="${i}">edit</button> · <button class="linkbtn quiet" data-act="remove-test" data-i="${i}">remove</button></td></tr>${ps.length || (!known && id) ? html`<tr><td></td><td colspan="6" style="border-bottom:1px solid var(--rule-soft)">${proofs(ps)}${!known && near ? html`<span class="proof">closest benchmark: <a class="bm" href="${bmHref(near)}">${near}</a></span>` : ""}</td></tr>` : ""}`;
+  })}</tbody></table>`;
+}
+
+function testEditor(S, env) {
+  const d = S.v.doc ?? {};
+  const i = S.panel.i;
+  const tst = d.tests?.[i];
+  if (!tst) return empty(html`That test is gone. <button class="linkbtn" data-act="panel-close">Back to the sheet</button>`);
+  const problems = S.v.problems ?? [];
+  const p = `tests[${i}]`;
+  const defaults = d.defaults ?? {};
+  const list = (key, judge) => {
+    const own = key in tst;
+    const from = `defaults.${key}`;
+    return own
+      ? html`${subjectRows(S, env, `${p}.${key}`, asList(tst[key]), problems, { judge })}<div class="small" style="margin-top:6px">This test has its own ${key}<span class="dag">†</span>. <button class="linkbtn" data-act="use-defaults" data-path="${p}.${key}">Use the defaults instead</button></div>`
+      : html`<div class="small">Inherits ${count(asList(defaults[key]).length, judge ? "judge" : "subject")}: ${asList(defaults[key]).map(labelOf).join(", ") || "none"}. <button class="linkbtn" data-act="override-list" data-path="${p}.${key}" data-from="${from}">Give this test its own ${key}</button></div>`;
+  };
+  const bm = env.bmById.get(String(tst.benchmark));
+  return html`<div class="fig"><div class="figtitle">Test editor — ${p}</div><div class="figsub">${bm ? html`<a class="bm" href="${bmHref(bm.id)}">${bm.id}</a> · ${bm.title}` : html`<span class="neg">${tst.benchmark}</span> is not in the catalogue`} · empty fields inherit the defaults</div>
+<div class="frow" style="margin-top:12px">${field(S, "Benchmark", `${p}.benchmark`, { span: 2, problems })}
+<div class="field"><span class="k">Enabled</span><span class="toggle"><button class="${tst.enabled !== false ? "on" : ""}" data-act="unset" data-path="${p}.enabled">yes</button> / <button class="${tst.enabled === false ? "on" : ""}" data-act="set" data-type="bool" data-path="${p}.enabled" data-v="false">no</button></span></div>
+${field(S, "Repeats", `${p}.repeats`, { type: "number", inherit: d.repeats ?? ENGINE.repeats, problems })}</div>
+<div class="frow">${toggle(S, "Sandbox", `${p}.sandbox`, ["none", "docker"], `${defaults.sandbox ?? ENGINE.sandbox}`, problems, "inherit")}${toggle(S, "Judge sandbox", `${p}.judge_sandbox`, ["none", "docker"], `${defaults.judge_sandbox ?? ENGINE.judge_sandbox}`, problems, "inherit")}${field(S, "Timeout ×", `${p}.timeout_multiplier`, { type: "number", inherit: defaults.timeout_multiplier ?? ENGINE.timeout_multiplier, problems })}${field(S, "Retries", `${p}.retries`, { type: "number", inherit: defaults.retries ?? ENGINE.retries, problems })}</div>
+<div class="frow">${field(S, "Image", `${p}.image`, { span: 2, inherit: defaults.image ?? bm?.sandbox_image ?? ENGINE.image, problems })}</div>
+<div class="figtitle" style="margin:14px 0 8px">Subjects</div>${list("subjects", false)}
+<div class="figtitle" style="margin:18px 0 8px">Judges</div>${list("judges", true)}
+${tst.roles ? html`<div class="figtitle" style="margin:18px 0 8px">Roles</div><div class="small">${Object.entries(tst.roles).map(([r, v]) => html`<b>${r}</b> ← ${asList(v).map(labelOf).join(", ")}<br>`)}Edit roles in the Source tab.</div>` : ""}
+${proofs(problems.filter((x) => x.path === p))}
+<div style="display:flex;gap:14px;margin-top:18px"><button class="btn" data-act="panel-close">Done</button></div></div>`;
+}
+
+function subjectEditor(S, env) {
+  const p = S.panel;
+  const dr = S.draft;
+  const ml = env.models.get(dr.harness);
+  const list = ml?.models ?? [];
+  const q = dr.model.trim().toLowerCase();
+  const matching = list.filter((m) => !q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
+  // Nothing matches what is typed (a misspelling): show the whole list, the closest first.
+  const near0 = matching.length ? null : closest(dr.model, list.map((m) => m.id));
+  const shown = (matching.length ? matching : [...list].sort((a, b) => (b.id === near0) - (a.id === near0))).slice(0, 40);
+  const listed = !dr.model || !list.length || list.some((m) => m.id === dr.model);
+  const near = !listed ? closest(dr.model, list.map((m) => m.id)) : null;
+  const model = list.find((m) => m.id === dr.model);
+  const thinkingLevels = model?.thinking ?? [...new Set(list.flatMap((m) => m.thinking ?? []))];
+  const ags = env.agents.get(dr.harness) ?? [];
+  const where = p.i === null ? `${p.list} · new` : `${p.list}[${p.i}]`;
+  const hInfo = env.harnesses.find((h) => h.harness === dr.harness);
+  return html`<div class="grid" style="grid-template-columns:minmax(0,5fr) minmax(0,3fr)"><div class="fig"><div class="figtitle">${p.judge ? "Judge" : "Subject"} editor — ${where}</div><div class="figsub">every list below is read from the harness${listed ? "" : html`; <span class="neg">\`${dr.model}\` is not in it</span>`}</div>
+<div class="field"><span class="k">Harness</span><select data-subj="harness">${env.harnesses.map((h) => html`<option value="${h.harness}"${h.harness === dr.harness ? " selected" : ""}>${h.harness}${h.installed ? (/\d+(\.\d+)+/.exec(h.version ?? "") ? ` — ${/\d+(\.\d+)+/.exec(h.version)[0]}` : "") : " — not installed"}</option>`)}</select><span class="hint">${hInfo && !hInfo.installed ? html`<span class="neg">${dr.harness} is not on PATH here</span> · ` : ""}switching the harness replaces the model, agent, and thinking lists below</span></div>
+${dr.harness === "command"
+    ? html`<div class="field"><span class="k">Command</span><input data-subj="command" value="${dr.command}" placeholder="my-agent --model {model} {prompt_file}" spellcheck="false"><span class="hint">argv split on spaces; placeholders {model} {prompt} {prompt_file} {workdir} {run_dir}</span></div>`
+    : html`<div class="field combo${listed ? "" : " err"}"><span class="k">Model</span><input data-subj="model" value="${dr.model}" placeholder="the harness default" autocomplete="off" spellcheck="false">${!listed ? html`<span class="proof">\`${dr.harness}\` reports no model \`${dr.model}\`${near ? html` — closest: <button class="linkbtn" data-act="combo-pick" data-v="${near}">${near}</button>` : ""}</span>` : ""}
+${S.combo ? html`<div class="listopen">${shown.length ? shown.map((m, k) => html`<div class="opt${m.id === dr.model || (k === 0 && !listed && m.id === near) ? " hov" : ""}" data-act="combo-pick" data-v="${m.id}" title="${m.name}${m.thinking ? ` · thinking ${m.thinking.join("/")}` : ""}"><span class="pt">${m.id === dr.model || (k === 0 && !listed && m.id === near) ? "☞" : ""}</span><span class="mono">${m.id}</span><span class="nm">${m.name !== m.id ? m.name.replace(/\s*\(.*\)$/, "") : ""}${m.context_window ? ` · ${Math.round(m.context_window / 1000)}k` : ""}</span></div>`) : html`<div class="opt"><span class="pt"></span><span class="small">${list.length ? "no model matches" : ml?.error ? `the listing failed: ${ml.error}` : "this harness lists no models"}</span></div>`}<div class="cap">${list.length} models reported by <span class="mono">${dr.harness}</span>${ml?.cached ? " · cached listing" : " · read just now"}${list.length > shown.length ? ` · showing ${shown.length}, type to filter` : ""}</div></div>` : ""}</div>`}
+<div class="field"><span class="k">Agent</span><select data-subj="agent">${ags.map((a) => html`<option value="${a.id}"${a.id === dr.agent ? " selected" : ""}>${a.id === "none" ? "base agent (none)" : a.id}${a.source !== "base" && a.source !== "user" ? ` (${a.source})` : ""}</option>`)}${dr.agent && !ags.some((a) => a.id === dr.agent) ? html`<option value="${dr.agent}" selected>${dr.agent} (a file path)</option>` : ""}</select><span class="hint">installed agents of <span class="mono">${dr.harness}</span>, after the base agent</span></div>
+<div class="field"><span class="k">Thinking</span><select data-subj="thinking"><option value="">harness default</option>${thinkingLevels.map((x) => html`<option value="${x}"${x === dr.thinking ? " selected" : ""}>${x}</option>`)}${dr.thinking && !thinkingLevels.includes(dr.thinking) ? html`<option value="${dr.thinking}" selected>${dr.thinking} (not listed)</option>` : ""}</select><span class="hint">${model ? html`levels <span class="mono">${model.id}</span> supports` : "levels the harness reports"}</span></div>
+<div class="field"><span class="k">Label</span><input data-subj="label" value="${dr.label}" placeholder="${defaultLabel({ harness: dr.harness, model: dr.model || null, agent: dr.agent, command: dr.command ? dr.command.split(/\s+/) : null })}" spellcheck="false"><span class="hint">short name in results and charts; empty takes the default shown</span></div>
+<div class="field"><span class="k">Extra arguments</span><input data-subj="args" value="${dr.args}" placeholder="none" spellcheck="false"></div>
+<div style="display:flex;gap:14px;margin-top:16px"><button class="btn ghost" data-act="panel-close">Cancel</button><button class="btn" data-act="subj-save">Save ${p.judge ? "judge" : "subject"}</button></div></div>
+<div class="fig"><div class="figtitle">What the harness offers</div><div class="figsub">${dr.harness}${hInfo?.binary ? html` · <span class="mono">${hInfo.binary}</span>` : ""}</div><table class="bt"><tbody><tr><td class="small">Models</td><td>${list.length}</td></tr><tr><td class="small">Agents</td><td>${ags.length}</td></tr><tr><td class="small">Thinking</td><td class="small">${thinkingLevels.join(" · ") || "—"}</td></tr></tbody></table></div></div>`;
+}
+
+function catalogue(S, env) {
+  const inFile = new Set((Array.isArray(S.v.doc?.tests) ? S.v.doc.tests : []).map((x) => x?.benchmark));
+  const all = env.catalog.benchmarks;
+  const areas = [...new Set(all.map((b) => b.area))];
+  const area = S.cat.area ?? areas[0];
+  const levels = [...new Set(all.filter((b) => b.area === area).map((b) => b.level))];
+  const level = S.cat.level && levels.includes(S.cat.level) ? S.cat.level : levels[0];
+  const shown = all.filter((b) => b.area === area && b.level === level);
+  const n = S.cat.picked.size;
+  return html`<div class="fig"><div class="figtitle">Add tests — the catalogue</div><div class="figsub">area → level → benchmark · title, tags, and the README's first line · ids open the benchmark page${env.catalog.errors?.length ? html` · <span class="neg">${count(env.catalog.errors.length, "broken benchmark")} not listed</span>` : ""}</div>
+<div class="cat"><div class="col">${areas.map((a) => html`<div class="it${a === area ? " sel" : ""}" data-act="cat-area" data-v="${a}"><span>${a}</span><span class="n">${all.filter((b) => b.area === a).length}</span></div>`)}</div>
+<div class="col">${levels.map((l) => html`<div class="it${l === level ? " sel" : ""}" data-act="cat-level" data-v="${l}"><span>${l}</span><span class="n">${all.filter((b) => b.area === area && b.level === l).length}</span></div>`)}</div>
+<div class="col">${shown.map((b) => {
+    const there = inFile.has(b.id);
+    const on = S.cat.picked.has(b.id);
+    return html`<div class="bo${there ? " dis" : ""}">${there ? html`<span class="bx off" title="already in the file">✓</span>` : html`<button class="bx${on ? "" : " off"}" data-act="cat-pick" data-v="${b.id}" aria-pressed="${on}">${on ? "☑" : "☐"}</button>`}<div><b style="font-size:13px" class="mono"><a class="bm" href="${bmHref(b.id)}">${b.id}</a></b>${there ? html` <span class="small">in the file</span>` : ""}<br>${b.title}<div class="meta2">${b.summary}</div><div class="small" style="margin-top:3px;letter-spacing:.08em;text-transform:uppercase">${b.tags.join(" · ")}${b.steps.length > 1 ? ` · ${b.steps.map((s) => s.role).join(" → ")}` : ""}</div></div></div>`;
+  })}</div></div>
+<div style="display:flex;align-items:center;margin-top:16px;gap:16px"><span class="small"><b>${n} selected</b>${n ? html` (${[...S.cat.picked].join(", ")})` : ""} — added tests inherit every default until overridden</span><button class="btn ghost" style="margin-left:auto" data-act="panel-close">Cancel</button><button class="btn" data-act="cat-add"${n ? "" : " disabled"}>Add ${count(n, "test")}</button></div></div>`;
+}
+
+function executeRail(S, env, sel, { estCost, estWall, parallel, subjLabels, problems, dirty }) {
+  const d = S.v.doc ?? {};
+  const ids = (Array.isArray(d.tests) ? d.tests : []).map((x) => String(x?.benchmark ?? "")).filter(Boolean);
+  const areas = [...new Set(ids.map((x) => x.split("/")[0]))];
+  const levels = [...new Set(ids.map((x) => x.split("/")[1]))].sort((a, b) => levelRank(a) - levelRank(b));
+  const tags = [...new Set(ids.flatMap((x) => env.bmById.get(x)?.tags ?? []))].sort();
+  const held = problems.length;
+  const label = S.launching ? "Starting…" : held ? `Run — held by ${count(held, "problem")}` : !sel.runs ? "Run — nothing selected" : dirty ? `Save, then run — ${count(sel.runs, "run")}` : `Run — ${count(sel.runs, "run")}`;
+  const chips = (set, values, render = (x) => x) => html`<span class="chips${S.exec[set].size ? "" : " all"}">${values.map((x) => html`<button class="${S.exec[set].has(x) ? "on" : ""}" data-act="chip" data-set="${set}" data-v="${x}">${render(x)}</button>`)}</span>`;
+  return fig({
+    title: t("runner.execute", "Execute"),
+    body: html`<div class="frow" style="grid-template-columns:1fr 1fr;margin-top:10px">
+<div class="field"><span class="k">Area</span><select data-exec="area"><option value="">all areas</option>${areas.map((a) => html`<option${S.exec.area === a ? " selected" : ""}>${a}</option>`)}</select></div>
+<div class="field"><span class="k">Levels</span>${levels.length ? chips("levels", levels) : html`<span class="small">—</span>`}<span class="hint">none picked = every level</span></div>
+<div class="field"><span class="k">Test glob</span><input data-exec="test" value="${S.exec.test}" placeholder="coding/*/csv-*" spellcheck="false"></div>
+<div class="field"><span class="k">Parallel</span><input data-exec="parallel" inputmode="numeric" value="${S.exec.parallel ?? ""}" placeholder="${d.parallel ?? 0} (from the file)"></div>
+<div class="field" style="grid-column:span 2"><span class="k">Subjects</span>${subjLabels.length ? chips("subjects", subjLabels, (l) => html`<span class="sw" style="background:${color(l)}"></span>${l}`) : html`<span class="small">—</span>`}<span class="hint">none picked = every subject</span></div>
+${tags.length ? html`<div class="field" style="grid-column:span 2"><span class="k">Tags</span>${chips("tags", tags)}</div>` : ""}
+<div class="field" style="grid-column:span 2"><span class="k">Disabled tests</span><span class="toggle"><button class="${S.exec.includeDisabled ? "" : "on"}" data-act="exec-disabled">skip</button> / <button class="${S.exec.includeDisabled ? "on" : ""}" data-act="exec-disabled">include</button></span></div>
+</div>
+<button class="btn" data-act="run" style="width:100%"${held || !sel.runs || S.launching ? " disabled" : ""}>${label}</button>
+<div class="figcap" style="margin-top:8px">${count(sel.runs, "run")} · ~${isNum(estCost) ? money(estCost) : "$—"} · ~${isNum(estWall) ? duration(estWall) : "—"}${parallel ? ` at parallel ${parallel}` : " one at a time"}</div>`,
+  });
+}
+
+function liveProgress(runs) {
+  const finished = runs.filter((r) => ["done", "failed", "timeout", "cancelled"].includes(r.status)).length;
+  return { total: runs.length, finished };
+}
+
+function liveFig(S) {
+  if (!S.liveRef) return fig({ title: t("runner.live", "Live"), style: "margin-top:30px", body: empty(html`No run of <b>${S.v.doc?.name ?? "this experiment"}</b> is going. Press Run and its progress appears here.`) });
+  const live = S.live;
+  const runs = live?.runs ?? [];
+  const rep = live?.rep;
+  const info = (l) => rep?.subject_info?.[l] ?? null;
+  const p = liveProgress(runs);
+  const active = runs.filter((r) => r.status === "running");
+  const scoreOf = new Map((rep?.runs ?? []).map((r) => [r.key, r]));
+  const recent = runs
+    .filter((r) => ["done", "failed", "timeout", "cancelled"].includes(r.status))
+    .map((r) => ({ r, at: rep?.run_finished?.[r.key] ?? null }))
+    .sort((a, b) => String(b.at ?? "").localeCompare(String(a.at ?? "")))
+    .slice(0, 5);
+  const spent = rep?.cost_usd;
+  const etaMs = p.finished && rep?.started_at ? ((Date.now() - Date.parse(rep.started_at)) / p.finished) * (p.total - p.finished) : null;
+  const state = (r) => (r.status === "done" ? "done" : ["failed", "timeout"].includes(r.status) ? "failed" : r.status === "running" ? "running" : r.status === "cancelled" ? "cancelled" : "queued");
+  const grid = dotGrid(runs.map((r) => ({
+    state: state(r),
+    tip: r.status === "running" ? tip(r.subject, info(r.subject), `${esc(r.benchmark.split("/").pop())} · r${r.repeat} · ${esc(r.step ?? "starting")} ${clock(r.elapsed_ms)}${isNum(r.timeout_ms) ? ` of ${clock(r.timeout_ms)}` : ""}${r.last_line ? `<br><span style="font-family:var(--font-mono)">${esc(r.last_line)}</span>` : ""}`) : null,
+    title: `${r.benchmark} · ${r.subject} · r${r.repeat} · ${r.status}`,
+  })));
+  const done = live?.done || (rep && !rep.live);
+  return fig({
+    title: html`${t("runner.live", "Live")} — <a href="/e/${S.liveRef}">${S.liveRef.split("/")[1]}</a>`,
+    style: "margin-top:30px",
+    tools: !done ? html`<button class="btn ghost" data-act="cancel-run" style="margin-left:auto;padding:4px 12px;font-size:10.5px">Cancel</button>` : "",
+    sub: html`${p.finished} of ${p.total}${isNum(spent) ? html` · spent ${money(spent)}` : ""}${isNum(etaMs) && !done ? html` · eta ${duration(etaMs)}` : ""}${rep?.parallel ? ` · parallel ${rep.parallel}` : ""}${done ? html` · <b>${rep?.status ?? "finished"}</b>` : " · hover a red ring"}`,
+    body: html`${runs.length ? grid : empty("Waiting for the run's first summary…")}
+<table class="bt" style="margin-top:14px"><thead><tr><th>Active now</th><th class="num">Elapsed</th></tr></thead><tbody>${active.length ? active.map((r) => html`<tr><td><span class="live"></span><a class="bm" href="${bmHref(r.benchmark)}">${r.benchmark.split("/").pop()}</a> · ${swatch(r.subject, info(r.subject))}<a href="/e/${S.liveRef}/r/${r.key}">${r.subject} · r${r.repeat}</a>${r.step ? html` <span class="small">${r.step}</span>` : ""}</td><td class="num small">${clock(r.elapsed_ms)}</td></tr>`) : html`<tr><td colspan="2" class="small">nothing running</td></tr>`}</tbody></table>
+<table class="bt" style="margin-top:16px"><thead><tr><th>Lately finished</th><th class="num">Score</th></tr></thead><tbody>${recent.length ? recent.map(({ r }) => {
+      const s = scoreOf.get(r.key);
+      return html`<tr><td style="white-space:nowrap"><a class="bm" href="${bmHref(r.benchmark)}">${r.benchmark.split("/").pop()}</a> · ${swatch(r.subject, info(r.subject))}<a href="/e/${S.liveRef}/r/${r.key}">${r.subject} · r${r.repeat}</a></td><td class="num">${r.status === "done" ? html`<b>${num(s?.score)}</b>` : html`<span class="bad">✗ ${t(`status.${r.status}`, r.status)}</span>`}</td></tr>`;
+    }) : html`<tr><td colspan="2" class="small">none yet</td></tr>`}</tbody></table>`,
+  });
+}
