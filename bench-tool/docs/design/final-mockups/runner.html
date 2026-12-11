@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench — compose quad-eval</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:light}
+body{font:15.5px/1.55 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;
+ background:#f8f5ef;color:#1b1812;font-variant-numeric:oldstyle-nums}
+a{color:#a03123;text-decoration:none}a:hover{text-decoration:underline}
+a.bm{color:inherit;border-bottom:1px dotted #a89f8d}
+a.bm:hover{color:#a03123;border-bottom:1px solid #a03123;text-decoration:none}
+svg a{text-decoration:none}
+svg a text:hover{fill:#a03123}
+[data-tip]{cursor:pointer}
+.tip{position:fixed;z-index:99;display:none;background:#fffdf7;border:1px solid #1b1812;
+ box-shadow:5px 5px 0 rgba(27,24,18,.12);padding:8px 12px;max-width:340px;pointer-events:none;
+ font:12.5px/1.5 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#1b1812;border-radius:2px}
+.tip b{font-weight:700}
+.sheet{max-width:1320px;margin:0 auto;padding:26px 46px 70px}
+.masthead{display:flex;align-items:baseline;gap:16px;border-bottom:3px double #1b1812;padding-bottom:9px}
+.masthead .t{font-size:23px;font-weight:700}
+.masthead .t i{font-style:normal;color:#a03123}
+.masthead .sub{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#6f6758}
+.masthead nav{margin-left:auto;display:flex;gap:22px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;
+ text-transform:uppercase;letter-spacing:.12em}
+.masthead nav a{color:#6f6758}.masthead nav a.active{color:#1b1812;border-bottom:2px solid #a03123;padding-bottom:2px}
+.kicker{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;
+ color:#a03123;margin:26px 0 6px;font-weight:700}
+h1{font-size:30px;line-height:1.12;font-weight:700;letter-spacing:-.01em;max-width:1000px}
+h1 a.h1l{color:inherit;border-bottom:3px solid #a03123}
+h1 a.h1l:hover{color:#a03123;text-decoration:none}
+.meta{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;color:#6f6758;margin-top:7px}
+.meta b{color:#1b1812;font-weight:600}
+.takeaway{font-size:17px;margin:12px 0 0;max-width:940px}
+.takeaway b{font-weight:700}
+.takeaway::before{content:"—";color:#a03123;margin-right:8px;font-weight:700}
+.statline{display:flex;gap:40px;flex-wrap:wrap;border-top:2px solid #1b1812;border-bottom:1px solid #1b1812;
+ padding:14px 2px;margin:22px 0 30px}
+.statline .s .k{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.13em;
+ text-transform:uppercase;color:#6f6758;display:block;margin-bottom:1px}
+.statline .s .v{font-size:25px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.statline .s .v small{font-size:13.5px;color:#6f6758;font-weight:400}
+.statline .s .v .crim{color:#a03123}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:34px 40px;align-items:start}
+.fig{position:relative;border-top:1px solid #1b1812;padding-top:13px;min-width:0}
+.fig::before{content:"";position:absolute;top:-4px;left:0;width:36px;height:4px;background:#a03123}
+.figtitle{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ font-weight:700;color:#1b1812;margin-bottom:3px;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px}
+.figtitle .fno{color:#a03123}
+.figsub{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-bottom:12px}
+.figcap{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-top:9px;max-width:640px}
+.figcap b{color:#1b1812}
+.legend{display:flex;gap:16px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-bottom:10px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.mini-toggle{margin-left:auto;display:inline-flex;border:1px solid #1b1812}
+.mini-toggle button{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ background:none;border:none;padding:4px 12px;color:#6f6758;cursor:pointer;font-weight:700}
+.mini-toggle button.active{background:#1b1812;color:#f8f5ef}
+table{border-collapse:collapse;width:100%;font-size:15px}
+.bt{border-top:2px solid #1b1812;border-bottom:2px solid #1b1812}
+.bt thead th{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ color:#6f6758;font-weight:700;text-align:left;padding:8px 10px;border-bottom:1px solid #1b1812}
+.bt td{padding:8px 10px;border-bottom:1px solid #e8e1d1;vertical-align:baseline}
+.bt tbody tr:last-child td{border-bottom:none}
+.bt .num,.bt th.num{text-align:right;font-variant-numeric:tabular-nums oldstyle-nums}
+.small{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758}
+.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+.pos{color:#1f6f50}.neg{color:#a03123}.zero{color:#8c8371}
+.blind{font:10px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:#1b1812;color:#e9bf62;padding:2px 8px;border-radius:2px;vertical-align:2px}
+.jonly{font:10px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:#a03123;color:#f8f5ef;padding:2px 8px;border-radius:2px;vertical-align:2px}
+.ok{color:#1f6f50;font-weight:700}.bad{color:#a03123;font-weight:700}
+.lvm{font:10px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;border:1px solid #b9b09c;
+ color:#6f6758;padding:0 4px;margin-right:7px;vertical-align:1px}
+.mx{border-collapse:separate;border-spacing:3px;width:auto}
+.mx th{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ color:#6f6758;font-weight:700;text-align:center;padding:4px 6px;white-space:nowrap}
+.mx th:first-child,.mx td.mxr{text-align:left;padding-right:12px;white-space:nowrap}
+.mx td.mxr{font-size:14.5px}
+.mx td.mxc{text-align:center;padding:7px 10px;font-family:'Iowan Old Style',Palatino,Georgia,serif;
+ font-weight:700;font-size:15.5px;line-height:1.1;min-width:66px}
+.mx td.mxc:hover{outline:2px solid #1b1812;outline-offset:-1px}
+.mxs{display:block;font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:400;margin-top:2px}
+details{border-top:1px solid #d9d2c2;margin-top:26px}
+details summary{cursor:pointer;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;
+ text-transform:uppercase;color:#6f6758;padding:11px 0;list-style:none;font-weight:700}
+details summary::before{content:"▸ ";color:#a03123}
+details[open] summary::before{content:"▾ "}
+details .inner{padding:4px 0 18px}
+.tabs{display:flex;border-bottom:2px solid #1b1812;margin:0 0 18px}
+.tabs button{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:none;border:none;padding:9px 20px;color:#6f6758;cursor:pointer;font-weight:700}
+.tabs button.active{background:#1b1812;color:#f8f5ef}
+.tabpane{display:none}.tabpane.active{display:block}
+.turn{display:grid;grid-template-columns:80px minmax(0,1fr);gap:16px;padding:10px 0;border-bottom:1px solid #e8e1d1}
+.turn .who{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;
+ color:#6f6758;padding-top:4px;font-weight:700}
+.turn .who.agent{color:#27456b}.turn .who.tool{color:#1f6f50}
+.turn .body{white-space:pre-wrap}
+.turn .body.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px;background:#f0ebdf;padding:9px 12px;border-radius:2px}
+pre.code{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px;line-height:1.6;background:#f0ebdf;
+ border:1px solid #e0d9c6;padding:12px 14px;overflow-x:auto;border-radius:2px}
+pre.code .add{color:#1f6f50}pre.code .del{color:#a03123}pre.code .hunk{color:#6f6758}pre.code .meta{font-weight:700}
+.field{margin-bottom:16px;min-width:0}
+.field .k{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;
+ color:#6f6758;display:block;margin-bottom:3px;font-weight:700}
+.field input,.field select{font:15px 'Iowan Old Style',Palatino,Georgia,serif;background:transparent;border:none;
+ border-bottom:1px solid #a89f8d;padding:2px 2px 4px;width:100%;color:#1b1812}
+.field input:focus,.field select:focus{outline:none;border-bottom:2px solid #a03123}
+.field.err input{border-bottom:2px solid #a03123;background:#f5e8e3}
+.proof{color:#a03123;font-size:13.5px}
+.proof::before{content:"✗ ";font-weight:700}
+.frow{display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+.toggle{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em}
+.toggle b{color:#1b1812;border-bottom:2px solid #a03123;font-weight:700}
+.toggle span{color:#8c8371}
+.dag{color:#a03123;font-weight:700}
+.btn{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:#1b1812;color:#f8f5ef;border:none;padding:12px 26px;cursor:pointer;border-radius:2px;font-weight:700}
+.btn[disabled]{background:#8c8371;cursor:not-allowed}
+.btn.ghost{background:transparent;color:#1b1812;border:1px solid #1b1812}
+.yaml{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px;line-height:1.66;overflow-x:auto}
+.yaml .l{display:block;padding:0 8px;white-space:pre}
+.yaml .ln{display:inline-block;width:30px;color:#b3aa97;text-align:right;padding-right:12px;user-select:none}
+.yaml .l.bad{background:#f5e8e3;box-shadow:inset 2px 0 0 #a03123}
+.yaml .emsg{display:block;padding-left:50px;color:#a03123;font:13px 'Iowan Old Style',Georgia,serif}
+.listopen{border:1px solid #1b1812;background:#fffdf7;box-shadow:5px 5px 0 rgba(27,24,18,.1);margin-top:6px}
+.listopen .opt{padding:8px 12px;border-bottom:1px solid #e8e1d1;display:flex;gap:10px;align-items:baseline;font-size:14.5px}
+.listopen .opt:last-child{border-bottom:none}
+.listopen .opt.hov{background:#efe7d6}
+.listopen .opt .pt{color:#a03123;width:16px}
+.listopen .cap{font:11.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;padding:7px 12px;border-top:1px solid #1b1812}
+.cat{display:grid;grid-template-columns:160px 125px minmax(0,1fr);border-top:2px solid #1b1812;border-bottom:2px solid #1b1812}
+.cat .col{border-right:1px solid #d9d2c2;padding:10px 0}
+.cat .col:last-child{border-right:none;padding:10px 18px}
+.cat .it{padding:5px 14px;display:flex;justify-content:space-between;font-size:14.5px}
+.cat .it.sel{background:#1b1812;color:#f8f5ef}
+.cat .it .n{color:#8c8371}.cat .it.sel .n{color:#cfc7b4}
+.bo{padding:10px 0;border-bottom:1px solid #e8e1d1;display:flex;gap:12px}
+.bo:last-child{border-bottom:none}
+.bo .bx{font-size:16px;width:20px;color:#1f6f50}
+.bo .meta2{font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-top:2px}
+.footer{margin-top:54px;border-top:1px solid #d9d2c2;padding-top:10px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;
+ color:#8c8371;display:flex;gap:20px}
+.live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#a03123;margin-right:6px;vertical-align:1px}
+.what{display:grid;grid-template-columns:1fr 1fr;gap:20px 40px}
+.what .blk .k{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.13em;text-transform:uppercase;
+ color:#a03123;font-weight:700;display:block;margin-bottom:4px}
+.what .blk{font-size:15px;line-height:1.5}
+</style></head>
+<body><div class="sheet">
+<div class="masthead"><span class="t">bench<i>.</i></span><span class="sub">the experiment record</span><nav><a href="experiments.html">Experiments</a><a href="compare.html">Compare</a><a class="active" href="runner.html">Run</a></nav></div>
+
+<div class="kicker">Run</div>
+<h1>Compose — quad-eval</h1>
+<div class="meta"><span class="mono">experiments/quad-eval.yaml</span> · the sheet and the source are one document —
+edit either, both move · validated on each keystroke by <span class="mono">bench check</span></div>
+<div class="takeaway"><b>3 problems</b> hold the run: a misspelled field, an unknown model, a missing benchmark.</div>
+<div class="statline">
+ <span class="s"><span class="k">Planned</span><span class="v">80<small> runs</small></span></span>
+ <span class="s"><span class="k">Estimated cost</span><span class="v">$24.08</span></span>
+ <span class="s"><span class="k">Estimated wall</span><span class="v">3h 00m<small> at parallel 4</small></span></span>
+ <span class="s"><span class="k">Problems</span><span class="v crim">3</span></span>
+ <span class="s"><span class="k">Live now</span><span class="v"><span class="crim">34</span><small> of 80 · 20261210-063000</small></span></span>
+</div>
+<div class="grid">
+<div style="grid-column:span 8;min-width:0">
+ <div class="tabs">
+  <button class="active" data-tabbtn="ed" onclick="tab('ed','ps',this)">Sheet</button>
+  <button data-tabbtn="ed" onclick="tab('ed','py',this)">Source · YAML</button>
+  <span style="margin-left:auto;align-self:center" class="proof">3 problems</span>
+ </div>
+ <div class="tabpane active" id="ps" data-tabgroup="ed">
+<div class="frow" style="margin-bottom:4px">
+ <div class="field"><span class="k">Name</span><input value="quad-eval"></div>
+ <div class="field" style="grid-column:span 2"><span class="k">Description</span><input value="Qwen, Grok, Fable, and Sonnet across every area."></div>
+ <div class="field"><span class="k">Repeats</span><input value="2"></div>
+</div>
+<div class="frow" style="margin-bottom:10px">
+ <div class="field err"><span class="k">Parallel</span><input value="4">
+  <span class="proof">yaml has unknown field `paralel` (line 3) — <a href="#">rename to parallel</a></span></div>
+ <div class="field"><span class="k">Sandbox</span><span class="toggle"><b>none</b> / <span>docker</span></span></div>
+ <div class="field"><span class="k">Judge sandbox</span><span class="toggle"><b>none</b> / <span>docker</span></span></div>
+ <div class="field"><span class="k">Image</span><input value="bench-sandbox:base"></div>
+ <div class="field"><span class="k">Timeout ×</span><input value="1.0"></div>
+ <div class="field"><span class="k">Retries</span><input value="1"></div>
+ <div class="field" style="grid-column:span 2"><span class="k">Scoring</span><span class="toggle"><b>½ checks</b> · <b>½ judge</b></span></div>
+</div>
+<div class="figtitle" style="margin:14px 0 8px">Default subjects <span class="small" style="text-transform:none;letter-spacing:0">— each test runs once per subject</span></div>
+<table class="bt"><thead><tr><th>Label</th><th>Harness</th><th>Model</th><th>Agent</th><th>Thinking</th><th></th></tr></thead>
+<tbody><tr><td style='white-space:nowrap'><span class="sw" style="background:#8a7227" data-tip="<b>qwen</b> — omp · devdesk-gpu/qwen4-35b-a3b · agent free-developer · thinking high"></span><b>qwen</b></td><td>omp</td><td><span class="mono">devdesk-gpu/qwen4-35b-a3b</span></td><td class='small'>free-developer</td><td class='small'>high</td><td><a href='runner-editor.html'>edit</a></td></tr><tr><td style='white-space:nowrap'><span class="sw" style="background:#bc5210" data-tip="<b>grok</b> — omp · kiro/grok-4.7 · agent grok · thinking high"></span><b>grok</b></td><td>omp</td><td><span class="mono">kiro/grok-4.7</span></td><td class='small'>grok</td><td class='small'>high</td><td><a href='runner-editor.html'>edit</a></td></tr><tr><td style='white-space:nowrap'><span class="sw" style="background:#27456b" data-tip="<b>fable</b> — omp · bedrock-dual/global.anthropic.claude-fable-5 · thinking auto"></span><b>fable</b></td><td>omp</td><td><span class="mono">bedrock-dual/global.anthropic.claude-fable-5</span></td><td class='small'>base agent (none)</td><td class='small'>auto</td><td><a href='runner-editor.html'>edit</a></td></tr><tr><td style='white-space:nowrap'><span class="sw" style="background:#1f6f50" data-tip="<b>sonnet</b> — claude · sonnet · thinking extended"></span><b>sonnet</b></td><td>claude</td><td><span class="neg"><b>sonet</b></span></td><td class='small'>base agent (none)</td><td class='small'>extended</td><td><a href='runner-editor.html'>edit</a></td></tr><tr><td></td><td colspan='5' style='border-bottom:1px solid #e8e1d1'><span class='proof'>harness `claude` reports no model `sonet` — closest: `sonnet`. <a href='runner-editor.html'>Open the editor.</a></span></td></tr></tbody></table>
+<div class="figtitle" style="margin:20px 0 8px">Judges <span class="blind">blind</span> <span class="small" style="text-transform:none;letter-spacing:0">— identities stripped before judging</span></div>
+<table class="bt"><tbody><tr><td style='white-space:nowrap'><b>fable-j</b></td><td>omp</td><td class='mono'>bedrock-dual/global.anthropic.claude-fable-5</td><td class='small'>base agent (none)</td><td class='small'>—</td><td><a href='runner-editor.html'>edit</a></td></tr><tr><td style='white-space:nowrap'><b>gpt54-j</b></td><td>codex</td><td class='mono'>openai.gpt-5.4</td><td class='small'>base agent (none)</td><td class='small'>—</td><td><a href='runner-editor.html'>edit</a></td></tr></tbody></table>
+<div class="figtitle" style="margin:20px 0 8px">Tests <span class="small" style="text-transform:none;letter-spacing:0">— ● enabled ○ disabled · † overrides the defaults, reset restores inheritance · names open the benchmark page</span></div>
+<table class="bt"><thead><tr><th></th><th>Benchmark</th><th>Sandbox</th><th>Judge sb.</th><th class="num">Timeout</th><th>Overrides</th><th></th></tr></thead>
+<tbody><tr><td style='text-align:center'><span class="ok">●</span></td><td><a class="bm" href="benchmark.html">coding/easy/csv-import-bug</a></td><td><span class='zero'>none</span></td><td><span class='zero'>none</span></td><td class='num'><span class='zero'>×1</span></td><td class='small'><span class="zero">inherits</span></td><td style='white-space:nowrap'><a href="#">edit</a></td></tr><tr><td style='text-align:center'><span class="ok">●</span></td><td><a class="bm" href="benchmark.html">coding/medium/token-bucket-limiter</a></td><td><span class='zero'>none</span></td><td><span class='zero'>none</span></td><td class='num'><span class='zero'>×1</span></td><td class='small'><span class="zero">inherits</span></td><td style='white-space:nowrap'><a href="#">edit</a></td></tr><tr><td style='text-align:center'><span class="ok">●</span></td><td><a class="bm" href="benchmark.html">coding/hard/order-pricing-refactor</a></td><td>docker<span class='dag'>†</span></td><td><span class='zero'>none</span></td><td class='num'>×2<span class='dag'>†</span></td><td class='small'>sandbox, timeout ×2<span class="dag">†</span></td><td style='white-space:nowrap'><a href="#">reset</a> · <a href="#">edit</a></td></tr><tr><td style='text-align:center'><span class="ok">●</span></td><td><a class="bm" href="benchmark.html">code-review/easy/clean-change</a></td><td><span class='zero'>none</span></td><td><span class='zero'>none</span></td><td class='num'><span class='zero'>×1</span></td><td class='small'><span class="zero">inherits</span></td><td style='white-space:nowrap'><a href="#">edit</a></td></tr><tr><td style='text-align:center'><span class="ok">●</span></td><td><a class="bm" href="benchmark.html">code-review/medium/python-planted-bugs</a></td><td><span class='zero'>none</span></td><td><span class='zero'>none</span></td><td class='num'><span class='zero'>×1</span></td><td class='small'><span class="zero">inherits</span></td><td style='white-space:nowrap'><a href="#">edit</a></td></tr><tr><td style='text-align:center'><span class="ok">●</span></td><td><a class="bm" href="benchmark.html">code-review/hard/ts-security</a></td><td>docker<span class='dag'>†</span></td><td><span class='zero'>none</span></td><td class='num'><span class='zero'>×1</span></td><td class='small'>sandbox<span class="dag">†</span></td><td style='white-space:nowrap'><a href="#">reset</a> · <a href="#">edit</a></td></tr><tr><td style='text-align:center'><span class="ok">●</span></td><td><a class="bm" href="benchmark.html">docs/easy/cli-readme</a></td><td><span class='zero'>none</span></td><td><span class='zero'>none</span></td><td class='num'><span class='zero'>×1</span></td><td class='small'><span class="zero">inherits</span></td><td style='white-space:nowrap'><a href="#">edit</a></td></tr><tr><td style='text-align:center'><span class="ok">●</span></td><td><span class='neg'><b>docs/easy/python-docstring</b></span></td><td><span class='zero'>none</span></td><td><span class='zero'>none</span></td><td class='num'><span class='zero'>×1</span></td><td class='small'><span class="zero">inherits</span></td><td style='white-space:nowrap'><a href="#">edit</a></td></tr><tr><td></td><td colspan='6' style='border-bottom:1px solid #e8e1d1'><span class='proof'>benchmark not found — closest: docs/easy/python-docstrings</span></td></tr><tr><td style='text-align:center'><span class="zero">○</span></td><td><a class="bm" href="benchmark.html">docs/medium/architecture-doc</a></td><td><span class='zero'>none</span></td><td><span class='zero'>none</span></td><td class='num'><span class='zero'>×1</span></td><td class='small'><span class="zero">inherits</span></td><td style='white-space:nowrap'><a href="#">edit</a></td></tr><tr><td style='text-align:center'><span class="ok">●</span></td><td><a class="bm" href="benchmark.html">workflows/medium/write-review-revise</a></td><td><span class='zero'>none</span></td><td><span class='zero'>none</span></td><td class='num'><span class='zero'>×1</span></td><td class='small'>judges: fable-j only<span class="dag">†</span></td><td style='white-space:nowrap'><a href="#">reset</a> · <a href="#">edit</a></td></tr></tbody></table>
+<div style="margin-top:12px"><a class="btn ghost" href="runner-editor.html" style="text-decoration:none;display:inline-block">+ Add tests — browse the catalogue</a></div></div>
+ <div class="tabpane" id="py" data-tabgroup="ed"><div class="yaml"><span class="l"><span class="ln">1</span>name: quad-eval</span><span class="l"><span class="ln">2</span>description: Qwen, Grok, Fable, and Sonnet across every area.</span><span class="l bad"><span class="ln">3</span>paralel: 4</span><span class="emsg">✗ unknown field `paralel` — did you mean `parallel`?</span><span class="l"><span class="ln">4</span>repeats: 2</span><span class="l"><span class="ln">5</span> </span><span class="l"><span class="ln">6</span>defaults:</span><span class="l"><span class="ln">7</span>  subjects:</span><span class="l"><span class="ln">8</span>    - { label: qwen,   harness: omp,    model: devdesk-gpu/qwen4-35b-a3b, agent: free-developer, thinking: high }</span><span class="l"><span class="ln">9</span>    - { label: grok,   harness: omp,    model: kiro/grok-4.7, agent: grok, thinking: high }</span><span class="l"><span class="ln">10</span>    - { label: fable,  harness: omp,    model: bedrock-dual/global.anthropic.claude-fable-5 }</span><span class="l bad"><span class="ln">11</span>    - { label: sonnet, harness: claude, model: sonet, thinking: extended }</span><span class="emsg">✗ harness `claude` reports no model `sonet` — closest: `sonnet`</span><span class="l"><span class="ln">12</span>  judges:</span><span class="l"><span class="ln">13</span>    - { label: fable-j, harness: omp,   model: bedrock-dual/global.anthropic.claude-fable-5 }</span><span class="l"><span class="ln">14</span>    - { label: gpt54-j, harness: codex, model: openai.gpt-5.4 }</span><span class="l"><span class="ln">15</span>  sandbox: none</span><span class="l"><span class="ln">16</span>  judge_sandbox: none</span><span class="l"><span class="ln">17</span>  timeout_multiplier: 1.0</span><span class="l"><span class="ln">18</span>  retries: 1</span><span class="l"><span class="ln">19</span>  scoring: { checks: 0.5, judge: 0.5 }</span><span class="l"><span class="ln">20</span> </span><span class="l"><span class="ln">21</span>tests:</span><span class="l"><span class="ln">22</span>  - benchmark: coding/easy/csv-import-bug</span><span class="l"><span class="ln">23</span>  - benchmark: coding/medium/token-bucket-limiter</span><span class="l"><span class="ln">24</span>  - benchmark: coding/hard/order-pricing-refactor</span><span class="l"><span class="ln">25</span>    sandbox: docker</span><span class="l"><span class="ln">26</span>    timeout_multiplier: 2</span><span class="l"><span class="ln">27</span>  - benchmark: code-review/easy/clean-change</span><span class="l"><span class="ln">28</span>  - benchmark: code-review/medium/python-planted-bugs</span><span class="l"><span class="ln">29</span>  - benchmark: code-review/hard/ts-security</span><span class="l"><span class="ln">30</span>    sandbox: docker</span><span class="l"><span class="ln">31</span>  - benchmark: docs/easy/cli-readme</span><span class="l"><span class="ln">32</span>  - benchmark: docs/easy/python-docstring</span><span class="l bad"><span class="ln">33</span>  - benchmark: docs/medium/architecture-doc</span><span class="emsg">✗ no benchmark `docs/easy/python-docstring` — closest: `docs/easy/python-docstrings`</span><span class="l"><span class="ln">34</span>    enabled: false</span><span class="l"><span class="ln">35</span>  - benchmark: workflows/medium/write-review-revise</span><span class="l"><span class="ln">36</span>    judges: [fable-j]</span></div></div>
+ <div style="border-top:1px solid #d9d2c2;margin-top:22px;padding-top:12px"><div class="proof" style="margin-bottom:6px">unknown field `paralel` — did you mean `parallel`? <span class="small">(yaml line 3)</span></div><div class="proof" style="margin-bottom:6px">harness `claude` reports no model `sonet` — closest: `sonnet` <span class="small">(yaml line 11)</span></div><div class="proof" style="margin-bottom:6px">no benchmark `docs/easy/python-docstring` — closest: `docs/easy/python-docstrings` <span class="small">(yaml line 33)</span></div></div>
+</div>
+<div style="grid-column:span 4;min-width:0">
+ <div class="fig"><div class="figtitle">Execute</div>
+  <div class="frow" style="grid-template-columns:1fr 1fr;margin-top:10px">
+   <div class="field"><span class="k">Area</span><select><option>all areas</option><option>coding</option><option>code-review</option><option>docs</option><option>workflows</option></select></div>
+   <div class="field"><span class="k">Levels</span><span class="toggle"><b>easy</b> <b>medium</b> <b>hard</b></span></div>
+   <div class="field"><span class="k">Test glob</span><input placeholder="coding/*/csv-*"></div>
+   <div class="field"><span class="k">Subjects</span><span class="small"><span class="sw" style="background:#8a7227" data-tip="<b>qwen</b> — omp · devdesk-gpu/qwen4-35b-a3b · agent free-developer · thinking high"></span>qwen · <span class="sw" style="background:#bc5210" data-tip="<b>grok</b> — omp · kiro/grok-4.7 · agent grok · thinking high"></span>grok · <span class="sw" style="background:#27456b" data-tip="<b>fable</b> — omp · bedrock-dual/global.anthropic.claude-fable-5 · thinking auto"></span>fable · <span class="sw" style="background:#1f6f50" data-tip="<b>sonnet</b> — claude · sonnet · thinking extended"></span>sonnet</span></div>
+   <div class="field"><span class="k">Parallel</span><input value="4"></div>
+   <div class="field"><span class="k">Dry run</span><span class="toggle"><span>off</span> / <span>on</span></span></div>
+  </div>
+  <button class="btn" disabled style="width:100%">Run — held by 3 problems</button>
+  <div class="figcap" style="margin-top:8px">80 runs · ~$24.08 · ~3h 00m</div>
+ </div>
+ <div class="fig" style="margin-top:30px"><div class="figtitle">Live — 20261210-063000</div>
+  <div class="figsub">34 of 80 · spent $9.14 · eta 1h 52m · parallel 4 · hover a red dot</div>
+  <svg viewBox="0 0 340 68" width="340" height="68" xmlns="http://www.w3.org/2000/svg" role="img"><circle cx="8.5" cy="8.5" r="5" fill="#1b1812"><title>run 1 · done</title></circle><circle cx="25.5" cy="8.5" r="5" fill="#1b1812"><title>run 2 · done</title></circle><circle cx="42.5" cy="8.5" r="5" fill="#1b1812"><title>run 3 · done</title></circle><circle cx="59.5" cy="8.5" r="5" fill="#1b1812"><title>run 4 · done</title></circle><circle cx="76.5" cy="8.5" r="5" fill="#1b1812"><title>run 5 · done</title></circle><circle cx="93.5" cy="8.5" r="5" fill="#1b1812"><title>run 6 · done</title></circle><circle cx="110.5" cy="8.5" r="5" fill="#1b1812"><title>run 7 · done</title></circle><circle cx="127.5" cy="8.5" r="5" fill="#1b1812"><title>run 8 · done</title></circle><circle cx="144.5" cy="8.5" r="5" fill="#1b1812"><title>run 9 · done</title></circle><circle cx="161.5" cy="8.5" r="5" fill="#1b1812"><title>run 10 · done</title></circle><circle cx="178.5" cy="8.5" r="5" fill="#1b1812"><title>run 11 · done</title></circle><circle cx="195.5" cy="8.5" r="5" fill="#1b1812"><title>run 12 · done</title></circle><circle cx="212.5" cy="8.5" r="5" fill="#1b1812"><title>run 13 · done</title></circle><circle cx="229.5" cy="8.5" r="5" fill="#1b1812"><title>run 14 · done</title></circle><circle cx="246.5" cy="8.5" r="5" fill="#1b1812"><title>run 15 · done</title></circle><circle cx="263.5" cy="8.5" r="5" fill="#1b1812"><title>run 16 · done</title></circle><circle cx="280.5" cy="8.5" r="5" fill="#1b1812"><title>run 17 · done</title></circle><circle cx="297.5" cy="8.5" r="5" fill="#1b1812"><title>run 18 · done</title></circle><circle cx="314.5" cy="8.5" r="5" fill="#1b1812"><title>run 19 · done</title></circle><circle cx="331.5" cy="8.5" r="5" fill="#1b1812"><title>run 20 · done</title></circle><circle cx="8.5" cy="25.5" r="5" fill="#1b1812"><title>run 21 · done</title></circle><circle cx="25.5" cy="25.5" r="5" fill="#1b1812"><title>run 22 · done</title></circle><circle cx="42.5" cy="25.5" r="5" fill="#1b1812"><title>run 23 · done</title></circle><circle cx="59.5" cy="25.5" r="5" fill="#1b1812"><title>run 24 · done</title></circle><circle cx="76.5" cy="25.5" r="5" fill="#1b1812"><title>run 25 · done</title></circle><circle cx="93.5" cy="25.5" r="5" fill="#1b1812"><title>run 26 · done</title></circle><circle cx="110.5" cy="25.5" r="5" fill="#1b1812"><title>run 27 · done</title></circle><circle cx="127.5" cy="25.5" r="5" fill="#1b1812"><title>run 28 · done</title></circle><circle cx="144.5" cy="25.5" r="5" fill="#1b1812"><title>run 29 · done</title></circle><circle cx="161.5" cy="25.5" r="5" fill="#1b1812"><title>run 30 · done</title></circle><circle cx="178.5" cy="25.5" r="5" fill="#1b1812"><title>run 31 · done</title></circle><circle cx="195.5" cy="25.5" r="5" fill="#1b1812"><title>run 32 · done</title></circle><circle cx="212.5" cy="25.5" r="5" fill="#1b1812"><title>run 33 · done</title></circle><circle cx="229.5" cy="25.5" r="5" fill="#1b1812"><title>run 34 · done</title></circle><circle cx="246.5" cy="25.5" r="5" fill="none" stroke="#a03123" stroke-width="1.8" data-tip="<b>fable</b> — omp · bedrock-dual/global.anthropic.claude-fable-5 · thinking auto<br>order-pricing-refactor · r2 · running 03:41"/><circle cx="246.5" cy="25.5" r="2.2" fill="#a03123" data-tip="<b>fable</b> — omp · bedrock-dual/global.anthropic.claude-fable-5 · thinking auto<br>order-pricing-refactor · r2 · running 03:41"/><circle cx="263.5" cy="25.5" r="5" fill="none" stroke="#a03123" stroke-width="1.8" data-tip="<b>sonnet</b> — claude · sonnet · thinking extended<br>python-planted-bugs · r1 · running 01:12"/><circle cx="263.5" cy="25.5" r="2.2" fill="#a03123" data-tip="<b>sonnet</b> — claude · sonnet · thinking extended<br>python-planted-bugs · r1 · running 01:12"/><circle cx="280.5" cy="25.5" r="5" fill="none" stroke="#a03123" stroke-width="1.8" data-tip="<b>qwen</b> — omp · devdesk-gpu/qwen4-35b-a3b · agent free-developer · thinking high<br>architecture-doc · r1 · running 07:55"/><circle cx="280.5" cy="25.5" r="2.2" fill="#a03123" data-tip="<b>qwen</b> — omp · devdesk-gpu/qwen4-35b-a3b · agent free-developer · thinking high<br>architecture-doc · r1 · running 07:55"/><circle cx="297.5" cy="25.5" r="5" fill="none" stroke="#a03123" stroke-width="1.8" data-tip="<b>grok</b> — omp · kiro/grok-4.7 · agent grok · thinking high<br>write-review-revise · r2 · running 00:19"/><circle cx="297.5" cy="25.5" r="2.2" fill="#a03123" data-tip="<b>grok</b> — omp · kiro/grok-4.7 · agent grok · thinking high<br>write-review-revise · r2 · running 00:19"/><circle cx="314.5" cy="25.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="331.5" cy="25.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="8.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="25.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="42.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="59.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="76.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="93.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="110.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="127.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="144.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="161.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="178.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="195.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="212.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="229.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="246.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="263.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="280.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="297.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="314.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="331.5" cy="42.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="8.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="25.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="42.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="59.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="76.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="93.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="110.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="127.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="144.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="161.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="178.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="195.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="212.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="229.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="246.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="263.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="280.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="297.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="314.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle><circle cx="331.5" cy="59.5" r="5" fill="none" stroke="#c9c1ad" stroke-width="1.2"><title>queued</title></circle></svg>
+  <table class="bt" style="margin-top:14px"><thead><tr><th>Active now</th><th class="num">Elapsed</th></tr></thead><tbody><tr><td style='white-space:nowrap'><span class='live'></span><a class="bm" href="benchmark.html">order-pricing-refactor</a> · <span class="sw" style="background:#27456b" data-tip="<b>fable</b> — omp · bedrock-dual/global.anthropic.claude-fable-5 · thinking auto"></span>fable · r2</td><td class='num small'>03:41</td></tr><tr><td style='white-space:nowrap'><span class='live'></span><a class="bm" href="benchmark.html">python-planted-bugs</a> · <span class="sw" style="background:#1f6f50" data-tip="<b>sonnet</b> — claude · sonnet · thinking extended"></span>sonnet · r1</td><td class='num small'>01:12</td></tr><tr><td style='white-space:nowrap'><span class='live'></span><a class="bm" href="benchmark.html">architecture-doc</a> · <span class="sw" style="background:#8a7227" data-tip="<b>qwen</b> — omp · devdesk-gpu/qwen4-35b-a3b · agent free-developer · thinking high"></span>qwen · r1</td><td class='num small'>07:55</td></tr><tr><td style='white-space:nowrap'><span class='live'></span><a class="bm" href="benchmark.html">write-review-revise</a> · <span class="sw" style="background:#bc5210" data-tip="<b>grok</b> — omp · kiro/grok-4.7 · agent grok · thinking high"></span>grok · r2</td><td class='num small'>00:19</td></tr></tbody></table>
+  <table class="bt" style="margin-top:16px"><thead><tr><th>Lately finished</th><th class="num">Score</th></tr></thead><tbody><tr><td style='white-space:nowrap'><a class="bm" href="benchmark.html">clean-change</a> · <span class="sw" style="background:#27456b" data-tip="<b>fable</b> — omp · bedrock-dual/global.anthropic.claude-fable-5 · thinking auto"></span>fable · r2</td><td class='num'><b>92.0</b></td></tr><tr><td style='white-space:nowrap'><a class="bm" href="benchmark.html">csv-import-bug</a> · <span class="sw" style="background:#1f6f50" data-tip="<b>sonnet</b> — claude · sonnet · thinking extended"></span>sonnet · r2</td><td class='num'><b>87.5</b></td></tr><tr><td style='white-space:nowrap'><a class="bm" href="benchmark.html">cli-readme</a> · <span class="sw" style="background:#8a7227" data-tip="<b>qwen</b> — omp · devdesk-gpu/qwen4-35b-a3b · agent free-developer · thinking high"></span>qwen · r2</td><td class='num'><b>80.0</b></td></tr><tr><td style='white-space:nowrap'><a class="bm" href="benchmark.html">ts-security</a> · <span class="sw" style="background:#8a7227" data-tip="<b>qwen</b> — omp · devdesk-gpu/qwen4-35b-a3b · agent free-developer · thinking high"></span>qwen · r1</td><td class='num'><b>26.0</b></td></tr><tr><td style='white-space:nowrap'><a class="bm" href="benchmark.html">token-bucket-limiter</a> · <span class="sw" style="background:#bc5210" data-tip="<b>grok</b> — omp · kiro/grok-4.7 · agent grok · thinking high"></span>grok · r1</td><td class='num'><span class=bad>✗ timeout</span></td></tr></tbody></table>
+ </div>
+</div>
+</div>
+<div class="footer"><span>bench — experiment-runs/</span><span>final mockups · “Broadsheet” (approved D + revisions)</span>
+<span style="margin-left:auto"><a href="README.md">spec</a></span></div>
+</div><script>
+function tab(g,id,btn){
+  document.querySelectorAll('[data-tabgroup="'+g+'"]').forEach(function(e){e.classList.toggle('active',e.id===id);});
+  document.querySelectorAll('[data-tabbtn="'+g+'"]').forEach(function(b){b.classList.toggle('active',b===btn);});
+}
+(function(){
+  var tip=document.createElement('div');tip.className='tip';document.body.appendChild(tip);
+  var pinned=false;
+  function move(e){
+    var x=e.clientX+14,y=e.clientY+14;
+    if(x+tip.offsetWidth>innerWidth-8)x=e.clientX-tip.offsetWidth-10;
+    if(y+tip.offsetHeight>innerHeight-8)y=e.clientY-tip.offsetHeight-10;
+    tip.style.left=x+'px';tip.style.top=y+'px';
+  }
+  document.addEventListener('mouseover',function(e){
+    if(pinned)return;
+    var el=e.target.closest&&e.target.closest('[data-tip]');
+    if(el){tip.innerHTML=el.getAttribute('data-tip');tip.style.display='block';move(e);}
+    else tip.style.display='none';
+  });
+  document.addEventListener('mousemove',function(e){if(!pinned&&tip.style.display==='block')move(e);});
+  var m=location.search.match(/goto=([\w-]+)/);
+  if(m){var t=document.getElementById(m[1]);
+    if(t){var y=t.getBoundingClientRect().top+(window.scrollY||0)-70;
+      document.body.style.marginTop=(-y)+'px';}}
+  if(/demo=tooltip/.test(location.search)){
+    var el=document.querySelector('[data-demo]')||document.querySelector('[data-tip]');
+    if(el){pinned=true;var r=el.getBoundingClientRect();
+      tip.innerHTML=el.getAttribute('data-tip');tip.style.display='block';
+      tip.style.left=(r.left+r.width*0.6)+'px';tip.style.top=(r.bottom+10)+'px';}
+  }
+})();
+</script></body></html>
