@@ -5,7 +5,7 @@
 import { api } from "../api.js";
 import { dotGrid } from "../charts.js";
 import { bmHref, clock, color, count, duration, esc, html, isNum, levelRank, money, num, shortDate, stampLabel, swatch, tip } from "../format.js";
-import { empty, fig, header, statline } from "../parts.js";
+import { costSplit, costStat, empty, fig, header, statline } from "../parts.js";
 import { t } from "../theme.js";
 
 const NEW_TEMPLATE = `name: new-experiment
@@ -674,7 +674,7 @@ function page(S, env) {
     : html`Ready: <b>${count(sel.runs, "run")}</b> selected${v.estimate?.basis ? html`, estimated from ${count(v.estimate.basis, "past run")}` : ""}.`;
   const stats = statline([
     { k: t("runner.planned", "Planned"), v: sel.runs, small: sel.runs !== sel.all ? `of ${sel.all} runs` : "runs" },
-    { k: t("runner.estCost", "Estimated cost"), v: isNum(estCost) ? money(estCost) : "—", small: v.estimate?.basis ? "" : "no history" },
+    { ...costStat(t("runner.estCost", "Estimated cost"), estCost, isNum(v.estimate?.subject_cost_usd) ? v.estimate.subject_cost_usd * scale : null, isNum(v.estimate?.judge_cost_usd) ? v.estimate.judge_cost_usd * scale : null), small: v.estimate?.basis ? "" : "no history" },
     { k: t("runner.estWall", "Estimated wall"), v: isNum(estWall) ? duration(estWall) : "—", small: `at parallel ${parallel || 1}` },
     { k: t("runner.problems", "Problems"), v: problems.length ? html`<span class="crim">${problems.length}</span>` : "0" },
     { k: t("stat.live", "Live now"), v: liveP ? html`<span class="crim">${liveP.finished}</span>` : t("phrase.none", "none"), small: liveP ? `of ${liveP.total} · ${S.liveRef.split("/")[1]}` : "" },
@@ -747,7 +747,8 @@ function toggle(S, label, path, options, inherit, problems, unset = null) {
   const val = getAt(S.v.doc, path);
   const ps = under(problems, path);
   const override = val !== undefined && path.startsWith("tests[");
-  return html`<div class="field${ps.length ? " err" : ""}"><span class="k">${label}${override ? html`<span class="dag">†</span>` : ""}</span><span class="toggle">${unset ? html`<button class="${val === undefined ? "on" : ""}" data-act="unset" data-path="${path}">${unset}</button> / ` : ""}${options.map((o, i) => html`${i ? " / " : ""}<button class="${val === o ? "on" : ""}" data-act="set" data-path="${path}" data-v="${o}">${o}</button>`)}${val === undefined ? html`<span class="inh">${inherit}</span>` : ""}</span>${proofs(ps)}</div>`;
+  // With an unset choice (auto, inherit), the hint names what unset means; without one it names the default.
+  return html`<div class="field${ps.length ? " err" : ""}"><span class="k">${label}${override ? html`<span class="dag">†</span>` : ""}</span><span class="toggle">${unset ? html`<button class="${val === undefined ? "on" : ""}" data-act="unset" data-path="${path}">${unset} (${inherit})</button> / ` : ""}${options.map((o, i) => html`${i ? " / " : ""}<button class="${val === o ? "on" : ""}" data-act="set" data-path="${path}" data-v="${o}">${o}</button>`)}${!unset && val === undefined ? html`<span class="inh">${inherit}</span>` : ""}</span>${proofs(ps)}</div>`;
 }
 
 function subjectRows(S, env, listPath, list, problems, { judge = false } = {}) {
@@ -958,7 +959,7 @@ function liveFig(S) {
     title: html`${t("runner.live", "Live")} — <a href="/e/${S.liveRef}">${S.liveRef.split("/")[1]}</a>`,
     style: "margin-top:30px",
     tools: !done ? html`<button class="btn ghost" data-act="cancel-run" style="margin-left:auto;padding:4px 12px;font-size:10.5px">Cancel</button>` : "",
-    sub: html`${p.finished} of ${p.total}${isNum(spent) ? html` · spent ${money(spent)}` : ""}${isNum(etaMs) && !done ? html` · eta ${duration(etaMs)}` : ""}${rep?.parallel ? ` · parallel ${rep.parallel}` : ""}${done ? html` · <b>${rep?.status ?? "finished"}</b>` : " · hover a red ring"}`,
+    sub: html`${p.finished} of ${p.total}${isNum(spent) ? html` · spent ${money(spent)}${costSplit(rep.subject_cost_usd, rep.judge_cost_usd) ? ` (${costSplit(rep.subject_cost_usd, rep.judge_cost_usd)})` : ""}` : ""}${isNum(etaMs) && !done ? html` · eta ${duration(etaMs)}` : ""}${rep?.parallel ? ` · parallel ${rep.parallel}` : ""}${done ? html` · <b>${rep?.status ?? "finished"}</b>` : " · hover a red ring"}`,
     body: html`${runs.length ? grid : empty("Waiting for the run's first summary…")}
 <table class="bt" style="margin-top:14px"><thead><tr><th>Active now</th><th class="num">Elapsed</th></tr></thead><tbody>${active.length ? active.map((r) => html`<tr><td><span class="live"></span><a class="bm" href="${bmHref(r.benchmark)}">${r.benchmark.split("/").pop()}</a> · ${swatch(r.subject, info(r.subject))}<a href="/e/${S.liveRef}/r/${r.key}">${r.subject} · r${r.repeat}</a>${r.step ? html` <span class="small">${r.step}</span>` : ""}</td><td class="num small">${clock(r.elapsed_ms)}</td></tr>`) : html`<tr><td colspan="2" class="small">nothing running</td></tr>`}</tbody></table>
 <table class="bt" style="margin-top:16px"><thead><tr><th>Lately finished</th><th class="num">Score</th></tr></thead><tbody>${recent.length ? recent.map(({ r }) => {

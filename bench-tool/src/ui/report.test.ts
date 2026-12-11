@@ -1,7 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { type ResultEntry, type Summary, type SummaryRun, criterionMeans } from "../results";
 import type { JudgeResult, RunRecord } from "../types";
-import { benchmarkCriteria, criterionCells, estimateRuns, isBenchRun, resultStatus, runReport } from "./report";
+import { benchmarkCriteria, criterionCells, estimateRuns, isBenchRun, pastRuns, resultRow, resultStatus, runReport } from "./report";
 
 const A = "coding/easy/a";
 const B = "docs/hard/b";
@@ -156,14 +159,64 @@ describe("result status", () => {
 
 test("estimates sum each planned run's past mean and divide wall time by the runs at once", () => {
   const past = [
-    { id: "x#1", benchmark: A, subject: "s1", cost_usd: 1, wall_ms: 100 },
-    { id: "x#2", benchmark: A, subject: "s1", cost_usd: 3, wall_ms: 300 },
-    { id: "x#3", benchmark: A, subject: "s2", cost_usd: null, wall_ms: 50 },
+    { id: "x#1", benchmark: A, subject: "s1", subject_cost_usd: 1, judge_cost_usd: 0.5, wall_ms: 100 },
+    { id: "x#2", benchmark: A, subject: "s1", subject_cost_usd: 3, judge_cost_usd: null, wall_ms: 300 },
+    { id: "x#3", benchmark: A, subject: "s2", subject_cost_usd: null, judge_cost_usd: null, wall_ms: 50 },
   ];
   const plans = [{ benchmark: A, subject: "s1" }, { benchmark: A, subject: "s1" }, { benchmark: B, subject: "s1" }];
-  expect(estimateRuns(plans, 2, past)).toEqual({ cost_usd: 4, wall_ms: 200, basis: 2 });
-  expect(estimateRuns([{ benchmark: A, subject: "s2" }], 0, past)).toEqual({ cost_usd: null, wall_ms: 50, basis: 1 });
-  expect(estimateRuns(plans.slice(2), 1, past)).toEqual({ cost_usd: null, wall_ms: null, basis: 0 });
+  // Each s1 run: subject mean 2, judge mean 0.5 (one judge cost reported); B has no past run.
+  expect(estimateRuns(plans, 2, past)).toEqual({ cost_usd: 5, subject_cost_usd: 4, judge_cost_usd: 1, wall_ms: 200, basis: 2 });
+  expect(estimateRuns([{ benchmark: A, subject: "s2" }], 0, past)).toEqual({ cost_usd: null, subject_cost_usd: null, judge_cost_usd: null, wall_ms: 50, basis: 1 });
+  expect(estimateRuns(plans.slice(2), 1, past)).toEqual({ cost_usd: null, subject_cost_usd: null, judge_cost_usd: null, wall_ms: null, basis: 0 });
+});
+
+describe("spend", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bench-report-test-"));
+  afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const paid = (j: JudgeResult, cost: number | null): JudgeResult => ({ ...j, cost_usd: cost });
+  const made = [
+    run(A, "s1", 1, [paid(judge("j1", { correctness: 4 }), 0.4), paid(judge("j2", { correctness: 4 }), 0)]),
+    run(A, "s2", 1, [paid(judge("j1", { correctness: 3 }), 0.6), paid(judge("j2", { correctness: 3 }), null)]),
+    run(B, "s2", 1, []),
+  ];
+  const subjectCost = [0, null, 1.5];
+  const runs = made.map((m, i) => ({ ...m.run, cost_usd: subjectCost[i] }));
+  const recs = new Map(made.map((m, i) => [m.rec.key, { ...m.rec, cost_usd: subjectCost[i] }]));
+  const entry: ResultEntry = { experiment: "e", timestamp: summary.timestamp, dir: tmp, summary: { ...summary, runs } };
+  for (const rec of recs.values()) {
+    fs.mkdirSync(path.join(tmp, "runs", rec.key), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "runs", rec.key, "run.json"), JSON.stringify(rec));
+  }
+
+  test("the total adds the judges' spend; each subject keeps its own spend apart from its judging", () => {
+    const row = resultRow(entry, [entry], "done", {}, recs);
+    expect(row.subject_cost_usd).toBe(1.5);
+    expect(row.judge_cost_usd).toBeCloseTo(1);
+    expect(row.cost_usd).toBeCloseTo(2.5);
+    expect(row.subjects.map(({ label, cost_usd, judge_cost_usd }) => ({ label, cost_usd, judge_cost_usd }))).toEqual([
+      { label: "s1", cost_usd: 0, judge_cost_usd: 0.4 },
+      { label: "s2", cost_usd: 1.5, judge_cost_usd: 0.6 },
+    ]);
+  });
+
+  test("the report has the same totals, run_cost of the subject alone, and run_judge_cost apart", () => {
+    const r = runReport({ entry, status: "done", prev: null, records: recs, tests: [] });
+    expect([r.cost_usd, r.subject_cost_usd, r.judge_cost_usd].map((x) => Math.round(x! * 100) / 100)).toEqual([2.5, 1.5, 1]);
+    expect(r.run_cost).toEqual({ [runs[0].key]: 0, [runs[1].key]: null, [runs[2].key]: 1.5 });
+    expect(r.run_judge_cost).toEqual({ [runs[0].key]: 0.4, [runs[1].key]: 0.6, [runs[2].key]: null });
+  });
+
+  test("past runs for estimates cost the subject plus its judges", () => {
+    expect(pastRuns([entry]).map((p) => [p.subject_cost_usd, p.judge_cost_usd])).toEqual([[0, 0.4], [null, 0.6], [1.5, null]]);
+    const est = estimateRuns([{ benchmark: A, subject: "s1" }, { benchmark: A, subject: "s2" }], 1, pastRuns([entry]));
+    expect([est.cost_usd, est.subject_cost_usd, est.judge_cost_usd]).toEqual([1, 0, 1]);
+  });
+
+  test("no cost anywhere stays null", () => {
+    const none = new Map([...recs].map(([k, rec]) => [k, { ...rec, judges: rec.judges.map((j) => paid(j, null)) }]));
+    const row = resultRow({ ...entry, summary: { ...entry.summary, runs: runs.map((r) => ({ ...r, cost_usd: null })) } }, [], "done", {}, none);
+    expect([row.cost_usd, row.subject_cost_usd, row.judge_cost_usd]).toEqual([null, null, null]);
+  });
 });
 
 test("a benchmark's criteria come from the latest finished run that judged it, not a live or interrupted one", () => {

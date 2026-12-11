@@ -36,8 +36,12 @@ export interface ResultRow {
   benchmarks: number;
   repeats: number;
   mean: number | null;
+  /** Total spend: subjects and judges. */
   cost_usd: number | null;
-  subjects: (Mean & { label: string; cost_usd: number | null })[];
+  subject_cost_usd: number | null;
+  judge_cost_usd: number | null;
+  /** `cost_usd`: the subject's own spend; `judge_cost_usd`: the judges' spend on its runs. */
+  subjects: (Mean & { label: string; cost_usd: number | null; judge_cost_usd: number | null })[];
   subject_info: Record<string, PublicSubject>;
   prev: string | null;
 }
@@ -66,7 +70,10 @@ export interface RunReport extends Omit<Summary, "status" | "pid"> {
   ref: string;
   prev: string | null;
   wall_ms: number | null;
+  /** Total spend: subjects and judges. */
   cost_usd: number | null;
+  subject_cost_usd: number | null;
+  judge_cost_usd: number | null;
   live: boolean;
   pid: number | null;
   subject_info: Record<string, PublicSubject>;
@@ -74,7 +81,10 @@ export interface RunReport extends Omit<Summary, "status" | "pid"> {
   levels: Record<string, string>;
   areas: Record<string, string>;
   scoring: Scoring | null;
+  /** Run key to the subject's spend (role players included), without the judges. */
   run_cost: Record<string, number | null>;
+  /** Run key to the judges' spend on that run. */
+  run_judge_cost: Record<string, number | null>;
   run_tokens: Record<string, { input: number | null; output: number | null }>;
   run_finished: Record<string, string | null>;
   judge_scores: Record<string, Record<string, number | null>>;
@@ -178,6 +188,18 @@ function sumOrNull(xs: (number | null)[]): number | null {
   return v.length ? v.reduce((a, b) => a + b, 0) : null;
 }
 
+/** What the judges of one run spent; null when none reported a cost. */
+export function judgeCost(rec: RunRecord | undefined): number | null {
+  return sumOrNull((rec?.judges ?? []).map((j) => j.cost_usd ?? null));
+}
+
+/** Subject, judge, and total spend of some runs. */
+function spend(runs: SummaryRun[], records: Map<string, RunRecord>): { cost_usd: number | null; subject_cost_usd: number | null; judge_cost_usd: number | null } {
+  const subject = sumOrNull(runs.map((r) => r.cost_usd));
+  const judge = sumOrNull(runs.map((r) => judgeCost(records.get(r.key))));
+  return { cost_usd: sumOrNull([subject, judge]), subject_cost_usd: subject, judge_cost_usd: judge };
+}
+
 function wallMs(s: Summary, status: ResultStatus, now: number): number | null {
   if (s.finished_at) return Date.parse(s.finished_at) - Date.parse(s.started_at);
   return status === "running" ? now - Date.parse(s.started_at) : null;
@@ -202,7 +224,14 @@ export function subjectInfoOf(tests: ResolvedTest[], records: Iterable<RunRecord
   return out;
 }
 
-export function resultRow(e: ResultEntry, entries: ResultEntry[], status: ResultStatus, info: Record<string, PublicSubject>, now = Date.now()): ResultRow {
+export function resultRow(
+  e: ResultEntry,
+  entries: ResultEntry[],
+  status: ResultStatus,
+  info: Record<string, PublicSubject>,
+  records: Map<string, RunRecord>,
+  now = Date.now(),
+): ResultRow {
   const s = e.summary;
   return {
     ref: refOf(e),
@@ -217,8 +246,11 @@ export function resultRow(e: ResultEntry, entries: ResultEntry[], status: Result
     benchmarks: s.benchmarks.length,
     repeats: s.runs.reduce((m, r) => Math.max(m, r.repeat), 0),
     mean: mean(s.subjects.map((m) => m.score)),
-    cost_usd: sumOrNull(s.runs.map((r) => r.cost_usd)),
-    subjects: s.subjects.map((m) => ({ ...m, cost_usd: sumOrNull(s.runs.filter((r) => r.subject === m.label).map((r) => r.cost_usd)) })),
+    ...spend(s.runs, records),
+    subjects: s.subjects.map((m) => {
+      const own = spend(s.runs.filter((r) => r.subject === m.label), records);
+      return { ...m, cost_usd: own.subject_cost_usd, judge_cost_usd: own.judge_cost_usd };
+    }),
     subject_info: info,
     prev: prevRef(entries, e),
   };
@@ -332,7 +364,7 @@ export function runReport(input: {
     ref: refOf(entry),
     prev: input.prev,
     wall_ms: wallMs(entry.summary, status, input.now ?? Date.now()),
-    cost_usd: sumOrNull(s.runs.map((r) => r.cost_usd)),
+    ...spend(s.runs, records),
     live: status === "running",
     pid: pid ?? null,
     subject_info: subjectInfoOf(tests, records.values()),
@@ -341,6 +373,7 @@ export function runReport(input: {
     areas,
     scoring: sharedScoring(tests),
     run_cost: Object.fromEntries(s.runs.map((r) => [r.key, r.cost_usd])),
+    run_judge_cost: Object.fromEntries(s.runs.map((r) => [r.key, judgeCost(records.get(r.key))])),
     run_tokens: Object.fromEntries(s.runs.map((r) => [r.key, { input: records.get(r.key)?.input_tokens ?? null, output: records.get(r.key)?.output_tokens ?? null }])),
     run_finished: Object.fromEntries(s.runs.map((r) => [r.key, records.get(r.key)?.finished_at ?? null])),
     judge_scores: Object.fromEntries([...records].map(([key, rec]) => [key, Object.fromEntries(rec.judges.map((j) => [j.label, j.score]))])),
@@ -551,11 +584,14 @@ export interface PastRun {
   id: string;
   benchmark: string;
   subject: string;
-  cost_usd: number | null;
+  /** The subject's spend, role players included. */
+  subject_cost_usd: number | null;
+  /** The judges' spend on the run. */
+  judge_cost_usd: number | null;
   wall_ms: number | null;
 }
 
-/** Finished runs (done, failed, timeout) of every result run, with cost and wall time. */
+/** Finished runs (done, failed, timeout) of every result run, with subject and judge cost and wall time. */
 export function pastRuns(entries: ResultEntry[]): PastRun[] {
   const out: PastRun[] = [];
   for (const e of entries) {
@@ -563,28 +599,47 @@ export function pastRuns(entries: ResultEntry[]): PastRun[] {
       if (r.status !== "done" && r.status !== "failed" && r.status !== "timeout") continue;
       const rec = readRecord(e.dir, r.key);
       const wall = rec?.started_at && rec.finished_at ? Date.parse(rec.finished_at) - Date.parse(rec.started_at) : r.duration_ms;
-      out.push({ id: `${refOf(e)}#${r.key}`, benchmark: r.benchmark, subject: r.subject, cost_usd: r.cost_usd, wall_ms: wall });
+      out.push({ id: `${refOf(e)}#${r.key}`, benchmark: r.benchmark, subject: r.subject, subject_cost_usd: r.cost_usd, judge_cost_usd: judgeCost(rec ?? undefined), wall_ms: wall });
     }
   }
   return out;
 }
 
+export interface Estimate {
+  /** `subject_cost_usd` plus `judge_cost_usd`. */
+  cost_usd: number | null;
+  subject_cost_usd: number | null;
+  judge_cost_usd: number | null;
+  wall_ms: number | null;
+  /** How many past runs went into the estimate. */
+  basis: number;
+}
+
 /**
  * Cost and wall time of planned runs, from past runs of the same benchmark × subject label:
- * the sum of each planned run's mean, wall time divided by the runs at once. Planned runs with
- * no past run add nothing; `basis` counts the past runs used.
+ * for subject cost, judge cost, and wall time, the sum of each planned run's mean over its past
+ * runs; wall time then divided by the runs at once. Planned runs with no past run add nothing.
  */
-export function estimateRuns(plans: { benchmark: string; subject: string }[], parallel: number, past: PastRun[]): { cost_usd: number | null; wall_ms: number | null; basis: number } {
-  let cost: number | null = null;
-  let wall: number | null = null;
+export function estimateRuns(plans: { benchmark: string; subject: string }[], parallel: number, past: PastRun[]): Estimate {
+  const subject: (number | null)[] = [];
+  const judge: (number | null)[] = [];
+  const wall: (number | null)[] = [];
   const used = new Set<string>();
   for (const p of plans) {
     const like = past.filter((r) => r.benchmark === p.benchmark && r.subject === p.subject);
     for (const r of like) used.add(r.id);
-    const c = mean(like.map((r) => r.cost_usd));
-    const w = mean(like.map((r) => r.wall_ms));
-    if (c !== null) cost = (cost ?? 0) + c;
-    if (w !== null) wall = (wall ?? 0) + w;
+    subject.push(mean(like.map((r) => r.subject_cost_usd)));
+    judge.push(mean(like.map((r) => r.judge_cost_usd)));
+    wall.push(mean(like.map((r) => r.wall_ms)));
   }
-  return { cost_usd: cost, wall_ms: wall === null ? null : Math.round(wall / Math.max(1, Math.min(parallel || 1, plans.length))), basis: used.size };
+  const subjectCost = sumOrNull(subject);
+  const judgeCost = sumOrNull(judge);
+  const wallSum = sumOrNull(wall);
+  return {
+    cost_usd: sumOrNull([subjectCost, judgeCost]),
+    subject_cost_usd: subjectCost,
+    judge_cost_usd: judgeCost,
+    wall_ms: wallSum === null ? null : Math.round(wallSum / Math.max(1, Math.min(parallel || 1, plans.length))),
+    basis: used.size,
+  };
 }

@@ -2,8 +2,8 @@
 // reasons, and the work itself (transcript / diff / prompt tabs). Repeats switch in the header.
 import { api } from "../api.js";
 import { anatomy, dotPairs, judgeLegend } from "../charts.js";
-import { bmHref, bmName, color, count, duration, esc, html, isNum, isoLocal, money, num, runHref, swatch, tip, tokens } from "../format.js";
-import { details, empty, fig, header, pane, statline, tabbar } from "../parts.js";
+import { bmHref, bmName, color, count, duration, esc, html, isNum, isoLocal, money, num, runHref, sum, swatch, tip, tokens } from "../format.js";
+import { costStat, details, empty, fig, header, pane, statline, tabbar } from "../parts.js";
 import { slot, t } from "../theme.js";
 
 const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
@@ -178,12 +178,13 @@ function page(ref, d) {
     takeaway = html`${parts.length ? html`${parts.map((p, i) => html`${i ? "; " : ""}${p}`)} — ` : ""}checks <b>${num(rec.checks_score, 0)}</b>, judge <b>${num(rec.judge_score)}</b>, final <b>${num(rec.score)}</b>.`;
   }
 
+  const judgeCost = sum((rec.judges ?? []).map((j) => j.cost_usd));
   const stats = statline([
     { k: t("run.final", "Final score"), v: failed ? html`<span class="crim">✗</span>` : num(rec.score), small: failed ? t(`status.${rec.status}`, rec.status) : "" },
     { k: "Checks", v: num(rec.checks_score, 0), small: rec.checks.length ? "weighted pass" : "none" },
     { k: jd.length > 1 ? t("stat.panel", "Judge panel") : t("word.Judge", "Judge"), v: num(rec.judge_score), small: isNum(rec.judge_spread) ? `± ${num(rec.judge_spread / 2)}` : "" },
     { k: t("run.duration", "Duration"), v: duration(rec.duration_ms) },
-    { k: t("stat.cost", "Cost"), v: money(rec.cost_usd) },
+    costStat(t("stat.cost", "Cost"), isNum(rec.cost_usd) || isNum(judgeCost) ? (rec.cost_usd ?? 0) + (judgeCost ?? 0) : null, rec.cost_usd, judgeCost, t("word.subject", "subject")),
     { k: t("run.tokens", "Tokens"), v: html`${tokens(rec.input_tokens)}<small> in · </small>${tokens(rec.output_tokens)}<small> out</small>` },
   ]);
 

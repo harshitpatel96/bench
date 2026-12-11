@@ -39,6 +39,7 @@ h1 a.h1l:hover{color:var(--accent);text-decoration:none}
  text-transform:uppercase;color:var(--stat-key);display:block;margin-bottom:1px}
 .statline .s .v{font-size:25px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;font-family:var(--font-num);color:var(--stat-num)}
 .statline .s .v small{font-size:13.5px;color:var(--stat-key);font-weight:400}
+.statline .s .u{display:block;font:12.5px var(--font-sans);color:var(--stat-key);white-space:nowrap;margin-top:1px}
 .statline .s .v .crim,.statline .s .v.crim{color:var(--stat-neg)}
 .statline .s .v.pos{color:var(--stat-pos)}
 .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:34px 40px;align-items:start}
@@ -68,9 +69,9 @@ table{border-collapse:collapse;width:100%;font-size:15px}
 .sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:-1px}
 .pos{color:var(--pos)}.neg{color:var(--neg)}.zero{color:var(--faint)}
 .blind{font:10px var(--font-sans);letter-spacing:.11em;text-transform:uppercase;
- background:var(--badge-bg);color:var(--badge-ink);padding:2px 8px;border-radius:var(--radius);vertical-align:2px}
+ background:var(--badge-bg);color:var(--badge-ink);padding:2px 8px;border-radius:var(--radius);vertical-align:2px;white-space:nowrap}
 .jonly{font:10px var(--font-sans);letter-spacing:.11em;text-transform:uppercase;
- background:var(--accent);color:var(--accent-ink);padding:2px 8px;border-radius:var(--radius);vertical-align:2px}
+ background:var(--accent);color:var(--accent-ink);padding:2px 8px;border-radius:var(--radius);vertical-align:2px;white-space:nowrap}
 .ok{color:var(--pos);font-weight:700}.bad{color:var(--neg);font-weight:700}
 .lvm{font:10px var(--font-sans);letter-spacing:.05em;border:1px solid var(--range);
  color:var(--muted);padding:0 4px;margin-right:7px;vertical-align:1px}
@@ -161,7 +162,7 @@ pre.code .add{color:var(--pos)}pre.code .del{color:var(--accent)}pre.code .hunk{
 .loading{font:12.5px var(--font-sans);color:var(--faint);letter-spacing:.1em;text-transform:uppercase;padding:40px 0}
 .errbox{border:1px solid var(--accent);background:var(--err-bg);padding:12px 16px;margin:20px 0;font-size:15px}
 .errbox b{color:var(--accent)}
-.nowrap{white-space:nowrap}
+.nowrap,.meta .mi{white-space:nowrap}
 .muted{color:var(--faint)}
 .rsw{display:inline-flex;gap:6px;margin-left:10px;vertical-align:1px}
 .rsw a,.rsw b{font:11px var(--font-sans);letter-spacing:.08em;padding:1px 7px;border:1px solid var(--range);color:var(--muted)}
@@ -316,7 +317,7 @@ svg .c-spark{stroke:var(--muted);fill:none}svg .c-sparkdot{fill:var(--muted)}
 .vs-tape .l,.vs-tape .r{width:40%;font-variant-numeric:tabular-nums;font-weight:600}
 .vs-tape .l{text-align:right}
 .vs-tape .k{text-align:center;font:10.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;color:var(--vs-key,var(--muted))}
-.th-badge{font:800 10px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;background:var(--accent);color:var(--accent-ink);padding:1px 6px;margin-left:8px;vertical-align:.2em;border-radius:var(--radius)}
+.th-badge{font:800 10px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;background:var(--accent);color:var(--accent-ink);padding:1px 6px;margin-left:8px;vertical-align:.2em;border-radius:var(--radius);white-space:nowrap}
 .th-mark{color:var(--badge-ink);margin-left:6px;font-size:.8em;vertical-align:.15em}
 /* two stacked columns, so a tall figure on one side does not leave a hole on the other */
 .col6{grid-column:span 6;display:flex;flex-direction:column;gap:34px;min-width:0}

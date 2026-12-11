@@ -3,7 +3,7 @@
 // matrix, and the collapsed prompt and judge notes (judge only).
 import { api } from "../api.js";
 import { matrix, seqCell, slope } from "../charts.js";
-import { color, count, esc, html, isNum, levelMark, levelName, mean, num, raw, runHref, shortDate, stampLabel, swatch, tip } from "../format.js";
+import { color, count, esc, html, isNum, levelMark, levelName, mean, num, raw, runHref, shortDate, signed, stampLabel, swatch, tip } from "../format.js";
 import { criterionRows, details, empty, fig, header, statline, weightLabel } from "../parts.js";
 import { t } from "../theme.js";
 
@@ -153,7 +153,7 @@ ${others.map((s) => html`<div class="figtitle" style="margin-top:22px">${s.headi
     sub: html`${exps.join(", ") || "no"} ${count(history.length, "run")} · final score on this benchmark · ${t("phrase.hoverPoint", "hover a point for the model")}`,
     span: 7,
     body: history.length ? slope(cols, series, { width: 620, height: 320 }) : empty(html`No experiment run has run this benchmark yet. <a href="/run">Add it to an experiment →</a>`),
-    cap: moves[0] && Math.abs(moves[0].d) >= 1 ? html`<b>${moves[0].l}</b> moved most in the last run: ${moves[0].d > 0 ? "+" : ""}${num(moves[0].d)}.` : history.length > 1 ? "Every subject is within a point of its previous run." : "",
+    cap: moves[0] && Math.abs(moves[0].d) >= 1 ? html`<b>${moves[0].l}</b> moved most in the last run: ${signed(moves[0].d)}.` : history.length > 1 ? "Every subject is within a point of its previous run." : "",
   });
 
   // Fig 3 — criterion × subject, this benchmark.

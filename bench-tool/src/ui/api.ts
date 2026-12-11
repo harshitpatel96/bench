@@ -141,7 +141,10 @@ function entryOf(exp: string, ts: string): ResultEntry {
 
 function results() {
   const entries = listResults();
-  return entries.map((e) => resultRow(e, entries, resultStatus(e.summary), subjectInfoOf(loadResolvedTests(e.dir))));
+  return entries.map((e) => {
+    const records = readRecords(e.dir, e.summary.runs);
+    return resultRow(e, entries, resultStatus(e.summary), subjectInfoOf(loadResolvedTests(e.dir), records.values()), records);
+  });
 }
 
 function report(exp: string, ts: string) {

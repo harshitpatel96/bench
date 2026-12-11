@@ -34,11 +34,11 @@ export function num(x, digits = 1) {
   return isNum(x) ? x.toFixed(digits) : "—";
 }
 
-/** A signed delta: +6.9, -0.4, +0. */
+/** A signed delta: +6.9, -0.4, and 0 (rounded zero carries no sign). */
 export function signed(x, digits = 1) {
   if (!isNum(x)) return "—";
   const v = Number(x.toFixed(digits));
-  return `${v >= 0 ? "+" : ""}${v.toFixed(digits)}`;
+  return `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.abs(v).toFixed(digits)}`;
 }
 
 export function money(x, digits = 2) {

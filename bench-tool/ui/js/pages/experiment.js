@@ -3,7 +3,7 @@
 import { api } from "../api.js";
 import { dotRows, judgeAgreement, judgeLegend, leaderboard, matrix, scatter, seqCell, smallBars } from "../charts.js";
 import { bmHref, bmName, color, count, duration, esc, html, isNum, levelMark, levelName, levelRank, longDate, mean, money, num, runHref, shortDate, signed, sum, swatch, tip, tokens } from "../format.js";
-import { SCORING_TEXT, criterionMean, criterionRows, details, empty, fig, halfRange, header, indexReport, pane, progress, statline, tabbar, weightLabel } from "../parts.js";
+import { SCORING_TEXT, costStat, criterionMean, criterionRows, details, empty, fig, halfRange, header, indexReport, pane, progress, statline, tabbar, weightLabel } from "../parts.js";
 import { slot, t, tf } from "../theme.js";
 
 export async function render(main, ctx) {
@@ -60,8 +60,16 @@ function page(rep, rows) {
   const critCell = (id, l) => crit.find((c) => c.criterion === id && c.subject === l) ?? null;
 
   // Header and takeaway.
-  const panel = judges.length ? html` · ${judges.length > 1 ? t("word.judges", "judges") : t("word.judge", "judge")} ${judges.map((j, i) => html`${i ? " + " : ""}<span data-tip="${tip(j.label, j)}">${j.label}</span>`)} <span class="blind">${t("badge.blind", "blind")}</span>${slot("panel-badge", { judges, spread: spreadMean })}` : "";
-  const meta = html`${live ? html`<span class="live"></span><b>${t("status.live", "live")}</b> — ${prog.finished} of ${prog.total} · ` : status === "interrupted" ? html`<span class="bad">${t("status.interrupted", "interrupted")}</span> at ${prog.finished} of ${prog.total} · ` : status === "cancelled" ? html`<span class="bad">${t("status.cancelled", "cancelled")}</span> · ` : ""}${rep.ref} · <b>${count(bms.length, "benchmark")} × ${count(labels.length, "subject")} × ${count(ix.repeats, "repeat")} = ${count(rep.runs.length, "run")}</b> · ${count(failures, "failure")}${panel}${rep.scoring ? html` · ${t("word.scoring", "scoring")} ${SCORING_TEXT(rep.scoring)}` : ""}${rep.prev ? html` · <a href="/compare?runs=${rep.prev},${rep.ref}">${t("exp.compareLink", "compare with earlier runs →")}</a>` : ""}`;
+  const panel = judges.length ? html`${judges.length > 1 ? t("word.judges", "judges") : t("word.judge", "judge")} ${judges.map((j, i) => html`${i ? " + " : ""}<span data-tip="${tip(j.label, j)}">${j.label}</span>`)} <span class="blind">${t("badge.blind", "blind")}</span>${slot("panel-badge", { judges, spread: spreadMean })}` : null;
+  // The product holds only for a full matrix; a test with its own subjects (or a partial run) breaks it.
+  const exact = bms.length * labels.length * ix.repeats === rep.runs.length;
+  const shape = exact
+    ? html`${count(bms.length, "benchmark")} × ${count(labels.length, "subject")} × ${count(ix.repeats, "repeat")} = ${count(rep.runs.length, "run")}`
+    : html`${count(rep.runs.length, "run")} · ${count(bms.length, "benchmark")} · ${count(labels.length, "subject")} · ${count(ix.repeats, "repeat")}`;
+  const state = live ? html`<span class="live"></span><b>${t("status.live", "live")}</b> — ${prog.finished} of ${prog.total}` : status === "interrupted" ? html`<span class="bad">${t("status.interrupted", "interrupted")}</span> at ${prog.finished} of ${prog.total}` : status === "cancelled" ? html`<span class="bad">${t("status.cancelled", "cancelled")}</span>` : null;
+  // Each item stays on one line; the meta line wraps between items.
+  const metaItems = [state, rep.ref, html`<b>${shape}</b>`, count(failures, "failure"), panel, rep.scoring ? html`${t("word.scoring", "scoring")} ${SCORING_TEXT(rep.scoring)}` : null, rep.prev ? html`<a href="/compare?runs=${rep.prev},${rep.ref}">${t("exp.compareLink", "compare with earlier runs →")}</a>` : null].filter((x) => x !== null);
+  const meta = html`${metaItems.map((x, i) => html`${i ? " · " : ""}<span class="mi">${x}</span>`)}`;
   const bits = [];
   if (best && second) bits.push(html`<b>${best.label}</b> ${t("phrase.leadsBy", "leads by")} <b>${num(best.score - second.score)}</b> ${t("phrase.over", "over")} ${second.label}`);
   else if (best) bits.push(html`<b>${best.label}</b> ${t("phrase.scores", "scores")} <b>${num(best.score)}</b>`);
@@ -73,7 +81,7 @@ function page(rep, rows) {
   const stats = statline([
     { k: t("stat.best", "Best subject"), v: best ? html`${swatch(best.label, info(best.label))}${best.label}${slot("hero-badge", { label: best.label, score: best.score, info: info(best.label) })}` : "—", small: best ? num(best.score) : "" },
     { k: t("stat.mean", "Mean of means"), v: num(meanOfMeans), small: isNum(meanOfMeans) && isNum(prevMean) ? signed(meanOfMeans - prevMean) : "" },
-    { k: t("stat.cost", "Cost"), v: money(rep.cost_usd) },
+    costStat(t("stat.cost", "Cost"), rep.cost_usd, rep.subject_cost_usd, rep.judge_cost_usd),
     { k: t("stat.failures", "Failures"), v: failures ? html`<span class="crim">${failures}</span>` : "0", small: `of ${prog.total}` },
     { k: t("stat.spread", "Panel spread"), v: judges.length > 1 ? num(spreadMean) : "—", small: judges.length > 1 ? "mean |Δ|" : t("phrase.oneJudge", "one judge") },
     live ? { k: t("stat.elapsed", "Elapsed"), v: duration(Date.now() - Date.parse(rep.started_at)), small: `at parallel ${rep.parallel || 1}` } : { k: t("stat.wall", "Wall"), v: duration(rep.wall_ms), small: `at parallel ${rep.parallel || 1}` },
@@ -176,7 +184,7 @@ function page(rep, rows) {
     title: t("exp.fig3", "What a point costs"),
     sub: t("exp.fig3.sub", "One mark per benchmark × subject · $ per run vs final score"),
     span: 5,
-    body: points.some((p) => p.cost > 0) ? scatter(points) : empty(points.length ? html`Every scored run reported <b>$0</b> (local or free models), so there is no cost to trade against score.` : live ? "No run with a cost has finished yet." : "No run reported a cost, so there is nothing to plot."),
+    body: points.some((p) => p.cost > 0) ? scatter(points) : empty(points.length ? html`Every scored run's subject reported <b>$0</b> (local or free models), so there is no cost to trade against score.${rep.judge_cost_usd > 0 ? html` The judges' spend, ${money(rep.judge_cost_usd)}, is in the stat strip above.` : ""}` : live ? "No run with a cost has finished yet." : "No run reported a cost, so there is nothing to plot."),
     cap: fig3cap,
   });
 

@@ -1,17 +1,27 @@
 // Page pieces shared by the screens: header, stat strip, figure frame, collapsed detail, and the
 // small computations over a RunReport that several screens need.
-import { html, isNum, mean, raw } from "./format.js";
+import { html, isNum, mean, money, raw } from "./format.js";
 import { t } from "./theme.js";
 
 export function header({ kicker, title, meta, takeaway }) {
   return html`<div class="kicker">${kicker}</div><h1>${title}</h1>${meta ? html`<div class="meta">${meta}</div>` : ""}${takeaway ? html`<div class="takeaway">${takeaway}</div>` : ""}`;
 }
 
-/** items: { k, v, small?, cls?, style? } — v and small may be html``. */
+/** items: { k, v, small?, under?, cls?, style? } — v, small and under may be html``; under sits on its own line below v. */
 export function statline(items) {
   return html`<div class="statline">${items.filter(Boolean).map(
-    (s) => html`<span class="s"><span class="k">${s.k}</span><span class="v${s.cls ? ` ${s.cls}` : ""}"${s.style ? html` style="${s.style}"` : ""}>${s.v}${s.small ? html`<small> ${s.small}</small>` : ""}</span></span>`,
+    (s) => html`<span class="s"><span class="k">${s.k}</span><span class="v${s.cls ? ` ${s.cls}` : ""}"${s.style ? html` style="${s.style}"` : ""}>${s.v}${s.small ? html`<small> ${s.small}</small>` : ""}</span>${s.under ? html`<span class="u">${s.under}</span>` : ""}</span>`,
   )}</div>`;
+}
+
+/** What the subjects and the judges each spent, for under a total: "subjects $0.00 · judges $8.11". */
+export function costSplit(subjects, judges, who = t("word.subjects", "subjects")) {
+  return isNum(subjects) || isNum(judges) ? `${who} ${money(subjects)} · ${t("word.judges", "judges")} ${money(judges)}` : "";
+}
+
+/** The Cost stat: total spend, with the subjects/judges split under it. */
+export function costStat(k, total, subjects, judges, who) {
+  return { k, v: money(total), under: costSplit(subjects, judges, who) };
 }
 
 /** A figure: accent tab, numbered title (a number gets the theme's "Fig. " prefix), optional tools, subtitle, body, captions. */

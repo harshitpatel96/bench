@@ -47,8 +47,13 @@ interface ResultRow {
   counts: Partial<Record<RunStatus, number>>;
   runs: number; benchmarks: number; repeats: number;
   mean: number | null;         // mean of the subjects' scores
-  cost_usd: number | null;     // sum over runs that report cost
-  subjects: (Mean & { label: string; cost_usd: number | null })[];
+  cost_usd: number | null;         // total spend: subject_cost_usd + judge_cost_usd
+  subject_cost_usd: number | null; // sum of the runs' cost_usd (the subjects, role players included)
+  judge_cost_usd: number | null;   // sum of judges[].cost_usd over the runs, from run.json
+  subjects: (Mean & { label: string;
+    cost_usd: number | null;       // the subject's own spend, without judging
+    judge_cost_usd: number | null; // the judges' spend on this subject's runs
+  })[];
   subject_info: Record<string, PublicSubject>; // as in RunReport
   prev: string | null;         // ref of the previous run of the same experiment
 }
@@ -59,14 +64,16 @@ interface ResultRow {
 ```ts
 interface RunReport extends Summary {          // Summary from results.ts, plus:
   status: ResultRow["status"];                 // "interrupted" when summary.json says running but its pid is gone
-  ref: string; prev: string | null; wall_ms: number | null; cost_usd: number | null;
+  ref: string; prev: string | null; wall_ms: number | null;
+  cost_usd: number | null; subject_cost_usd: number | null; judge_cost_usd: number | null; // as in ResultRow
   live: boolean; pid: number | null;
   subject_info: Record<string, PublicSubject>;  // label → subject, for tooltips; role players (e.g. a reviewer) included
   judges: { label: string; harness: Harness; model: string | null }[];
   levels: Record<string, string>;               // benchmark id → level (also area)
   areas: Record<string, string>;
   scoring: Scoring | null;                      // { checks, judge } weights shared by every test; null when tests differ
-  run_cost: Record<string, number | null>;      // run key → cost_usd
+  run_cost: Record<string, number | null>;      // run key → cost_usd of the subject (what a point costs it), without judging
+  run_judge_cost: Record<string, number | null>; // run key → the judges' spend on that run
   run_tokens: Record<string, { input: number | null; output: number | null }>; // run key → tokens, from run.json
   run_finished: Record<string, string | null>;  // run key → finished_at, from run.json
   judge_scores: Record<string, Record<string, number | null>>; // run key → judge label → judge score 0–100
@@ -159,7 +166,10 @@ The markdown renderer is small and safe: headings, paragraphs, lists, bold/itali
   experiment: object | null;   // resolved (defaults applied), for showing inherited values
   problems: { path: string; message: string; line: number | null }[]; // path like "tests[2].benchmark", "defaults.subjects[0].model"; line is 1-based in text
   plan: { runs: number; per_test: { index: number; benchmark: string; enabled: boolean; runs: number }[] } | null;
-  estimate: { cost_usd: number | null; wall_ms: number | null; basis: number } | null; // from past runs of the same benchmark × subject label; basis = how many past runs it used
+  estimate: { cost_usd: number | null;         // subject_cost_usd + judge_cost_usd
+              subject_cost_usd: number | null; // the subjects' spend; null when no past run reported one
+              judge_cost_usd: number | null;   // the judges' spend on those runs; null when no past run reported one
+              wall_ms: number | null; basis: number } | null; // from past runs of the same benchmark × subject label; basis = how many past runs it used
 }
 ```
 

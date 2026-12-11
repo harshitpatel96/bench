@@ -188,9 +188,11 @@ function page(reports) {
       if (a && b) flat.push({ r, l, d: pts(b.mean) - pts(a.mean) });
     }
     flat.sort((a, b) => a.d - b.d);
-    const lo = flat[0];
-    const hi = flat.at(-1);
-    fig4cap = html`Largest rise: <b>${hi.l}</b> on ${hi.r.id} (${signed(hi.d, 0)}); largest fall: <b>${lo.l}</b> on ${lo.r.id} (${signed(lo.d, 0)}).`;
+    // Only a move that rounds to a point or more is a rise or a fall.
+    const lo = flat[0] && Math.round(flat[0].d) < 0 ? flat[0] : null;
+    const hi = flat.at(-1) && Math.round(flat.at(-1).d) > 0 ? flat.at(-1) : null;
+    const moves = [hi && html`rise: <b>${hi.l}</b> on ${hi.r.id} (${signed(hi.d, 0)})`, lo && html`fall: <b>${lo.l}</b> on ${lo.r.id} (${signed(lo.d, 0)})`].filter(Boolean);
+    fig4cap = moves.length ? html`${moves.map((m, i) => html`${i ? "; largest " : "Largest "}${m}`)}.` : "No criterion moved by a point or more.";
   }
   const fig4 = fig({
     no: 4,

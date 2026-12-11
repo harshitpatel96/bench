@@ -2,7 +2,7 @@
 import { api } from "../api.js";
 import { leaderboard, slope, sparkline } from "../charts.js";
 import { color, count, duration, esc, hhmm, html, isNum, money, num, shortDate, signed, stampDate, stampLabel, sum, swatch, tip } from "../format.js";
-import { details, empty, eta, fig, header, progress, statline } from "../parts.js";
+import { costStat, details, empty, eta, fig, header, progress, statline } from "../parts.js";
 import { slot, t, tf } from "../theme.js";
 
 const DAY = 86_400_000;
@@ -59,7 +59,7 @@ ${empty(html`<b>experiment-runs/</b> is empty. Results appear here as soon as <s
   const stats = statline([
     { k: t("stat.runs30", "Experiment runs · 30 d"), v: recent.length, small: live.length ? `(${live.length} ${t("status.live", "live")})` : "" },
     { k: t("stat.agentRuns30", "Agent runs · 30 d"), v: recent.reduce((a, r) => a + r.runs, 0) },
-    { k: t("stat.spend30", "Spend · 30 d"), v: money(sum(recent.map((r) => r.cost_usd)) ?? 0) },
+    costStat(t("stat.spend30", "Spend · 30 d"), sum(recent.map((r) => r.cost_usd)) ?? 0, sum(recent.map((r) => r.subject_cost_usd)), sum(recent.map((r) => r.judge_cost_usd))),
     featured && { k: tf("stat.expMean", "{exp} mean", { exp: featured.experiment }), v: num(fMean), small: isNum(fMean) && isNum(prevMean) ? `${signed(fMean - prevMean)} vs prior` : "" },
     { k: t("stat.live", "Live now"), v: lv ? html`<span class="crim">${lvp.finished}</span>` : t("phrase.none", "none"), small: lv ? html`of ${lvp.total}${isNum(lvEta) ? html` · eta ${duration(lvEta)}` : ""}` : "" },
   ]);
@@ -96,11 +96,16 @@ ${empty(html`<b>experiment-runs/</b> is empty. Results appear here as soon as <s
         titles: values.map((v, i) => `${label} · ${cols[i]}: ${num(v)}`),
       };
     });
-    const firstLast = series.map((s) => {
+    const moves = series.map((s) => {
       const v = s.values.filter(isNum);
-      return { label: s.label, d: v.length > 1 ? v.at(-1) - v[0] : 0 };
-    }).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
-    const seasonCap = season.length < 2 ? "One run so far; the slope starts with the next one." : Math.abs(firstLast[0]?.d ?? 0) < 1 ? "Every subject is flat within a point across these runs." : html`<b>${firstLast[0].label}</b> moved most: ${signed(firstLast[0].d)} over ${count(season.length, "run")}.`;
+      return { label: s.label, net: v.length > 1 ? v.at(-1) - v[0] : 0, swing: v.length > 1 ? Math.max(...v) - Math.min(...v) : 0 };
+    }).sort((a, b) => b.swing - a.swing);
+    const top = moves[0];
+    const seasonCap = season.length < 2
+      ? "One run so far; the slope starts with the next one."
+      : (top?.swing ?? 0) < 1
+        ? "Every subject is flat within a point across these runs."
+        : html`<b>${top.label}</b> moved most: a ${num(top.swing)}-point swing over ${count(season.length, "run")}, ${signed(top.net)} from first to last.`;
     figs = html`<div class="grid">
 ${fig({ no: 1, title: tf("home.fig1", "{exp}, {date} — final score by subject", { exp: featured.experiment, date: shortDate(featured.timestamp) }), sub: html`${t("home.fig1.sub", "Bar = latest run")}${prev ? html` · ${tf("exp.fig1.tick", "black tick = {date} run", { date: shortDate(prev.timestamp) })}` : ""} · ${t("phrase.hoverBar", "hover a bar for the model")}`, span: 7, body: lb, cap: html`${best ? html`<b>${best.label} ${num(best.score)}</b> ${subjects.length > 1 ? t("phrase.topsBoard", "tops the board") : t("phrase.onlySubject", "is the only subject")}${featured.status === "running" ? ` ${t("phrase.soFar", "so far")}` : ""}. ` : ""}<a href="/e/${featured.ref}">${t("home.openRun", "Open the run →")}</a>` })}
 ${fig({ no: 2, title: t("home.fig2", "The season — mean score across runs"), sub: html`${featured.experiment}, ${count(season.length, "run")}, per subject · ${t("phrase.hoverPoint", "hover a point for the model")}`, span: 5, body: slope(cols, series, { width: 470, height: 272 }), cap: seasonCap })}
