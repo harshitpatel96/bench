@@ -1,0 +1,81 @@
+// The glossary: what each headline number and table metric measures, shown when you hover its
+// label. Each entry is a theme word (def.<key>), so a theme may reword it; the text must match how
+// the number is computed on its page.
+import { esc, html } from "./format.js";
+import { t, tf } from "./theme.js";
+
+const DEFS = {
+  // Experiment run.
+  best: () => t("def.best", "The subject with the highest final score: the mean of its scored runs over every benchmark and repeat."),
+  mean: () => t("def.mean", "The mean of the subjects' final scores, each subject counted once. The small figure is the change from the previous run of this experiment."),
+  cost: () => t("def.cost", "Total spend of the experiment run: what the subjects spent plus what the judges spent scoring them."),
+  failures: () => t("def.failures", "Runs that failed or timed out, out of all the runs in the experiment run."),
+  spread: () => t("def.spread", "How far the judges disagree: on each run, the highest judge score minus the lowest (0–100), averaged over the runs. Needs two or more judges."),
+  wall: () => t("def.wall", "Clock time from the start of the experiment run to its finish, with runs going at the given parallel."),
+  elapsed: () => t("def.elapsed", "Clock time since the experiment run started."),
+  live: () => t("def.live", "Runs finished out of all runs in the experiment run that is going now. Failed, timed-out and cancelled runs count as finished."),
+  subjFinal: () => t("def.subjFinal", "The subject's final score: the mean over its scored runs."),
+  subjChecks: () => t("def.subjChecks", "The mean checks score over the subject's runs: the weighted share of checks passed, 0–100."),
+  subjJudge: () => t("def.subjJudge", "The mean judge score over the subject's runs, 0–100."),
+  subjCost: () => t("def.subjCost", "What the subject spent over all its runs, without the judges' spend."),
+  tokOut: () => t("def.tokOut", "Output tokens per run, the mean over the subject's runs."),
+  timePerRun: () => t("def.timePerRun", "Agent time per run, the mean over the subject's runs. Checks and judging are not counted."),
+  judgeGap: () => t("def.judgeGap", "The highest judge score on this run minus the lowest (0–100)."),
+  // Home.
+  runs30: () => t("def.runs30", "Experiment runs started in the last 30 days, live ones included."),
+  agentRuns30: () => t("def.agentRuns30", "Runs (benchmark × subject × repeat) in the experiment runs started in the last 30 days."),
+  spend30: () => t("def.spend30", "Total spend of the experiment runs started in the last 30 days: subjects plus judges."),
+  expMean: () => t("def.expMean", "The mean of the subjects' final scores in the latest finished run of this experiment. The small figure is the change from the run before it."),
+  meanScore: () => t("def.meanScore", "The mean of the subjects' final scores in the experiment run, each subject counted once."),
+  bestRun: () => t("def.bestRun", "The subject with the highest final score in the experiment run."),
+  // Compare.
+  subjectDelta: () => t("def.subjectDelta", "This subject's final score in the newest run minus its score in the run before it."),
+  regressions: (v) => tf("def.regressions", "Benchmark × subject cells whose final score fell by {n} points or more from the run before to the newest run.", v),
+  // Runner.
+  planned: () => t("def.planned", "Runs the current selection will start: each selected test once per subject and repeat. Workflow tests count once per subject that plays their first role."),
+  estCost: () => t("def.estCost", "Expected spend of the selected runs: for each, the mean subject and judge cost of past runs of the same benchmark and subject. Runs with no past run add nothing."),
+  estWall: () => t("def.estWall", "Expected clock time: the summed mean time of past runs of each benchmark and subject, divided by the runs going at once."),
+  problems: () => t("def.problems", "Problems found when checking the experiment file. Any problem blocks the run."),
+  liveElapsed: () => t("def.liveElapsed", "Time in the run's current step; in setup, time since the run started."),
+  liveScore: () => t("def.liveScore", "The run's final score, 0–100."),
+  // Single run.
+  final: () => t("def.final", "This run's score, 0–100: the checks and judge scores weighted by the test's scoring. When one is missing, the other is the score."),
+  checks: () => t("def.checks", "The weighted share of checks that passed, 0–100."),
+  judge: () => t("def.judge", "The mean score of the judges that scored, 0–100. Each judge weights its rubric scores, with 1 as 0 and 5 as 100; ± is half the gap between the judges."),
+  duration: () => t("def.duration", "Agent time: the sum of the subject's steps. Checks and judging are not counted."),
+  runCost: () => t("def.runCost", "What this run cost: the subject's spend plus the judges' spend on it."),
+  tokens: () => t("def.tokens", "Input and output tokens the subject's harness reported, summed over its steps."),
+  stepDuration: () => t("def.stepDuration", "How long this step's subject ran."),
+  stepCost: () => t("def.stepCost", "What this step's subject spent."),
+  // Benchmark.
+  bmBest: () => t("def.bmBest", "The subject with the highest final score on this benchmark in the latest finished experiment run that ran it."),
+  bmMean: () => t("def.bmMean", "The mean of the subjects' final scores on this benchmark in the latest finished experiment run that ran it."),
+  bmRuns: () => t("def.bmRuns", "Runs of this benchmark over every experiment run so far. + live counts the experiment runs with it still going."),
+  bmHardest: () => t("def.bmHardest", "The rubric line with the lowest mean judge score (1–5) across subjects in the latest judged experiment run."),
+  bmPassRate: () => t("def.bmPassRate", "The share of runs that passed each check over this benchmark's history, averaged with the checks' weights."),
+  checkWeight: () => t("def.checkWeight", "The check's weight in the checks score."),
+  checkPassRate: () => t("def.checkPassRate", "The share of this benchmark's runs that passed the check."),
+  critWeight: () => t("def.critWeight", "The line's weight in each judge's score."),
+};
+
+/** The definition of a glossary key, in the active theme's words; "" when there is none. */
+export function def(key, vars = {}) {
+  return DEFS[key]?.(vars) ?? "";
+}
+
+/** A data-tip for a label: the label in bold, then its definition. `label` is plain text. */
+export function defTip(key, label, vars) {
+  const d = def(key, vars);
+  return d ? `<b>${esc(label)}</b><br><span class="tdef">${esc(d)}</span>` : "";
+}
+
+/** A label that shows its definition on hover, with the dotted hover cue. `label` is plain text. */
+export function defLabel(key, label, vars) {
+  const tip = defTip(key, label, vars);
+  return tip ? html`<span class="has-def" data-tip="${tip}">${label}</span>` : label;
+}
+
+/** A table header cell whose label shows its definition. */
+export function defTh(key, label, cls = "") {
+  return html`<th${cls ? html` class="${cls}"` : ""}>${defLabel(key, label)}</th>`;
+}

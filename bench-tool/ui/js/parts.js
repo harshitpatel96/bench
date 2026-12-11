@@ -1,16 +1,17 @@
 // Page pieces shared by the screens: header, stat strip, figure frame, collapsed detail, and the
 // small computations over a RunReport that several screens need.
-import { html, isNum, mean, money, raw } from "./format.js";
+import { bmName, esc, html, isNum, mean, money, raw } from "./format.js";
+import { defLabel } from "./glossary.js";
 import { t } from "./theme.js";
 
 export function header({ kicker, title, meta, takeaway }) {
   return html`<div class="kicker">${kicker}</div><h1>${title}</h1>${meta ? html`<div class="meta">${meta}</div>` : ""}${takeaway ? html`<div class="takeaway">${takeaway}</div>` : ""}`;
 }
 
-/** items: { k, v, small?, under?, cls?, style? } — v, small and under may be html``; under sits on its own line below v. */
+/** items: { k, def?, defVars?, v, small?, under?, cls?, style? } — v, small and under may be html``; under sits on its own line below v; def names the glossary entry k shows on hover (k is then plain text). */
 export function statline(items) {
   return html`<div class="statline">${items.filter(Boolean).map(
-    (s) => html`<span class="s"><span class="k">${s.k}</span><span class="v${s.cls ? ` ${s.cls}` : ""}"${s.style ? html` style="${s.style}"` : ""}>${s.v}${s.small ? html`<small> ${s.small}</small>` : ""}</span>${s.under ? html`<span class="u">${s.under}</span>` : ""}</span>`,
+    (s) => html`<span class="s"><span class="k">${s.def ? defLabel(s.def, s.k, s.defVars) : s.k}</span><span class="v${s.cls ? ` ${s.cls}` : ""}"${s.style ? html` style="${s.style}"` : ""}>${s.v}${s.small ? html`<small> ${s.small}</small>` : ""}</span>${s.under ? html`<span class="u">${s.under}</span>` : ""}</span>`,
   )}</div>`;
 }
 
@@ -114,4 +115,60 @@ export function tabbar(group, items, def, cls = "tabs", extra = "") {
 
 export function pane(group, id, def, body) {
   return html`<div class="tabpane${(tabs.get(group) ?? def) === id ? " active" : ""}" id="${id}" data-tabgroup="${group}">${body}</div>`;
+}
+
+/** "5: …" / "1: …" lines of a rubric guide; the Measures line is left out; anything else stays as a note. */
+export function guideParts(guide) {
+  const out = { five: [], one: [], other: [] };
+  for (const line of String(guide ?? "").split("\n").map((l) => l.trim()).filter(Boolean)) {
+    if (/^Measures:/.test(line)) continue;
+    const m = /^([1-5])\s*[:.)-]\s*(.*)$/.exec(line);
+    if (m?.[1] === "5") out.five.push(m[2]);
+    else if (m?.[1] === "1") out.one.push(m[2]);
+    else out.other.push(line);
+  }
+  return out;
+}
+
+/** Rubric descriptions by criterion id: id → Map(benchmark id → description or null), from rubrics records ({ benchmark id: rubric lines }). */
+export function rubricDefs(...rubrics) {
+  const by = new Map();
+  for (const rec of rubrics) {
+    for (const [bm, lines] of Object.entries(rec ?? {})) {
+      for (const c of lines ?? []) {
+        if (!by.has(c.id)) by.set(c.id, new Map());
+        if (!by.get(c.id).has(bm) || !by.get(c.id).get(bm)) by.get(c.id).set(bm, c.description ?? null);
+      }
+    }
+  }
+  return by;
+}
+
+/**
+ * The definition line of a criterion, as tooltip HTML. One text everywhere → that text; texts that
+ * differ by benchmark → up to three "benchmark: text" lines, then "+n more". With no description,
+ * the guide's 5 and 1 anchor lines when a guide is given; else "".
+ */
+export function critDef(defs, id, guide = null) {
+  const entries = [...(defs.get(id) ?? new Map())].filter(([, d]) => d);
+  const texts = [...new Set(entries.map(([, d]) => d))];
+  if (texts.length === 1) return `<span class="tdef">${esc(texts[0])}</span>`;
+  if (texts.length > 1) {
+    const lines = entries.slice(0, 3).map(([bm, d]) => `<b>${esc(bmName(bm))}</b>: ${esc(d)}`);
+    if (entries.length > 3) lines.push(`+${entries.length - 3} more`);
+    return `<span class="tdef">${lines.join("<br>")}</span>`;
+  }
+  const g = guideParts(guide);
+  const anchors = [...g.five.map((x) => `<b>5</b> ${esc(x)}`), ...g.one.map((x) => `<b>1</b> ${esc(x)}`)];
+  return anchors.length ? `<span class="tdef">${anchors.join("<br>")}</span>` : "";
+}
+
+/** A criterion's data-tip: its name, id and weight, then the definition line. */
+export function critTip(c, defLine) {
+  return [`<b>${esc(c.name ?? c.id)}</b> <span class="small">${esc(c.id)} · ${esc(weightLabel(c.weight))}</span>`, defLine].filter(Boolean).join("<br>");
+}
+
+/** A criterion label (plain text) that shows critTip on hover; dotted when it has a definition. */
+export function critLabel(c, defLine, label = c.id) {
+  return html`<span${defLine ? html` class="has-def"` : ""} data-tip="${critTip(c, defLine)}">${label}</span>`;
 }

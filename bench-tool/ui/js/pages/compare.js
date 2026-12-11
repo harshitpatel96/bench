@@ -4,7 +4,8 @@
 import { api } from "../api.js";
 import { divCell, divergingBars, dumbbells, matrix, slope } from "../charts.js";
 import { bmHref, bmName, color, count, esc, html, isNum, num, runHref, shortDate, signed, stampLabel, swatch, tip } from "../format.js";
-import { criterionRows, details, empty, fig, header, indexReport, progress, statline } from "../parts.js";
+import { critDef, critLabel, criterionRows, details, empty, fig, header, indexReport, progress, rubricDefs, statline } from "../parts.js";
+import { defLabel, defTh } from "../glossary.js";
 import { t, tf } from "../theme.js";
 
 const REGRESSION = -3;
@@ -26,7 +27,7 @@ function picker(main, ctx, rows, refs) {
   const draw = () => {
     const n = chosen.size;
     ctx.patch(html`${header({ kicker: t("cmp.kicker", "Compare"), title: t("cmp.pickTitle", "Pick the runs to compare"), meta: "two to four experiment runs · subjects join on their label, benchmarks on their id · deltas read the newest run minus the one before it", takeaway: n >= 2 ? html`<b>${count(n, "run")}</b> chosen.` : html`Choose <b>${2 - n}</b> more.` })}
-${rows.length ? html`<table class="bt picker" style="margin-top:22px"><thead><tr><th></th><th>Run</th><th>Started</th><th>Matrix</th><th class="num">Mean</th><th>Subjects</th><th>Status</th></tr></thead><tbody>${rows.map((r) => {
+${rows.length ? html`<table class="bt picker" style="margin-top:22px"><thead><tr><th></th><th>Run</th><th>Started</th><th>Matrix</th>${defTh("meanScore", "Mean", "num")}<th>Subjects</th><th>Status</th></tr></thead><tbody>${rows.map((r) => {
       const p = progress(r.counts);
       return html`<tr><td><input type="checkbox" data-ref="${r.ref}"${chosen.has(r.ref) ? " checked" : ""}${!chosen.has(r.ref) && n >= 4 ? " disabled" : ""}></td><td class="nowrap"><b>${r.experiment}</b><span class="small"> /${r.timestamp}</span></td><td class="small">${stampLabel(r.timestamp)}</td><td class="small">${r.benchmarks} bm × ${r.subjects.length} subj × ${r.repeats}</td><td class="num">${num(r.mean)}</td><td class="small">${r.subjects.map((s, i) => html`${i ? " · " : ""}${s.label}`)}</td><td class="small">${r.status === "running" ? html`<span class="live"></span>live ${p.finished}/${p.total}` : r.status}</td></tr>`;
     })}</tbody></table>
@@ -106,9 +107,9 @@ function page(reports) {
   const takeaway = bits.length ? html`${bits.map((b, i) => html`${i ? "; " : ""}${b}`)}.` : both.length ? html`Every shared subject is within half a point of ${tags[B]}.` : html`These runs share no scored subject, so there is nothing to subtract.`;
 
   const stats = statline([
-    ...deltas.map(({ l, d }) => ({ k: html`${swatch(l, info(l))}${l}`, v: signed(d), cls: d >= 3 ? "pos" : d <= REGRESSION ? "crim" : "" })),
+    ...deltas.map(({ l, d }) => ({ k: html`${swatch(l, info(l))}${defLabel("subjectDelta", l)}`, v: signed(d), cls: d >= 3 ? "pos" : d <= REGRESSION ? "crim" : "" })),
     ...labels.filter((l) => !both.includes(l)).map((l) => ({ k: html`${swatch(l, info(l))}${l}`, v: html`<span class="muted">—</span>`, small: isNum(score(L, l)) ? `only ${tags[L]}` : isNum(score(B, l)) ? `not in ${tags[L]}` : "no score" })),
-    { k: tf("stat.regressions", "Regressions ≤ {n}", { n: REGRESSION }), v: regressions.length ? html`<span class="crim">${regressions.length}</span>` : "0", small: regressions.length ? (regSubjects.length === 1 ? `all ${regSubjects[0]}` : count(regSubjects.length, "subject")) : "" },
+    { k: tf("stat.regressions", "Regressions ≤ {n}", { n: REGRESSION }), def: "regressions", defVars: { n: -REGRESSION }, v: regressions.length ? html`<span class="crim">${regressions.length}</span>` : "0", small: regressions.length ? (regSubjects.length === 1 ? `all ${regSubjects[0]}` : count(regSubjects.length, "subject")) : "" },
   ]);
 
   // Fig 1 — slope.
@@ -157,6 +158,7 @@ function page(reports) {
   const critB = base.criteria ?? [];
   const critRowsAll = criterionRows([...critL, ...critB]);
   const cc = (list, id, l) => list.find((c) => c.criterion === id && c.subject === l && isNum(c.mean)) ?? null;
+  const defs = rubricDefs(last.rubrics, base.rubrics);
   const pts = (m) => ((m - 1) / 4) * 100;
   const dvals = [];
   for (const r of critRowsAll) for (const l of labels) {
@@ -169,13 +171,13 @@ function page(reports) {
   const critMx = matrix(
     labels.map((l) => html`${swatch(l, info(l))}${l}`),
     usedCrit.map((r) => ({
-      head: html`${r.id}`,
+      head: critLabel(r, critDef(defs, r.id)),
       cells: labels.map((l) => {
         const a = cc(critB, r.id, l);
         const b = cc(critL, r.id, l);
         if (!a || !b) return null;
         const d = pts(b.mean) - pts(a.mean);
-        return { value: signed(d, 0), sub: `${Math.round(pts(a.mean))}→${Math.round(pts(b.mean))}`, style: divCell(d / dom), tip: tip(l, info(l), `${esc(r.name)} (${esc(r.id)}): ${tags[B]} ${Math.round(pts(a.mean))} → ${tags[L]} ${Math.round(pts(b.mean))} (<b>${signed(d, 0)}</b>)`, "click for the run"), href: b.runs[0] ? runHref(last.ref, b.runs[0]) : null };
+        return { value: signed(d, 0), sub: `${Math.round(pts(a.mean))}→${Math.round(pts(b.mean))}`, style: divCell(d / dom), tip: tip(l, info(l), `${esc(r.name)} (${esc(r.id)}): ${tags[B]} ${Math.round(pts(a.mean))} → ${tags[L]} ${Math.round(pts(b.mean))} (<b>${signed(d, 0)}</b>)`, critDef(defs, r.id), "click for the run"), href: b.runs[0] ? runHref(last.ref, b.runs[0]) : null };
       }),
     })),
   );

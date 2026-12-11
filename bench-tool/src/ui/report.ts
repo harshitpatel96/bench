@@ -402,7 +402,7 @@ export function runDetail(s: Summary, rec: RunRecord, tests: ResolvedTest[], fil
       summary: j.summary,
       criteria: rubric.map((c) => {
         const got = j.criteria.find((x) => x.id === c.id);
-        return { id: c.id, name: c.name, weight: c.weight, score: got?.score ?? null, rationale: got?.rationale ?? "" };
+        return { id: c.id, name: c.name, weight: c.weight, description: c.description ?? null, score: got?.score ?? null, rationale: got?.rationale ?? "" };
       }),
     })),
     cell_mean: s.cells.find((c) => c.benchmark === rec.benchmark && c.subject === rec.subject)?.score ?? null,

@@ -15,6 +15,9 @@ svg a text:hover{fill:var(--accent)}
  box-shadow:5px 5px 0 var(--shadow);padding:8px 12px;max-width:340px;pointer-events:none;
  font:12.5px/1.5 var(--font-sans);color:var(--ink);border-radius:var(--radius)}
 .tip b{font-weight:700}
+.tip .tdef{display:inline-block;margin-top:2px;color:var(--muted);font-size:12px;line-height:1.45}
+.has-def{text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:3px;
+ text-decoration-color:color-mix(in srgb,currentColor 55%,transparent)}
 .sheet{max-width:1320px;margin:0 auto;padding:26px 46px 70px}
 .masthead{display:flex;align-items:baseline;gap:16px;border-bottom:var(--masthead-rule);box-shadow:var(--masthead-shadow);padding-bottom:9px}
 .masthead .t{font-size:23px;font-weight:var(--brand-weight);font-family:var(--font-display);font-style:var(--h1-style)}

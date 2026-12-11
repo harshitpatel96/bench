@@ -155,16 +155,23 @@ const FENCE_RE = /^\s*(```|~~~)/;
 const RUBRIC_HEADING_RE = /^##(?!#)\s*(.*?)\s*#*\s*$/;
 const RUBRIC_LINE_RE = /^([^:\s]+)\s*:\s*(.+?)(?:\s*\(\s*weight\s+([^)]*?)\s*\))?$/i;
 
+const MEASURES_RE = /^\s*Measures:\s*(.*?)\s*$/;
+
 /**
  * Parses rubric.md: each `## <id>: <name> (weight <n>)` heading is one rubric line, and the
  * text under it, up to the next `#` or `##` heading, is its guide. Headings inside fenced
- * code blocks do not count. A heading without `(weight <n>)` weighs 1.
+ * code blocks do not count. A heading without `(weight <n>)` weighs 1. An optional
+ * `Measures: <one sentence>` line, the first non-blank line under the heading, is its
+ * description; it stays in the guide too, so the judge sees it. A `Measures:` line
+ * anywhere else is a problem.
  */
 export function parseRubric(text: string, problems: Problems, where = "rubric.md"): Criterion[] {
   const criteria: Criterion[] = [];
   let current: Criterion | null = null;
   let guide: string[] = [];
   let fence: string | null = null;
+  const misplaced = (line: number) =>
+    problems.add(`${where}:${line}`, '"Measures:" must be the first line under its "## <id>: <name>" heading, before the score lines');
   const close = () => {
     if (current) current.guide = guide.join("\n").trim();
     current = null;
@@ -186,13 +193,19 @@ export function parseRubric(text: string, problems: Problems, where = "rubric.md
       else if (criteria.some((c) => c.id === id)) problems.add(`${where}:${i + 1}`, `rubric id "${id}" is used twice`);
       const weight = w === undefined ? 1 : Number(w);
       if (!Number.isFinite(weight) || weight <= 0) problems.add(`${where}:${i + 1}`, `weight "${w}" must be a number greater than 0`);
-      current = { id, name: name.trim(), weight: Number.isFinite(weight) && weight > 0 ? weight : 1, guide: "" };
+      current = { id, name: name.trim(), weight: Number.isFinite(weight) && weight > 0 ? weight : 1, description: null, guide: "" };
       criteria.push(current);
       return;
     }
     if (fence === null && !f && /^#(?!#)/.test(line)) {
       close();
       return;
+    }
+    const measures = fence === null && !f ? MEASURES_RE.exec(line) : null;
+    if (measures) {
+      if (!current || guide.some((g) => g.trim() !== "")) misplaced(i + 1);
+      else if (!measures[1]) problems.add(`${where}:${i + 1}`, '"Measures:" needs one sentence after it');
+      else current.description = measures[1];
     }
     if (current) guide.push(line);
   });

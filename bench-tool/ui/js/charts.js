@@ -360,7 +360,7 @@ export function anatomy(p, ticks, { width = 560 } = {}) {
   return svg(width, h, out);
 }
 
-/** Per-criterion judge scores, 1–5. rows: { name, weight, marks: [{ judge, score, tip, title }] } */
+/** Per-criterion judge scores, 1–5. rows: { name, weight, tip?, def?, marks: [{ judge, score, tip, title }] } — tip shows on the name, dotted when def. */
 export function dotPairs(rows, { width = 560, labelW = 178 } = {}) {
   const x0 = labelW + 12;
   const x1 = width - 40;
@@ -371,7 +371,7 @@ export function dotPairs(rows, { width = 560, labelW = 178 } = {}) {
   for (const t of [1, 2, 3, 4, 5]) out.push(vline(sx(t), 18, h - 8), text(sx(t), 12, t, { anchor: "middle", size: 11.5 }));
   rows.forEach((r, i) => {
     const cy = 42 + i * pitch;
-    out.push(text(labelW, cy + 1, r.name, { anchor: "end", size: 13.5, cls: "c-serif" }));
+    out.push(text(labelW, cy + 1, r.name, { anchor: "end", size: 13.5, cls: r.def ? "c-serif has-def" : "c-serif", extra: r.tip ? html` data-tip="${r.tip}"` : "" }));
     out.push(text(labelW, cy + 14, `WEIGHT ${r.weight}`, { anchor: "end", size: 10.5 }));
     const vs = r.marks.filter((m) => isNum(m.score));
     if (vs.length > 1) {

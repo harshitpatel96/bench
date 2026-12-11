@@ -2,9 +2,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type ResultEntry, type Summary, type SummaryRun, criterionMeans } from "../results";
+import { type ResultEntry, type Summary, type SummaryRun, criterionMeans, fillDescriptions } from "../results";
 import type { JudgeResult, RunRecord } from "../types";
-import { benchmarkCriteria, criterionCells, estimateRuns, isBenchRun, pastRuns, resultRow, resultStatus, runReport } from "./report";
+import { benchmarkCriteria, criterionCells, estimateRuns, isBenchRun, pastRuns, resultRow, resultStatus, runDetail, runReport } from "./report";
 
 const A = "coding/easy/a";
 const B = "docs/hard/b";
@@ -57,8 +57,8 @@ const summary: Summary = {
   benchmarks: [{ id: A, title: "a", ...nullMean }, { id: B, title: "b", ...nullMean }],
   cells: [],
   rubrics: {
-    [A]: [{ id: "correctness", name: "Correct", weight: 3 }, { id: "tests", name: "Tests", weight: 2 }],
-    [B]: [{ id: "correctness", name: "Correctness", weight: 1 }],
+    [A]: [{ id: "correctness", name: "Correct", weight: 3, description: "Whether the result is right." }, { id: "tests", name: "Tests", weight: 2, description: null }],
+    [B]: [{ id: "correctness", name: "Correctness", weight: 1, description: null }],
   },
   runs: fixture.map((f) => f.run),
 };
@@ -122,6 +122,31 @@ describe("criterion cells", () => {
     expect(r.pid).toBeNull();
     expect(r.subject_info.s1.env).toEqual(["SECRET"]);
     expect(JSON.stringify(r)).not.toContain('"v"');
+    expect(r.rubrics[A][0].description).toBe("Whether the result is right.");
+  });
+
+  test("run detail criteria carry the rubric description", () => {
+    const d = runDetail(summary, fixture[0].rec, [], []);
+    expect(d.judge_details[0].criteria.map((c) => [c.id, c.description])).toEqual([["correctness", "Whether the result is right."], ["tests", null]]);
+  });
+});
+
+describe("rubric descriptions of old summaries", () => {
+  const old = { ...summary, rubrics: { [A]: [{ id: "correctness", name: "Correct", weight: 3 }, { id: "gone", name: "Gone", weight: 1 }], [B]: [{ id: "correctness", name: "C", weight: 1, description: null }], "x/y/z": [{ id: "a", name: "A", weight: 1 }] } } as unknown as Summary;
+  const catalog = [
+    { id: A, rubric: [{ id: "correctness", name: "Correct", weight: 3, description: "From the catalog.", guide: "" }] },
+    { id: B, rubric: [{ id: "correctness", name: "C", weight: 1, description: "Newer text.", guide: "" }] },
+  ];
+
+  test("fills a missing description from the catalog when the benchmark and id still exist, else null", () => {
+    const s = fillDescriptions(old, catalog);
+    expect(s.rubrics[A].map((c) => c.description)).toEqual(["From the catalog.", null]);
+    expect(s.rubrics["x/y/z"][0].description).toBeNull();
+  });
+
+  test("keeps a recorded description, null included", () => {
+    expect(fillDescriptions(old, catalog).rubrics[B][0].description).toBeNull();
+    expect(fillDescriptions(summary, catalog).rubrics[A][0].description).toBe("Whether the result is right.");
   });
 });
 

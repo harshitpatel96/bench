@@ -4,7 +4,8 @@
 import { api } from "../api.js";
 import { matrix, seqCell, slope } from "../charts.js";
 import { color, count, esc, html, isNum, levelMark, levelName, mean, num, raw, runHref, shortDate, signed, stampLabel, swatch, tip } from "../format.js";
-import { criterionRows, details, empty, fig, header, statline, weightLabel } from "../parts.js";
+import { critDef, critLabel, criterionRows, details, empty, fig, guideParts, header, rubricDefs, statline, weightLabel } from "../parts.js";
+import { defTh } from "../glossary.js";
 import { t } from "../theme.js";
 
 export async function render(main, ctx) {
@@ -21,18 +22,6 @@ function textOf(htmlStr) {
   const d = document.createElement("div");
   d.innerHTML = htmlStr;
   return d.textContent.trim();
-}
-
-/** "5: …" / "1: …" lines of a rubric guide; anything else stays as a note. */
-function guideParts(guide) {
-  const out = { five: [], one: [], other: [] };
-  for (const line of String(guide ?? "").split("\n").map((l) => l.trim()).filter(Boolean)) {
-    const m = /^([1-5])\s*[:.)-]\s*(.*)$/.exec(line);
-    if (m?.[1] === "5") out.five.push(m[2]);
-    else if (m?.[1] === "1") out.one.push(m[2]);
-    else out.other.push(line);
-  }
-  return out;
 }
 
 const SECTION_ROLE = [
@@ -77,12 +66,14 @@ function page(bm, rows) {
   const rates = bm.checks.map((c) => ({ w: c.weight, r: bm.check_pass_rate?.[c.id] })).filter((x) => isNum(x.r));
   const wsum = rates.reduce((a, x) => a + x.w, 0);
   const passRate = wsum ? rates.reduce((a, x) => a + x.w * x.r, 0) / wsum : null;
+  const defs = rubricDefs({ [bm.id]: bm.rubric ?? [] });
+  const cdef = (id) => critDef(defs, id, bm.rubric?.find((c) => c.id === id)?.guide);
   const stats = statline([
-    { k: t("stat.best", "Best subject"), v: best ? html`${swatch(best.label, info(best.label))}${best.label}` : "—", small: best ? num(best.score, 0) : "" },
-    { k: t("bm.mean", "Mean across subjects"), v: num(mean((latest?.subjects ?? []).map((s) => s.score))), small: latest ? shortDate(latest.timestamp) : "" },
-    { k: t("bm.runs", "Runs so far"), v: runsSoFar, small: liveRows.length ? `+ ${liveRows.length} live` : "" },
-    { k: t("bm.hardest", "Hardest criterion"), v: critMeans[0] ? critMeans[0].r.id : "—", small: critMeans[0] ? `${critMeans[0].m.toFixed(1)}/5 mean` : "", style: critMeans[0] ? "font-size:19px" : "" },
-    { k: t("bm.passRate", "Check pass rate"), v: isNum(passRate) ? `${Math.round(passRate * 100)}%` : "—", small: isNum(passRate) ? "weighted" : "" },
+    { k: t("stat.best", "Best subject"), def: "bmBest", v: best ? html`${swatch(best.label, info(best.label))}${best.label}` : "—", small: best ? num(best.score, 0) : "" },
+    { k: t("bm.mean", "Mean across subjects"), def: "bmMean", v: num(mean((latest?.subjects ?? []).map((s) => s.score))), small: latest ? shortDate(latest.timestamp) : "" },
+    { k: t("bm.runs", "Runs so far"), def: "bmRuns", v: runsSoFar, small: liveRows.length ? `+ ${liveRows.length} live` : "" },
+    { k: t("bm.hardest", "Hardest criterion"), def: "bmHardest", v: critMeans[0] ? critLabel(critMeans[0].r, cdef(critMeans[0].r.id)) : "—", small: critMeans[0] ? `${critMeans[0].m.toFixed(1)}/5 mean` : "", style: critMeans[0] ? "font-size:19px" : "" },
+    { k: t("bm.passRate", "Check pass rate"), def: "bmPassRate", v: isNum(passRate) ? `${Math.round(passRate * 100)}%` : "—", small: isNum(passRate) ? "weighted" : "" },
   ]);
 
   // What it tests.
@@ -109,7 +100,7 @@ ${others.map((s) => html`<div class="figtitle" style="margin-top:22px">${s.headi
     ...(bm.validate && bm.validate.start_must_fail === false ? [["Validate", "the untouched start may pass every check"]] : []),
   ];
   const checks = bm.checks.length
-    ? html`<table class="bt" style="margin-top:8px"><thead><tr><th>Check</th><th class="num">W</th><th>Command</th><th class="num">Timeout</th><th class="num">Pass rate</th></tr></thead><tbody>${bm.checks.map((c) => {
+    ? html`<table class="bt" style="margin-top:8px"><thead><tr><th>Check</th>${defTh("checkWeight", "W", "num")}<th>Command</th><th class="num">Timeout</th>${defTh("checkPassRate", "Pass rate", "num")}</tr></thead><tbody>${bm.checks.map((c) => {
         const r = bm.check_pass_rate?.[c.id];
         const first = c.run.split("\n")[0];
         return html`<tr><td><b>${c.id}</b><br><span class="small">${c.name}</span></td><td class="num">${c.weight}</td><td><span class="mono" title="${c.run}">${first}${c.run.includes("\n") ? " …" : ""}</span></td><td class="num small">${c.timeout_sec}s</td><td class="num">${isNum(r) ? `${Math.round(r * 100)}%` : html`<span class="muted">—</span>`}</td></tr>`;
@@ -128,9 +119,9 @@ ${others.map((s) => html`<div class="figtitle" style="margin-top:22px">${s.headi
     title: t("bm.fig1", "The rubric"),
     sub: "rubric.md · the judge scores each line 1–5, weighted",
     body: bm.rubric?.length
-      ? html`<table class="bt"><thead><tr><th>Criterion</th><th class="num">Weight</th><th>What a 5 looks like</th><th>What a 1 looks like</th></tr></thead><tbody>${bm.rubric.map((c) => {
+      ? html`<table class="bt"><thead><tr><th>Criterion</th>${defTh("critWeight", "Weight", "num")}<th>What a 5 looks like</th><th>What a 1 looks like</th></tr></thead><tbody>${bm.rubric.map((c) => {
           const g = guideParts(c.guide);
-          return html`<tr><td style="white-space:nowrap"><b>${c.id}</b><br><span class="small">${c.name}</span></td><td class="num">${c.weight}</td><td style="white-space:normal"><span class="small">${g.five.length ? html`<b class="pos">5</b> ${g.five.join(" ")}` : html`<span class="muted">—</span>`}</span></td><td style="white-space:normal"><span class="small">${g.one.length ? html`<b class="neg">1</b> ${g.one.join(" ")}` : html`<span class="muted">—</span>`}${g.other.length ? html`<br>${g.other.join(" ")}` : ""}</span></td></tr>`;
+          return html`<tr><td style="white-space:normal;min-width:200px;max-width:300px"><b style="white-space:nowrap">${critLabel(c, cdef(c.id))}</b><br><span class="small">${c.name}</span>${c.description ? html`<div class="small" style="margin-top:4px">${c.description}</div>` : ""}</td><td class="num">${c.weight}</td><td style="white-space:normal"><span class="small">${g.five.length ? html`<b class="pos">5</b> ${g.five.join(" ")}` : html`<span class="muted">—</span>`}</span></td><td style="white-space:normal"><span class="small">${g.one.length ? html`<b class="neg">1</b> ${g.one.join(" ")}` : html`<span class="muted">—</span>`}${g.other.length ? html`<br>${g.other.join(" ")}` : ""}</span></td></tr>`;
         })}</tbody></table>`
       : empty("This benchmark has no rubric: checks alone score it."),
   });
@@ -161,14 +152,14 @@ ${others.map((s) => html`<div class="figtitle" style="margin-top:22px">${s.headi
   const critMx = matrix(
     cellLabels.map((l) => html`${swatch(l, info(l))}${l}`),
     critRows.map((r) => ({
-      head: html`${r.id} <span class="small">${weightLabel(r.weight)}</span>`,
+      head: html`${critLabel(r, cdef(r.id))} <span class="small">${weightLabel(r.weight)}</span>`,
       cells: cellLabels.map((l) => {
         const c = crit.find((x) => x.criterion === r.id && x.subject === l);
         if (!c) return null;
         const href = c.runs[0] && latest ? runHref(latest.ref, c.runs[0]) : null;
-        if (!isNum(c.mean)) return { value: "·", cls: "wait", tip: tip(l, info(l), `${esc(r.id)}: not judged`), href };
+        if (!isNum(c.mean)) return { value: "·", cls: "wait", tip: tip(l, info(l), `${esc(r.id)}: not judged`, cdef(r.id)), href };
         const js = Object.entries(c.judges ?? {}).filter(([, v]) => isNum(v));
-        return { value: c.mean.toFixed(1), sub: isNum(c.spread) ? `±${(c.spread / 2).toFixed(1)}` : "", style: seqCell((c.mean - 1) / 4), tip: tip(l, info(l), `${esc(r.id)}: <b>${c.mean.toFixed(1)}</b>/5${isNum(c.spread) ? ` ±${(c.spread / 2).toFixed(1)}` : ""} on this benchmark`, js.map(([k, v]) => `${esc(k)} ${v.toFixed(1)}`).join(" · "), "click for the run"), href };
+        return { value: c.mean.toFixed(1), sub: isNum(c.spread) ? `±${(c.spread / 2).toFixed(1)}` : "", style: seqCell((c.mean - 1) / 4), tip: tip(l, info(l), `${esc(r.id)}: <b>${c.mean.toFixed(1)}</b>/5${isNum(c.spread) ? ` ±${(c.spread / 2).toFixed(1)}` : ""} on this benchmark`, js.map(([k, v]) => `${esc(k)} ${v.toFixed(1)}`).join(" · "), cdef(r.id), "click for the run"), href };
       }),
     })),
   );

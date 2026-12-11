@@ -20,6 +20,8 @@ export interface Criterion {
   id: string;
   name: string;
   weight: number;
+  /** The `Measures:` line under the heading: one sentence on what the line measures. Null without one. */
+  description: string | null;
   /** The text under the heading: what a 5 and a 1 look like. */
   guide: string;
 }

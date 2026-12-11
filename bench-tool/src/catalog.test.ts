@@ -55,6 +55,32 @@ describe("parseRubric", () => {
     expect(parseRubric("# Rubric\n\nNothing here.\n", p)).toEqual([]);
     expect(p.list).toEqual(["rubric.md: needs at least one `## <id>: <name> (weight <n>)` heading"]);
   });
+
+  test("reads the Measures line into description and keeps it in the guide", () => {
+    const p = new Problems();
+    const rubric = parseRubric(["## a: A (weight 2)", "", "Measures: whether the fix removes the cause.", "5: one place.", "1: special cases."].join("\n"), p);
+    expect(p.list).toEqual([]);
+    expect(rubric[0].description).toBe("whether the fix removes the cause.");
+    expect(rubric[0].guide).toBe("Measures: whether the fix removes the cause.\n5: one place.\n1: special cases.");
+  });
+
+  test("description is null without a Measures line", () => {
+    const p = new Problems();
+    const rubric = parseRubric(["## a: A", "5: good.", "## b: B"].join("\n"), p);
+    expect(p.list).toEqual([]);
+    expect(rubric.map((c) => c.description)).toEqual([null, null]);
+  });
+
+  test("reports a misplaced or empty Measures line with its line number", () => {
+    const p = new Problems();
+    const rubric = parseRubric(
+      ["Measures: before any heading.", "## a: A", "5: good.", "Measures: after the score lines.", "## b: B", "Measures:", "## c: C", "Measures: first.", "Measures: second.", "```", "Measures: in a fence is text.", "```"].join("\n"),
+      p,
+    );
+    const misplaced = '"Measures:" must be the first line under its "## <id>: <name>" heading, before the score lines';
+    expect(p.list).toEqual([`rubric.md:1: ${misplaced}`, `rubric.md:4: ${misplaced}`, 'rubric.md:6: "Measures:" needs one sentence after it', `rubric.md:9: ${misplaced}`]);
+    expect(rubric.map((c) => c.description)).toEqual([null, null, "first."]);
+  });
 });
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bench-catalog-test-"));

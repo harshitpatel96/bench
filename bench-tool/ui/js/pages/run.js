@@ -3,7 +3,8 @@
 import { api } from "../api.js";
 import { anatomy, dotPairs, judgeLegend } from "../charts.js";
 import { bmHref, bmName, color, count, duration, esc, html, isNum, isoLocal, money, num, runHref, sum, swatch, tip, tokens } from "../format.js";
-import { costStat, details, empty, fig, header, pane, statline, tabbar } from "../parts.js";
+import { costStat, critDef, critLabel, critTip, details, empty, fig, header, pane, rubricDefs, statline, tabbar } from "../parts.js";
+import { defTh } from "../glossary.js";
 import { slot, t } from "../theme.js";
 
 const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
@@ -180,12 +181,12 @@ function page(ref, d) {
 
   const judgeCost = sum((rec.judges ?? []).map((j) => j.cost_usd));
   const stats = statline([
-    { k: t("run.final", "Final score"), v: failed ? html`<span class="crim">✗</span>` : num(rec.score), small: failed ? t(`status.${rec.status}`, rec.status) : "" },
-    { k: "Checks", v: num(rec.checks_score, 0), small: rec.checks.length ? "weighted pass" : "none" },
-    { k: jd.length > 1 ? t("stat.panel", "Judge panel") : t("word.Judge", "Judge"), v: num(rec.judge_score), small: isNum(rec.judge_spread) ? `± ${num(rec.judge_spread / 2)}` : "" },
-    { k: t("run.duration", "Duration"), v: duration(rec.duration_ms) },
-    costStat(t("stat.cost", "Cost"), isNum(rec.cost_usd) || isNum(judgeCost) ? (rec.cost_usd ?? 0) + (judgeCost ?? 0) : null, rec.cost_usd, judgeCost, t("word.subject", "subject")),
-    { k: t("run.tokens", "Tokens"), v: html`${tokens(rec.input_tokens)}<small> in · </small>${tokens(rec.output_tokens)}<small> out</small>` },
+    { k: t("run.final", "Final score"), def: "final", v: failed ? html`<span class="crim">✗</span>` : num(rec.score), small: failed ? t(`status.${rec.status}`, rec.status) : "" },
+    { k: "Checks", def: "checks", v: num(rec.checks_score, 0), small: rec.checks.length ? "weighted pass" : "none" },
+    { k: jd.length > 1 ? t("stat.panel", "Judge panel") : t("word.Judge", "Judge"), def: "judge", v: num(rec.judge_score), small: isNum(rec.judge_spread) ? `± ${num(rec.judge_spread / 2)}` : "" },
+    { k: t("run.duration", "Duration"), def: "duration", v: duration(rec.duration_ms) },
+    { ...costStat(t("stat.cost", "Cost"), isNum(rec.cost_usd) || isNum(judgeCost) ? (rec.cost_usd ?? 0) + (judgeCost ?? 0) : null, rec.cost_usd, judgeCost, t("word.subject", "subject")), def: "runCost" },
+    { k: t("run.tokens", "Tokens"), def: "tokens", v: html`${tokens(rec.input_tokens)}<small> in · </small>${tokens(rec.output_tokens)}<small> out</small>` },
   ]);
 
   // Fig 1 — score anatomy.
@@ -209,10 +210,13 @@ function page(ref, d) {
   // Fig 2 — judges per criterion.
   const legend = jd.map((j, i) => html`${i ? " · " : ""}${judgeLegend(i)} ${j.label}`);
   const crits = jd[0]?.criteria ?? [];
+  // Definitions: the run's rubric lines, then the benchmark's (with guides for lines without one).
+  const defs = rubricDefs({ [rec.benchmark]: [...jd.flatMap((j) => j.criteria), ...(bm?.rubric ?? [])] });
+  const cdef = (c) => critDef(defs, c.id, bm?.rubric?.find((x) => x.id === c.id)?.guide);
   const judgeTip = (j, extra) => `<b>${esc(j.label)}</b> — ${esc([j.harness, j.model ?? judgesMeta.get(j.label)?.model].filter(Boolean).join(" · "))}<br>${extra}`;
-  const pairRows = crits.map((c) => ({ name: c.id, weight: c.weight, marks: jd.map((j, ji) => {
+  const pairRows = crits.map((c) => ({ name: c.id, weight: c.weight, def: !!cdef(c), tip: critTip(c, cdef(c)), marks: jd.map((j, ji) => {
     const s = j.criteria.find((x) => x.id === c.id)?.score ?? null;
-    return { judge: ji, score: s, tip: judgeTip(j, `${esc(c.id)}: ${num(s, 0)}/5`), title: `${j.label}: ${num(s, 0)}/5` };
+    return { judge: ji, score: s, tip: [judgeTip(j, `${esc(c.id)}: ${num(s, 0)}/5`), cdef(c)].filter(Boolean).join("<br>"), title: `${j.label}: ${num(s, 0)}/5` };
   }) }));
   // Judges with no criterion score (their judging failed) are named, not silently dropped.
   const silent = jd.filter((j) => !j.criteria.some((c) => isNum(c.score)));
@@ -250,7 +254,7 @@ function page(ref, d) {
     sub: jd.length ? html`${jd.length > 1 ? "Panel mean" : "Judge score"} ${num(rec.judge_score)}${isNum(rec.judge_spread) ? html` · spread ±${num(rec.judge_spread / 2)}` : ""}` : "",
     span: 6,
     body: jd.length
-      ? html`<table class="bt"><thead><tr><th>Criterion</th>${jd.map((j) => html`<th data-tip="${judgeTip(j, `judge score ${num(j.score)}`)}">${j.label} → ${num(j.score)}</th>`)}</tr></thead><tbody>${crits.map((c) => html`<tr><td style="white-space:nowrap"><b>${c.id}</b> <span class="small">w${c.weight}</span></td>${jd.map((j) => {
+      ? html`<table class="bt"><thead><tr><th>Criterion</th>${jd.map((j) => html`<th data-tip="${judgeTip(j, `judge score ${num(j.score)}`)}">${j.label} → ${num(j.score)}</th>`)}</tr></thead><tbody>${crits.map((c) => html`<tr><td style="white-space:nowrap"><b>${critLabel(c, cdef(c))}</b> <span class="small">w${c.weight}</span></td>${jd.map((j) => {
           const x = j.criteria.find((y) => y.id === c.id);
           return html`<td style="white-space:normal">${isNum(x?.score) ? html`<b>${x.score}/5</b> ` : html`<span class="muted">—</span> `}<span class="small">${x?.rationale ?? ""}</span></td>`;
         })}</tr>`)}<tr><td><b>summary</b></td>${jd.map((j) => html`<td style="white-space:normal"><span class="small">${j.summary || (judgeError(j.label) ? html`<span class="neg">failed:</span> ${judgeError(j.label).split("\n")[0].slice(0, 200)}` : "—")}</span></td>`)}</tr></tbody></table>`
@@ -280,7 +284,7 @@ ${pane("m", "p5", "p1", fileList)}
 </div>`;
 
   const steps = rec.steps?.length > 1
-    ? details("steps", `Steps — ${rec.steps.length} subject invocations`, html`<table class="bt"><thead><tr><th>Step</th><th>Role</th><th>Subject</th><th class="num">Exit</th><th class="num">Duration</th><th class="num">Cost</th></tr></thead><tbody>${rec.steps.map((s) => html`<tr><td>${s.step}</td><td>${s.role}</td><td>${swatch(s.label, rep.subject_info?.[s.label])}${s.label} <span class="small">${[s.harness, s.model].filter(Boolean).join(" · ")}</span></td><td class="num">${s.timed_out ? html`<span class="bad">timeout</span>` : s.exit_code ?? "—"}</td><td class="num">${duration(s.duration_ms)}</td><td class="num">${money(s.cost_usd)}</td></tr>`)}</tbody></table>`)
+    ? details("steps", `Steps — ${rec.steps.length} subject invocations`, html`<table class="bt"><thead><tr><th>Step</th><th>Role</th><th>Subject</th><th class="num">Exit</th>${defTh("stepDuration", "Duration", "num")}${defTh("stepCost", "Cost", "num")}</tr></thead><tbody>${rec.steps.map((s) => html`<tr><td>${s.step}</td><td>${s.role}</td><td>${swatch(s.label, rep.subject_info?.[s.label])}${s.label} <span class="small">${[s.harness, s.model].filter(Boolean).join(" · ")}</span></td><td class="num">${s.timed_out ? html`<span class="bad">timeout</span>` : s.exit_code ?? "—"}</td><td class="num">${duration(s.duration_ms)}</td><td class="num">${money(s.cost_usd)}</td></tr>`)}</tbody></table>`)
     : "";
 
   return html`${header({ kicker: html`${t("run.kicker", "Single run")} · <a href="/e/${ref}">${ref}</a>`, title, meta, takeaway })}${stats}

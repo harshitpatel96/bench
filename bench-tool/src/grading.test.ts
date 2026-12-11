@@ -17,7 +17,7 @@ const subject: Subject = {
 const benchmark: Benchmark = {
   id: "coding/easy/csv-bug", area: "coding", level: "easy", name: "csv-bug", dir: "/x", title: "Fix the CSV bug", tags: [], timeout_sec: 60,
   workspace: [], setup: [], outputs: ["NOTES.md"], steps: [{ role: "agent", prompt: "prompts/prompt.md", text: "Fix the importer; compute totals." }],
-  checks: [], image: null, start_must_fail: true, rubric: [{ id: "fix", name: "Fixes the bug", weight: 1, guide: "5: fixed." }], judge_notes: "The BOM is the trap.",
+  checks: [], image: null, start_must_fail: true, rubric: [{ id: "fix", name: "Fixes the bug", weight: 1, description: null, guide: "5: fixed." }], judge_notes: "The BOM is the trap.",
 };
 
 describe("blind judge prompt", () => {

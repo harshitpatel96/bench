@@ -74,16 +74,18 @@ sandbox:         # used when an experiment runs this benchmark in Docker
 
 ### rubric.md
 
-Each `##` heading is one rubric line: `## <id>: <name> (weight <n>)`. The text under it tells the judge what a 5 and a 1 look like. The judge scores each line from 1 to 5.
+Each `##` heading is one rubric line: `## <id>: <name> (weight <n>)`. Under it, a `Measures:` line says in one sentence what the line measures; the UI shows it when you hover the criterion anywhere. The score lines after it tell the judge what a 5 and a 1 look like. The judge scores each line from 1 to 5 and sees the whole text.
 
 ```markdown
 # Rubric
 
 ## root-cause: Fixes the cause, not the symptom (weight 3)
+Measures: whether the fix removes the reason the import fails, rather than patching each reported input.
 5: the parser handles quoted fields and the BOM in one place, with no special cases per bug report.
 1: patches each reported input separately, or breaks valid files.
 
 ## regression-test: Adds a regression test (weight 1)
+Measures: whether each reported bug gets a test that would have caught it.
 5: a test for each reported bug that fails before the fix.
 1: no new test.
 ```

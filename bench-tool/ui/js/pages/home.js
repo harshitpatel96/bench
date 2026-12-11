@@ -3,6 +3,7 @@ import { api } from "../api.js";
 import { leaderboard, slope, sparkline } from "../charts.js";
 import { color, count, duration, esc, hhmm, html, isNum, money, num, shortDate, signed, stampDate, stampLabel, sum, swatch, tip } from "../format.js";
 import { costStat, details, empty, eta, fig, header, progress, statline } from "../parts.js";
+import { defTh } from "../glossary.js";
 import { slot, t, tf } from "../theme.js";
 
 const DAY = 86_400_000;
@@ -57,11 +58,11 @@ ${empty(html`<b>experiment-runs/</b> is empty. Results appear here as soon as <s
   const fMean = featured?.mean;
   const prevMean = prev?.mean;
   const stats = statline([
-    { k: t("stat.runs30", "Experiment runs · 30 d"), v: recent.length, small: live.length ? `(${live.length} ${t("status.live", "live")})` : "" },
-    { k: t("stat.agentRuns30", "Agent runs · 30 d"), v: recent.reduce((a, r) => a + r.runs, 0) },
-    costStat(t("stat.spend30", "Spend · 30 d"), sum(recent.map((r) => r.cost_usd)) ?? 0, sum(recent.map((r) => r.subject_cost_usd)), sum(recent.map((r) => r.judge_cost_usd))),
-    featured && { k: tf("stat.expMean", "{exp} mean", { exp: featured.experiment }), v: num(fMean), small: isNum(fMean) && isNum(prevMean) ? `${signed(fMean - prevMean)} vs prior` : "" },
-    { k: t("stat.live", "Live now"), v: lv ? html`<span class="crim">${lvp.finished}</span>` : t("phrase.none", "none"), small: lv ? html`of ${lvp.total}${isNum(lvEta) ? html` · eta ${duration(lvEta)}` : ""}` : "" },
+    { k: t("stat.runs30", "Experiment runs · 30 d"), def: "runs30", v: recent.length, small: live.length ? `(${live.length} ${t("status.live", "live")})` : "" },
+    { k: t("stat.agentRuns30", "Agent runs · 30 d"), def: "agentRuns30", v: recent.reduce((a, r) => a + r.runs, 0) },
+    { ...costStat(t("stat.spend30", "Spend · 30 d"), sum(recent.map((r) => r.cost_usd)) ?? 0, sum(recent.map((r) => r.subject_cost_usd)), sum(recent.map((r) => r.judge_cost_usd))), def: "spend30" },
+    featured && { k: tf("stat.expMean", "{exp} mean", { exp: featured.experiment }), def: "expMean", v: num(fMean), small: isNum(fMean) && isNum(prevMean) ? `${signed(fMean - prevMean)} vs prior` : "" },
+    { k: t("stat.live", "Live now"), def: "live", v: lv ? html`<span class="crim">${lvp.finished}</span>` : t("phrase.none", "none"), small: lv ? html`of ${lvp.total}${isNum(lvEta) ? html` · eta ${duration(lvEta)}` : ""}` : "" },
   ]);
 
   let figs = "";
@@ -120,7 +121,7 @@ ${details("record", t("home.record", "The record — every experiment run"), rec
 
 function record(rows) {
   const trend = (row) => rows.filter((r) => r.experiment === row.experiment && r.timestamp <= row.timestamp && isNum(r.mean) && (r === row || SETTLED.includes(r.status))).reverse().map((r) => r.mean);
-  return html`<div class="wrapx"><table class="bt"><thead><tr><th>${t("word.Run", "Run")}</th><th>Matrix</th><th>${t("home.col.mean", "Mean score")}</th><th>${t("stat.best", "Best subject")}</th><th class="num">${t("stat.cost", "Cost")}</th><th class="num">${t("stat.wall", "Wall")}</th><th>Trend</th></tr></thead><tbody>${rows.map((r) => {
+  return html`<div class="wrapx"><table class="bt"><thead><tr><th>${t("word.Run", "Run")}</th><th>Matrix</th>${defTh("meanScore", t("home.col.mean", "Mean score"))}${defTh("bestRun", t("stat.best", "Best subject"))}${defTh("cost", t("stat.cost", "Cost"), "num")}${defTh("wall", t("stat.wall", "Wall"), "num")}<th>Trend</th></tr></thead><tbody>${rows.map((r) => {
     const p = progress(r.counts);
     const best = [...r.subjects].filter((s) => isNum(s.score)).sort((a, b) => b.score - a.score)[0];
     const failed = p.failed ? html` <span class="small neg">${p.failed} ${t("status.failed", "failed")}</span>` : "";

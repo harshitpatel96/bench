@@ -6,6 +6,7 @@ import { api } from "../api.js";
 import { dotGrid } from "../charts.js";
 import { bmHref, clock, color, count, duration, esc, html, isNum, levelRank, money, num, shortDate, stampLabel, swatch, tip } from "../format.js";
 import { costSplit, costStat, empty, fig, header, statline } from "../parts.js";
+import { defTh } from "../glossary.js";
 import { t } from "../theme.js";
 
 const NEW_TEMPLATE = `name: new-experiment
@@ -673,11 +674,11 @@ function page(S, env) {
     ? html`<b>${count(problems.length, "problem")}</b> hold the run: ${problems.slice(0, 3).map((p, i) => html`${i ? "; " : ""}${p.message.split("\n")[0].slice(0, 90)}`)}${problems.length > 3 ? "; …" : ""}.`
     : html`Ready: <b>${count(sel.runs, "run")}</b> selected${v.estimate?.basis ? html`, estimated from ${count(v.estimate.basis, "past run")}` : ""}.`;
   const stats = statline([
-    { k: t("runner.planned", "Planned"), v: sel.runs, small: sel.runs !== sel.all ? `of ${sel.all} runs` : "runs" },
-    { ...costStat(t("runner.estCost", "Estimated cost"), estCost, isNum(v.estimate?.subject_cost_usd) ? v.estimate.subject_cost_usd * scale : null, isNum(v.estimate?.judge_cost_usd) ? v.estimate.judge_cost_usd * scale : null), small: v.estimate?.basis ? "" : "no history" },
-    { k: t("runner.estWall", "Estimated wall"), v: isNum(estWall) ? duration(estWall) : "—", small: `at parallel ${parallel || 1}` },
-    { k: t("runner.problems", "Problems"), v: problems.length ? html`<span class="crim">${problems.length}</span>` : "0" },
-    { k: t("stat.live", "Live now"), v: liveP ? html`<span class="crim">${liveP.finished}</span>` : t("phrase.none", "none"), small: liveP ? `of ${liveP.total} · ${S.liveRef.split("/")[1]}` : "" },
+    { k: t("runner.planned", "Planned"), def: "planned", v: sel.runs, small: sel.runs !== sel.all ? `of ${sel.all} runs` : "runs" },
+    { ...costStat(t("runner.estCost", "Estimated cost"), estCost, isNum(v.estimate?.subject_cost_usd) ? v.estimate.subject_cost_usd * scale : null, isNum(v.estimate?.judge_cost_usd) ? v.estimate.judge_cost_usd * scale : null), def: "estCost", small: v.estimate?.basis ? "" : "no history" },
+    { k: t("runner.estWall", "Estimated wall"), def: "estWall", v: isNum(estWall) ? duration(estWall) : "—", small: `at parallel ${parallel || 1}` },
+    { k: t("runner.problems", "Problems"), def: "problems", v: problems.length ? html`<span class="crim">${problems.length}</span>` : "0" },
+    { k: t("stat.live", "Live now"), def: "live", v: liveP ? html`<span class="crim">${liveP.finished}</span>` : t("phrase.none", "none"), small: liveP ? `of ${liveP.total} · ${S.liveRef.split("/")[1]}` : "" },
   ]);
 
   const meta = html`<span class="mono">${S.path ?? "a new file, not saved yet"}</span> · the sheet and the source are one document — edit either, both move · the server validates every change`;
@@ -961,8 +962,8 @@ function liveFig(S) {
     tools: !done ? html`<button class="btn ghost" data-act="cancel-run" style="margin-left:auto;padding:4px 12px;font-size:10.5px">Cancel</button>` : "",
     sub: html`${p.finished} of ${p.total}${isNum(spent) ? html` · spent ${money(spent)}${costSplit(rep.subject_cost_usd, rep.judge_cost_usd) ? ` (${costSplit(rep.subject_cost_usd, rep.judge_cost_usd)})` : ""}` : ""}${isNum(etaMs) && !done ? html` · eta ${duration(etaMs)}` : ""}${rep?.parallel ? ` · parallel ${rep.parallel}` : ""}${done ? html` · <b>${rep?.status ?? "finished"}</b>` : " · hover a red ring"}`,
     body: html`${runs.length ? grid : empty("Waiting for the run's first summary…")}
-<table class="bt" style="margin-top:14px"><thead><tr><th>Active now</th><th class="num">Elapsed</th></tr></thead><tbody>${active.length ? active.map((r) => html`<tr><td><span class="live"></span><a class="bm" href="${bmHref(r.benchmark)}">${r.benchmark.split("/").pop()}</a> · ${swatch(r.subject, info(r.subject))}<a href="/e/${S.liveRef}/r/${r.key}">${r.subject} · r${r.repeat}</a>${r.step ? html` <span class="small">${r.step}</span>` : ""}</td><td class="num small">${clock(r.elapsed_ms)}</td></tr>`) : html`<tr><td colspan="2" class="small">nothing running</td></tr>`}</tbody></table>
-<table class="bt" style="margin-top:16px"><thead><tr><th>Lately finished</th><th class="num">Score</th></tr></thead><tbody>${recent.length ? recent.map(({ r }) => {
+<table class="bt" style="margin-top:14px"><thead><tr><th>Active now</th>${defTh("liveElapsed", "Elapsed", "num")}</tr></thead><tbody>${active.length ? active.map((r) => html`<tr><td><span class="live"></span><a class="bm" href="${bmHref(r.benchmark)}">${r.benchmark.split("/").pop()}</a> · ${swatch(r.subject, info(r.subject))}<a href="/e/${S.liveRef}/r/${r.key}">${r.subject} · r${r.repeat}</a>${r.step ? html` <span class="small">${r.step}</span>` : ""}</td><td class="num small">${clock(r.elapsed_ms)}</td></tr>`) : html`<tr><td colspan="2" class="small">nothing running</td></tr>`}</tbody></table>
+<table class="bt" style="margin-top:16px"><thead><tr><th>Lately finished</th>${defTh("liveScore", "Score", "num")}</tr></thead><tbody>${recent.length ? recent.map(({ r }) => {
       const s = scoreOf.get(r.key);
       return html`<tr><td style="white-space:nowrap"><a class="bm" href="${bmHref(r.benchmark)}">${r.benchmark.split("/").pop()}</a> · ${swatch(r.subject, info(r.subject))}<a href="/e/${S.liveRef}/r/${r.key}">${r.subject} · r${r.repeat}</a></td><td class="num">${r.status === "done" ? html`<b>${num(s?.score)}</b>` : html`<span class="bad">✗ ${t(`status.${r.status}`, r.status)}</span>`}</td></tr>`;
     }) : html`<tr><td colspan="2" class="small">none yet</td></tr>`}</tbody></table>`,

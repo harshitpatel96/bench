@@ -8,7 +8,7 @@ import { type Catalog, type Obj, Problems, isObj, loadCatalog } from "../catalog
 import { ID_RE, NOT_AREAS, TOOL_DIR, repoRoot, runsRoot } from "../config";
 import { listAgents, listHarnesses, listModels } from "../discover";
 import { checkAgainstCatalog, expandMatrix, parseExperiment, preflight, preflightWithProbes } from "../experiment";
-import { type ResultEntry, listResults, loadSummary, timestamp } from "../results";
+import { type ResultEntry, fillDescriptions, listResults, loadSummary, timestamp } from "../results";
 import { dockerAvailable } from "../sandbox";
 import { type Benchmark, type Experiment, HARNESSES, type Harness, type RunPlan, type Selectors } from "../types";
 import { firstSentence, readmeSections, splitReadme } from "./markdown";
@@ -136,7 +136,7 @@ function entryOf(exp: string, ts: string): ResultEntry {
   const root = runsRoot();
   const dir = realInside(root, path.join(root, segment(exp), segment(ts)));
   if (!fs.existsSync(path.join(dir, "summary.json"))) throw new HttpError(404, `no experiment run ${exp}/${ts}`);
-  return { experiment: exp, timestamp: ts, dir, summary: loadSummary(dir) };
+  return { experiment: exp, timestamp: ts, dir, summary: fillDescriptions(loadSummary(dir), catalog().benchmarks) };
 }
 
 function results() {

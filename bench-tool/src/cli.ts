@@ -258,6 +258,8 @@ interface Validation {
   id: string;
   ok: boolean;
   problems: string[];
+  /** Not failures: rubric lines without a `Measures:` line. */
+  warnings: string[];
   notes: string[];
 }
 
@@ -268,6 +270,7 @@ function tail(text: string, lines: number): string {
 async function validateBenchmark(bm: Benchmark): Promise<Validation> {
   const problems: string[] = [];
   const notes: string[] = [];
+  const warnings = bm.rubric.filter((c) => c.description === null).map((c) => `rubric line "${c.id}" has no "Measures:" line, so the UI has no definition to show for it`);
   const host: Place = { kind: "host" };
   const tmp = path.join(workRoot(), `validate-${randomBytes(6).toString("hex")}`);
   const checksOn = async (name: string, overlay?: string) => {
@@ -299,7 +302,7 @@ async function validateBenchmark(bm: Benchmark): Promise<Validation> {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  return { id: bm.id, ok: problems.length === 0, problems, notes };
+  return { id: bm.id, ok: problems.length === 0, problems, warnings, notes };
 }
 
 async function cmdValidate(args: Args): Promise<number> {
@@ -308,10 +311,10 @@ async function cmdValidate(args: Args): Promise<number> {
   const results: Validation[] = [];
   for (const id of ids) {
     if (!catalog.benchmarks.some((b) => matchesAny(b.id, [id])) && !catalog.errors.some((e) => matchesAny(e.id, [id]))) {
-      results.push({ id, ok: false, problems: ["no such benchmark"], notes: [] });
+      results.push({ id, ok: false, problems: ["no such benchmark"], warnings: [], notes: [] });
     }
   }
-  for (const e of catalog.errors.filter((x) => !ids.length || matchesAny(x.id, ids))) results.push({ id: e.id, ok: false, problems: e.problems, notes: [] });
+  for (const e of catalog.errors.filter((x) => !ids.length || matchesAny(x.id, ids))) results.push({ id: e.id, ok: false, problems: e.problems, warnings: [], notes: [] });
   const selected = catalog.benchmarks.filter((b) => !ids.length || matchesAny(b.id, ids));
   for (const bm of selected) {
     const v = await validateBenchmark(bm);
@@ -319,13 +322,15 @@ async function cmdValidate(args: Args): Promise<number> {
     if (!args.bools.json) {
       console.log(`${v.ok ? "✓" : "✗"} ${v.id}  ${dim(`(${v.notes.join("; ")})`)}`);
       for (const p of v.problems) console.log(`    ${p}`);
+      for (const w of v.warnings) console.log(`    ! ${w}`);
     }
   }
   const bad = results.filter((r) => !r.ok).length;
   if (args.bools.json) printJson({ ok: bad === 0, results });
   else {
     for (const r of results.filter((x) => !x.ok && !selected.some((b) => b.id === x.id))) console.log(`✗ ${r.id}\n    ${r.problems.join("\n    ")}`);
-    console.log(dim(`\n${selected.length} benchmarks checked, ${bad} with problems`));
+    const warned = results.filter((r) => r.warnings.length).length;
+    console.log(dim(`\n${selected.length} benchmarks checked, ${bad} with problems${warned ? `, ${warned} with warnings` : ""}`));
   }
   return bad ? 1 : 0;
 }

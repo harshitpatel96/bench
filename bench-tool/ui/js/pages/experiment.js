@@ -3,7 +3,8 @@
 import { api } from "../api.js";
 import { dotRows, judgeAgreement, judgeLegend, leaderboard, matrix, scatter, seqCell, smallBars } from "../charts.js";
 import { bmHref, bmName, color, count, duration, esc, html, isNum, levelMark, levelName, levelRank, longDate, mean, money, num, runHref, shortDate, signed, sum, swatch, tip, tokens } from "../format.js";
-import { SCORING_TEXT, costStat, criterionMean, criterionRows, details, empty, fig, halfRange, header, indexReport, pane, progress, statline, tabbar, weightLabel } from "../parts.js";
+import { SCORING_TEXT, costStat, critDef, critLabel, criterionMean, criterionRows, details, empty, fig, halfRange, header, indexReport, pane, progress, rubricDefs, statline, tabbar, weightLabel } from "../parts.js";
+import { defTh } from "../glossary.js";
 import { slot, t, tf } from "../theme.js";
 
 export async function render(main, ctx) {
@@ -79,12 +80,12 @@ function page(rep, rows) {
   const takeaway = bits.length ? html`${bits.map((b, i) => html`${i ? "; " : ""}${b}`)}${live ? ` — ${t("phrase.soFar", "so far")}` : ""}.` : live ? html`${t("phrase.nothingYet", "Nothing has finished yet")}: ${prog.finished} of ${prog.total} done.` : html`${t("phrase.noScore", "No run in this experiment run has a score.")}`;
 
   const stats = statline([
-    { k: t("stat.best", "Best subject"), v: best ? html`${swatch(best.label, info(best.label))}${best.label}${slot("hero-badge", { label: best.label, score: best.score, info: info(best.label) })}` : "—", small: best ? num(best.score) : "" },
-    { k: t("stat.mean", "Mean of means"), v: num(meanOfMeans), small: isNum(meanOfMeans) && isNum(prevMean) ? signed(meanOfMeans - prevMean) : "" },
-    costStat(t("stat.cost", "Cost"), rep.cost_usd, rep.subject_cost_usd, rep.judge_cost_usd),
-    { k: t("stat.failures", "Failures"), v: failures ? html`<span class="crim">${failures}</span>` : "0", small: `of ${prog.total}` },
-    { k: t("stat.spread", "Panel spread"), v: judges.length > 1 ? num(spreadMean) : "—", small: judges.length > 1 ? "mean |Δ|" : t("phrase.oneJudge", "one judge") },
-    live ? { k: t("stat.elapsed", "Elapsed"), v: duration(Date.now() - Date.parse(rep.started_at)), small: `at parallel ${rep.parallel || 1}` } : { k: t("stat.wall", "Wall"), v: duration(rep.wall_ms), small: `at parallel ${rep.parallel || 1}` },
+    { k: t("stat.best", "Best subject"), def: "best", v: best ? html`${swatch(best.label, info(best.label))}${best.label}${slot("hero-badge", { label: best.label, score: best.score, info: info(best.label) })}` : "—", small: best ? num(best.score) : "" },
+    { k: t("stat.mean", "Mean of means"), def: "mean", v: num(meanOfMeans), small: isNum(meanOfMeans) && isNum(prevMean) ? signed(meanOfMeans - prevMean) : "" },
+    { ...costStat(t("stat.cost", "Cost"), rep.cost_usd, rep.subject_cost_usd, rep.judge_cost_usd), def: "cost" },
+    { k: t("stat.failures", "Failures"), def: "failures", v: failures ? html`<span class="crim">${failures}</span>` : "0", small: `of ${prog.total}` },
+    { k: t("stat.spread", "Panel spread"), def: "spread", v: judges.length > 1 ? num(spreadMean) : "—", small: judges.length > 1 ? "mean |Δ|" : t("phrase.oneJudge", "one judge") },
+    live ? { k: t("stat.elapsed", "Elapsed"), def: "elapsed", v: duration(Date.now() - Date.parse(rep.started_at)), small: `at parallel ${rep.parallel || 1}` } : { k: t("stat.wall", "Wall"), def: "wall", v: duration(rep.wall_ms), small: `at parallel ${rep.parallel || 1}` },
   ]);
 
   // Set piece: the top two, side by side (themes fill it; Broadsheet leaves it empty).
@@ -206,14 +207,16 @@ function page(rep, rows) {
   const critRows = criterionRows(crit).filter((r) => crit.some((c) => c.criterion === r.id && isNum(c.mean)));
   const unjudged = criterionRows(crit).length - critRows.length;
   const judgeNames = judges.map((j) => j.label);
+  // Criterion cells pool rubric lines across benchmarks; their definitions come from the rubrics.
+  const defs = rubricDefs(rep.rubrics);
   const critMatrix = matrix(
     labels.map((l) => html`${swatch(l, info(l))}${l}`),
     critRows.map((r) => ({
-      head: html`${r.id} <span class="small">${weightLabel(r.weight)}</span>`,
+      head: html`${critLabel(r, critDef(defs, r.id))} <span class="small">${weightLabel(r.weight)}</span>`,
       cells: labels.map((l) => {
         const c = critCell(r.id, l);
         if (!c) return null;
-        if (!isNum(c.mean)) return { value: "·", sub: "", cls: "wait", tip: tip(l, info(l), `${esc(r.id)}: not judged yet`), href: c.runs[0] ? runHref(rep.ref, c.runs[0]) : null };
+        if (!isNum(c.mean)) return { value: "·", sub: "", cls: "wait", tip: tip(l, info(l), `${esc(r.id)}: not judged yet`, critDef(defs, r.id)), href: c.runs[0] ? runHref(rep.ref, c.runs[0]) : null };
         const js = Object.entries(c.judges ?? {}).filter(([, v]) => isNum(v));
         const order = (k) => (judgeNames.includes(k) ? judgeNames.indexOf(k) : 99);
         js.sort((a, b) => order(a[0]) - order(b[0]));
@@ -221,7 +224,7 @@ function page(rep, rows) {
           value: c.mean.toFixed(1),
           sub: isNum(c.spread) ? `±${(c.spread / 2).toFixed(1)}` : "",
           style: seqCell((c.mean - 1) / 4),
-          tip: tip(l, info(l), `${esc(r.name)} (${esc(r.id)}): <b>${c.mean.toFixed(1)}</b>/5${isNum(c.spread) ? ` ±${(c.spread / 2).toFixed(1)}` : ""}`, js.length ? js.map(([k, v]) => `${esc(k)} ${v.toFixed(1)}`).join(" · ") : "", `${esc(count(c.runs.length, "run"))} · click for the first`),
+          tip: tip(l, info(l), `${esc(r.name)} (${esc(r.id)}): <b>${c.mean.toFixed(1)}</b>/5${isNum(c.spread) ? ` ±${(c.spread / 2).toFixed(1)}` : ""}`, js.length ? js.map(([k, v]) => `${esc(k)} ${v.toFixed(1)}`).join(" · ") : "", critDef(defs, r.id), `${esc(count(c.runs.length, "run"))} · click for the first`),
           href: c.runs[0] ? runHref(rep.ref, c.runs[0]) : null,
         };
       }),
@@ -289,7 +292,7 @@ function page(rep, rows) {
     sub: t("exp.fig7.sub", "Judge score, 0–100 · the runs the panel split on most"),
     span: 6,
     body: dis.length
-      ? html`<table class="bt"><thead><tr><th>${t("word.Run", "Run")}</th>${judges.map((j) => html`<th class="num">${j.label}</th>`)}<th class="num">|Δ|</th></tr></thead><tbody>${dis.map(({ r, vs, d }) => html`<tr><td><a class="bm" href="${bmHref(r.benchmark)}">${bmName(r.benchmark)}</a> <span class="small">· ${swatch(r.subject, info(r.subject))}<a href="${runHref(rep.ref, r.key)}">${r.subject} · r${r.repeat}</a></span></td>${vs.map((v) => html`<td class="num">${num(v, 0)}</td>`)}<td class="num${d >= 10 ? " neg" : ""}"><b>${num(d)}</b></td></tr>`)}</tbody></table>`
+      ? html`<table class="bt"><thead><tr><th>${t("word.Run", "Run")}</th>${judges.map((j) => html`<th class="num">${j.label}</th>`)}${defTh("judgeGap", "|Δ|", "num")}</tr></thead><tbody>${dis.map(({ r, vs, d }) => html`<tr><td><a class="bm" href="${bmHref(r.benchmark)}">${bmName(r.benchmark)}</a> <span class="small">· ${swatch(r.subject, info(r.subject))}<a href="${runHref(rep.ref, r.key)}">${r.subject} · r${r.repeat}</a></span></td>${vs.map((v) => html`<td class="num">${num(v, 0)}</td>`)}<td class="num${d >= 10 ? " neg" : ""}"><b>${num(d)}</b></td></tr>`)}</tbody></table>`
       : empty(judges.length < 2 ? "A single judge cannot disagree with itself." : live ? "No run has two judge scores yet." : "No run has scores from two judges."),
     cap: dis.length ? html`${fig7cap} <a href="${runHref(rep.ref, dis[0].r.key)}">${t("phrase.openSplit", "Open the widest split →")}</a>` : "",
   });
@@ -303,7 +306,7 @@ function page(rep, rows) {
     const bad = runs.filter((r) => [...FAILED, "cancelled"].includes(r.status));
     return html`<td class="num"><a href="${runHref(rep.ref, runs[0].key)}" style="color:inherit">${isNum(c?.score) ? Math.round(c.score) : "—"}</a>${isNum(hr) ? html` <span class="small">±${Math.round(hr)}</span>` : ""}${bad.length ? html` <a class="small neg" href="${runHref(rep.ref, bad[0].key)}" title="${bad.map((r) => `r${r.repeat} ${r.status}`).join(", ")}">✗${bad.length > 1 ? bad.length : ""}</a>${slot("failed-badge", { runs: bad })}` : ""}</td>`;
   })}</tr>`)}</tbody></table></div>`;
-  const totals = html`<div class="wrapx"><table class="bt"><thead><tr><th>${t("word.Subject", "Subject")}</th><th>Model</th><th class="num">Final</th><th class="num">Checks</th><th class="num">Judge</th><th class="num">${t("stat.cost", "Cost")}</th><th class="num">Tok out/run</th><th class="num">Time/run</th></tr></thead><tbody>${ranked.map((s) => {
+  const totals = html`<div class="wrapx"><table class="bt"><thead><tr><th>${t("word.Subject", "Subject")}</th><th>Model</th>${defTh("subjFinal", "Final", "num")}${defTh("subjChecks", "Checks", "num")}${defTh("subjJudge", "Judge", "num")}${defTh("subjCost", t("stat.cost", "Cost"), "num")}${defTh("tokOut", "Tok out/run", "num")}${defTh("timePerRun", "Time/run", "num")}</tr></thead><tbody>${ranked.map((s) => {
     const runs = ix.runsAll(s.label);
     return html`<tr><td style="white-space:nowrap">${swatch(s.label, info(s.label))}<b>${s.label}</b></td><td class="small">${info(s.label)?.model ?? info(s.label)?.harness ?? "—"}</td><td class="num">${num(s.score)}</td><td class="num">${num(s.checks)}</td><td class="num">${num(s.judge)}</td><td class="num">${money(sum(runs.map((r) => rep.run_cost[r.key])))}</td><td class="num">${tokens(mean(runs.map((r) => rep.run_tokens?.[r.key]?.output)))}</td><td class="num">${duration(mean(runs.map((r) => r.duration_ms)))}</td></tr>`;
   })}</tbody></table></div>`;

@@ -62,7 +62,7 @@ interface ResultRow {
 `GET /api/results/<exp>/<ts>` → `RunReport`: everything one experiment-run page needs, computed on the server.
 
 ```ts
-interface RunReport extends Summary {          // Summary from results.ts, plus:
+interface RunReport extends Summary {          // Summary from results.ts (rubrics: benchmark id → { id, name, weight, description }[]), plus:
   status: ResultRow["status"];                 // "interrupted" when summary.json says running but its pid is gone
   ref: string; prev: string | null; wall_ms: number | null;
   cost_usd: number | null; subject_cost_usd: number | null; judge_cost_usd: number | null; // as in ResultRow
@@ -97,12 +97,14 @@ interface CriterionCell {
 
 `spread` is null when fewer than two values went into `mean`. Criterion matrices pool rubric lines by criterion id across benchmarks; weight is the mean weight. Include `bench`'s summary means unchanged.
 
+`description` is the rubric line's `Measures:` sentence (see "rubric.md" in the repo README), or null when the line has none. It is on every rubric line the API returns: `RunReport.rubrics[benchmark][]`, the benchmark detail's `rubric[]`, and the run detail's `judge_details[].criteria[]`. `bench run` writes it into summary.json's `rubrics`. For a summary.json written before that, the server fills it from the current catalog when the benchmark and the criterion id still exist, else null. `CriterionCell` carries no description, since it pools lines across benchmarks: the web app builds a pooled cell's hover from `rubrics` (one text if every benchmark has the same one; otherwise up to 3 `benchmark: text` lines, then "+n more").
+
 `GET /api/results/<exp>/<ts>/runs/<run key>` → `RunRecord` (from `run.json`, with `subject_info` made public as above) plus:
 
 ```ts
 { files: { name: string; bytes: number }[];   // prompt.md, transcript.md, diff.patch, diff.stat, final.md, checks/*.log, judges/*.json, artifacts/**, steps/**
   judge_details: { label: string; harness: Harness; model: string | null; score: number | null;
-                   summary: string; criteria: { id: string; name: string; weight: number; score: number | null; rationale: string }[] }[];
+                   summary: string; criteria: { id: string; name: string; weight: number; description: string | null; score: number | null; rationale: string }[] }[];
   cell_mean: number | null;                    // mean score of the same benchmark × subject in this experiment run
   siblings: string[];                          // run keys of the other repeats of this benchmark × subject
   scoring: Scoring | null;                     // { checks, judge } weights of this run's test
@@ -137,7 +139,7 @@ The web app polls `/api/live` every 2 s while a live view is on screen, and the 
 
 ```ts
 { id, area, level, title, tags, timeout_sec, workspace, setup, outputs, steps, checks, sandbox_image, validate,
-  rubric: Criterion[];                         // with guides
+  rubric: Criterion[];                         // { id, name, weight, description: string | null, guide }; the guide keeps the Measures line
   readme: { title: string; sections: { heading: string; html: string }[] }; // README.md split on ##, rendered by the server's markdown renderer
   prompts: { file: string; text: string }[];
   judge_notes: string | null;

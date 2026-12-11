@@ -175,7 +175,7 @@ export function buildSummary(
   const labels = [...new Set(runs.map((r) => r.subject))];
   const ids = [...new Set(runs.map((r) => r.benchmark))];
   const rubrics: Summary["rubrics"] = {};
-  for (const p of plans) rubrics[p.benchmark.id] ??= p.benchmark.rubric.map(({ id, name, weight }) => ({ id, name, weight }));
+  for (const p of plans) rubrics[p.benchmark.id] ??= p.benchmark.rubric.map(({ id, name, weight, description }) => ({ id, name, weight, description }));
   return {
     ...meta,
     counts,
@@ -198,6 +198,22 @@ export function loadSummary(dir: string): Summary {
   } catch {
     throw new UserError(`${dir} has no readable summary.json`);
   }
+}
+
+/**
+ * Fills `description` on the rubric lines of a summary written before bench recorded it,
+ * from the current catalog when the benchmark and the criterion id still exist, else null.
+ * A recorded description, null included, stays as it is.
+ */
+export function fillDescriptions(s: Summary, benchmarks: { id: string; rubric: Criterion[] }[]): Summary {
+  const byId = new Map(benchmarks.map((b) => [b.id, b]));
+  const rubrics: Summary["rubrics"] = {};
+  for (const [bid, lines] of Object.entries(s.rubrics ?? {})) {
+    rubrics[bid] = lines.map((c) =>
+      c.description !== undefined ? c : { ...c, description: byId.get(bid)?.rubric.find((x) => x.id === c.id)?.description ?? null },
+    );
+  }
+  return { ...s, rubrics };
 }
 
 export interface ResultEntry {
