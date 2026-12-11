@@ -1,6 +1,8 @@
 // The client router and page lifecycle: one page module per screen, timers that stop when the
 // page is left, the theme switcher, and the screenshot hooks of the mockups (?goto=<id>, ?demo=tooltip).
 import { ApiError } from "./api.js";
+import { defTip } from "./glossary.js";
+import { getRoot } from "./root.js";
 import { esc, resetColors } from "./format.js";
 import { tabs } from "./parts.js";
 import { activeTheme, loadTheme, setTheme, t, themeChoices } from "./theme.js";
@@ -180,9 +182,21 @@ function applyWords() {
   pick.closest(".themer").hidden = themeChoices().length < 2;
 }
 
+/** The project root in the masthead (its name; the path on hover) and the results folder in the footer. */
+async function applyRoot() {
+  const r = await getRoot();
+  if (!r) return;
+  const el = document.getElementById("root");
+  el.textContent = r.name;
+  el.className = "root has-def";
+  el.setAttribute("data-tip", `${defTip("root", t("masthead.root", "Project root"))}<br><span class="mono small">${esc(r.path)}</span>`);
+  document.getElementById("foot-root").textContent = `bench — ${r.name}/${r.results}/`;
+}
+
 document.getElementById("theme-pick").addEventListener("change", async (e) => {
   await setTheme(e.target.value);
   applyWords();
+  applyRoot();
   hideTooltip();
   resetColors();
   if (current?.redraw) current.redraw();
@@ -192,4 +206,5 @@ document.getElementById("theme-pick").addEventListener("change", async (e) => {
 installTooltip();
 await loadTheme();
 applyWords();
+applyRoot();
 route(false);

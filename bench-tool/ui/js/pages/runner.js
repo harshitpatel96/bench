@@ -6,8 +6,9 @@ import { api } from "../api.js";
 import { dotGrid } from "../charts.js";
 import { bmHref, clock, color, count, duration, esc, html, isNum, levelRank, money, num, shortDate, stampLabel, swatch, tip } from "../format.js";
 import { costSplit, costStat, empty, fig, header, statline } from "../parts.js";
-import { defTh } from "../glossary.js";
-import { t } from "../theme.js";
+import { defLabel, defTh } from "../glossary.js";
+import { getRoot } from "../root.js";
+import { t, tf } from "../theme.js";
 
 const NEW_TEMPLATE = `name: new-experiment
 description: ""
@@ -62,12 +63,6 @@ function defaultLabel(s) {
 const labelOf = (s) => (s && typeof s === "object" ? s.label ?? (s.harness ? defaultLabel(s) : "?") : "?");
 const asList = (v) => (Array.isArray(v) ? v : v && typeof v === "object" ? [v] : []);
 
-/** `*` stays within one path part, as `bench run --test`. */
-function globMatch(id, pattern) {
-  const re = new RegExp(`^${pattern.split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")}$`);
-  return re.test(id);
-}
-
 function editDistance(a, b) {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
   for (let j = 1; j <= b.length; j++) d[0][j] = j;
@@ -85,14 +80,15 @@ export async function render(main, ctx) {
 // ---- the experiment picker ----
 async function picker(main, ctx) {
   ctx.title("run");
-  const [list, rows] = await Promise.all([api.experiments(), api.results()]);
+  const [list, rows, root] = await Promise.all([api.experiments(), api.results(), getRoot()]);
+  const dir = `${root?.experiments ?? "experiments"}/`;
   let pasted = "";
-  const draw = () => ctx.patch(html`${header({ kicker: t("runner.kicker", "Run"), title: t("runner.pickTitle", "Pick an experiment"), meta: html`files in <span class="mono">experiments/</span> · open one to edit it as a sheet or as YAML, then run it`, takeaway: list.length ? html`${count(list.length, "experiment file")}; ${count(list.filter((x) => x.problems).length, "file")} with problems.` : html`No experiment files yet — start a new one below.` })}
+  const draw = () => ctx.patch(html`${header({ kicker: t("runner.kicker", "Run"), title: t("runner.pickTitle", "Pick an experiment"), meta: html`files in <span class="mono">${dir}</span>${root ? html` of <span class="mono" title="${root.path}">${root.name}</span>` : ""} · open one to edit it as a sheet or as YAML, then run it`, takeaway: list.length ? html`${count(list.length, "experiment file")}; ${count(list.filter((x) => x.problems).length, "file")} with errors.` : html`No experiment files yet — start a new one below.` })}
 <div class="grid" style="margin-top:26px">
-${fig({ title: t("runner.files", "Experiment files"), span: 8, body: list.length ? html`<table class="bt"><thead><tr><th>File</th><th>Description</th><th class="num">Tests</th><th>Problems</th><th>Last run</th><th class="num">Changed</th></tr></thead><tbody>${list.map((x) => {
+${fig({ title: t("runner.files", "Experiment files"), span: 8, body: list.length ? html`<table class="bt"><thead><tr><th>File</th><th>Description</th><th class="num">Tests</th>${defTh("fileProblems", "Problems")}<th>Last run</th><th class="num">Changed</th></tr></thead><tbody>${list.map((x) => {
     const last = x.last_run ? rows.find((r) => r.ref === x.last_run) : null;
-    return html`<tr><td class="nowrap"><a href="/run?file=${encodeURIComponent(x.file)}"><b>${x.name ?? x.file}</b></a><br><span class="small mono">${x.file}</span></td><td class="small" style="white-space:normal">${x.description ?? ""}</td><td class="num">${x.tests}</td><td>${x.problems ? html`<span class="neg"><b>${x.problems}</b></span>` : html`<span class="ok">✓</span>`}</td><td class="small">${x.last_run ? html`<a href="/e/${x.last_run}">${stampLabel(x.last_run.split("/")[1])}</a>${last?.status === "running" ? html` <span class="live"></span>live` : ""}` : "—"}</td><td class="num small">${shortDate(isoStamp(x.mtime))}</td></tr>`;
-  })}</tbody></table>` : empty("experiments/ has no .yaml files.") })}
+    return html`<tr><td class="nowrap"><a href="/run?file=${encodeURIComponent(x.file)}"><b>${x.name ?? x.file}</b></a><br><span class="small mono">${x.file}</span></td><td class="small" style="white-space:normal">${x.description ?? ""}</td><td class="num">${x.tests}</td><td class="nowrap">${x.problems || x.warnings ? counts(x.problems, x.warnings ?? 0) : html`<span class="ok">✓</span>`}</td><td class="small">${x.last_run ? html`<a href="/e/${x.last_run}">${stampLabel(x.last_run.split("/")[1])}</a>${last?.status === "running" ? html` <span class="live"></span>live` : ""}` : "—"}</td><td class="num small">${shortDate(isoStamp(x.mtime))}</td></tr>`;
+  })}</tbody></table>` : empty(`${dir} has no .yaml files.`) })}
 ${fig({ title: t("runner.start", "Start another"), span: 4, body: html`<div class="field" style="margin-top:10px"><span class="k">New</span><button class="btn ghost" data-act="new">New experiment from a template</button></div>
 <div class="field"><span class="k">Paste YAML</span><textarea data-act-input="paste" placeholder="name: my-experiment&#10;defaults: …">${pasted}</textarea></div>
 <div class="field"><span class="k">Or upload a file</span><label class="dropzone" data-drop="1">Drop a .yaml file here, or <u>choose one</u><input type="file" accept=".yaml,.yml,text/yaml" data-act-file="upload" hidden></label></div>
@@ -165,6 +161,10 @@ async function editor(main, ctx, file) {
     live: null,
     liveRef: null,
     gen: 0,
+    // The run gate: the inputs the latest validation answered (vKey) and whether one is due or in flight.
+    vKey: null,
+    checking: false,
+    expDir: "experiments",
   };
   if (isNew) {
     S.text = sessionStorage.getItem("bench.draft") ?? NEW_TEMPLATE;
@@ -174,8 +174,10 @@ async function editor(main, ctx, file) {
     S.text = f.text;
     S.saved = f.text;
   }
-  const [harnesses, catalog, rows] = await Promise.all([api.harnesses(), api.benchmarks(), api.results()]);
+  const [harnesses, catalog, rows, root] = await Promise.all([api.harnesses(), api.benchmarks(), api.results(), getRoot()]);
   S.rows = rows;
+  S.expDir = root?.experiments ?? "experiments";
+  S.newPath = `${S.expDir}/new-experiment.yaml`;
   const models = new Map();
   const agents = new Map();
   const loadHarness = async (h) => {
@@ -185,11 +187,12 @@ async function editor(main, ctx, file) {
     if (!agents.has(h)) jobs.push(api.agents(h).then((a) => agents.set(h, a)).catch(() => agents.set(h, [])));
     await Promise.all(jobs);
   };
-  S.v = await api.validate(S.text);
-  if (isNew && S.v.doc?.name) S.newPath = `experiments/${S.v.doc.name}.yaml`;
+  S.v = await api.validate(inputs(S));
+  S.vKey = inputKey(S);
+  if (isNew && S.v.doc?.name) S.newPath = `${S.expDir}/${S.v.doc.name}.yaml`;
   ctx.title(`run · ${S.v.doc?.name ?? file}`);
   const bmById = new Map(catalog.benchmarks.map((b) => [b.id, b]));
-  // Subjects of the file, for the model checks in the sheet.
+  // The harnesses of the file's subjects, for the model and agent dropdowns.
   for (const s of [...asList(S.v.doc?.defaults?.subjects), ...asList(S.v.doc?.defaults?.judges)]) await loadHarness(s?.harness);
 
   // Focus and caret survive a redraw.
@@ -212,60 +215,66 @@ async function editor(main, ctx, file) {
   ctx.setRedraw(draw);
   ctx.setGuard(() => (S.saved === null || S.text !== S.saved ? "This experiment has unsaved changes. Leave anyway?" : null));
 
-  /** Text changed (Source tab): validate it, keep the sheet's doc in step. */
-  let srcTimer = null;
-  /** The tab bar says the server is checking; the next draw replaces it with the result. */
-  const checking = () => {
-    const el = main.querySelector("#vstate");
-    if (el) {
-      el.className = "small muted";
-      el.textContent = "checking…";
+  // Every change (source, sheet, selectors, parallel, disabled tests) re-validates, debounced. The
+  // sheet's doc is rendered to YAML first. Only the newest request's answer is kept (S.gen).
+  let timer = null;
+  let pendingDoc = null;
+  /** Says "checking" in the tab bar and on the Run button without a full redraw (typing keeps its caret). */
+  const markChecking = () => {
+    S.checking = true;
+    const st = main.querySelector("#vstate");
+    if (st) {
+      st.className = "small muted";
+      st.textContent = "checking…";
+    }
+    const btn = main.querySelector("#runbtn");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = t("runner.checking", "Checking…");
     }
   };
   const failed = (err) => {
+    S.checking = false;
     S.note = { msg: `The server could not check the file: ${err.message}`, bad: true };
     draw();
   };
+  const revalidate = (now = false) => {
+    markChecking();
+    clearTimeout(timer);
+    const run = async () => {
+      const g = ++S.gen;
+      try {
+        if (pendingDoc) {
+          const { text } = await api.render(pendingDoc);
+          if (g !== S.gen) return;
+          S.text = text;
+          pendingDoc = null;
+        }
+        const key = inputKey(S);
+        const v = await api.validate(inputs(S));
+        if (g !== S.gen) return;
+        S.v = v;
+        S.vKey = key;
+        S.checking = false;
+        draw();
+      } catch (err) {
+        if (g === S.gen) failed(err);
+      }
+    };
+    if (now) return run();
+    timer = setTimeout(run, 350);
+  };
+  /** Text changed (Source tab, revert): it is the document now. */
   const fromText = (text, now = false) => {
     S.text = text;
-    clearTimeout(srcTimer);
-    const run = async () => {
-      const g = ++S.gen;
-      checking();
-      try {
-        const v = await api.validate(text);
-        if (g !== S.gen) return;
-        S.v = v;
-        draw();
-      } catch (err) {
-        if (g === S.gen) failed(err);
-      }
-    };
-    if (now) return run();
-    srcTimer = setTimeout(run, 350);
+    pendingDoc = null;
+    return revalidate(now);
   };
-  /** The sheet changed the doc: render it to YAML, then validate (which can take seconds). */
-  let docTimer = null;
+  /** The sheet changed the doc: render it to YAML, then validate. */
   const fromDoc = (doc, now = false) => {
     S.v = { ...S.v, doc };
-    clearTimeout(docTimer);
-    const run = async () => {
-      const g = ++S.gen;
-      checking();
-      try {
-        const { text } = await api.render(doc);
-        if (g !== S.gen) return;
-        S.text = text;
-        const v = await api.validate(text);
-        if (g !== S.gen) return;
-        S.v = v;
-        draw();
-      } catch (err) {
-        if (g === S.gen) failed(err);
-      }
-    };
-    if (now) return run();
-    docTimer = setTimeout(run, 350);
+    pendingDoc = doc;
+    return revalidate(now);
   };
   const doc = () => structuredClone(S.v.doc ?? {});
   const flash = (msg, bad = false) => {
@@ -298,10 +307,14 @@ async function editor(main, ctx, file) {
       }
       return;
     }
+    if (el.dataset.exec === "newPath") {
+      S.newPath = el.value;
+      return;
+    }
     if (el.dataset.exec) {
-      if (el.dataset.exec === "parallel") S.exec.parallel = el.value === "" ? null : Number(el.value);
+      if (el.dataset.exec === "parallel") S.exec.parallel = el.value.trim() === "" ? null : Number(el.value);
       if (el.dataset.exec === "test") S.exec.test = el.value;
-      if (el.dataset.exec === "newPath") S.newPath = el.value;
+      revalidate();
       draw();
     }
   };
@@ -309,6 +322,7 @@ async function editor(main, ctx, file) {
     const el = e.target;
     if (el.dataset.exec === "area") {
       S.exec.area = el.value;
+      revalidate();
       draw();
     }
     if (el.dataset.subj && el.tagName === "SELECT") {
@@ -350,10 +364,8 @@ async function editor(main, ctx, file) {
         draw();
         if (a.v === "source" && a.line) gotoLine(main, Number(a.line));
         break;
-      case "goto-line":
-        S.tab = "source";
-        draw();
-        gotoLine(main, Number(a.line));
+      case "focus-problem":
+        focusProblem(a.path ?? "", a.line ? Number(a.line) : null);
         break;
       case "set":
         setAt(d, a.path, a.type === "bool" ? a.v === "true" : a.v);
@@ -487,11 +499,13 @@ async function editor(main, ctx, file) {
         const set = S.exec[a.set];
         if (set.has(a.v)) set.delete(a.v);
         else set.add(a.v);
+        revalidate();
         draw();
         break;
       }
       case "exec-disabled":
         S.exec.includeDisabled = !S.exec.includeDisabled;
+        revalidate();
         draw();
         break;
       case "revert":
@@ -518,7 +532,8 @@ async function editor(main, ctx, file) {
 
   async function save() {
     const target = S.path ?? S.newPath.trim();
-    if (!/^experiments\/[^/]+\.ya?ml$/.test(target)) return flash("Save as experiments/<name>.yaml", true);
+    const dir = S.expDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!new RegExp(`^${dir}/[^/]+\\.ya?ml$`).test(target)) return flash(`Save as ${S.expDir}/<name>.yaml`, true);
     try {
       await api.save(target, S.text, S.path === null);
       S.saved = S.text;
@@ -527,28 +542,34 @@ async function editor(main, ctx, file) {
         sessionStorage.removeItem("bench.draft");
         history.replaceState(null, "", `/run?file=${encodeURIComponent(target)}`);
       }
-      flash(`Saved ${target}${S.v.problems.length ? `, with ${count(S.v.problems.length, "problem")}` : ""}.`);
+      flash(`Saved ${target}${problemCount(S.v) ? `, with ${problemCount(S.v)}` : ""}.`);
     } catch (err) {
       flash(err.message, true);
     }
   }
 
   async function launch() {
-    if (S.v.problems.length || S.launching) return;
+    if (!gate(S).ok) return;
     if (S.path === null || S.text !== S.saved) {
       await save();
       if (S.text !== S.saved) return;
     }
-    const sel = selection(S, bmById);
     S.launching = true;
     draw();
     try {
-      const out = await api.launch({ path: S.path, selectors: sel.selectors, ...(isNum(S.exec.parallel) ? { parallel: S.exec.parallel } : {}), include_disabled: S.exec.includeDisabled });
+      const out = await api.launch({ path: S.path, ...inputs(S, false), revision: S.v.revision });
       S.liveRef = out.ref;
       S.note = { msg: `Started ${out.ref} (pid ${out.pid}).`, bad: false };
       await pollLive();
     } catch (err) {
-      S.note = { msg: err.body?.problems ? `${err.message}: ${err.body.problems.map((p) => p.message).join("; ")}` : err.message, bad: true };
+      const why = err.body?.problems?.filter((p) => severity(p) === "error").map((p) => p.message).join("; ");
+      // Every refusal is a 409: stale means the file or the options changed since the check; else it has errors.
+      S.note = { msg: err.status === 409 ? (err.body?.stale ? `Not started: the file or the selection changed since the last check, so it was checked again${why ? ` — ${why}` : "."}` : `Not started: ${why || err.message}`) : err.message, bad: true };
+      if (err.status === 409) {
+        S.launching = false;
+        await revalidate(true);
+        return;
+      }
     }
     S.launching = false;
     draw();
@@ -583,9 +604,28 @@ async function editor(main, ctx, file) {
   main.addEventListener("change", onChange);
   main.addEventListener("click", onClick);
   main.addEventListener("focusin", onFocus);
+  /** A problem's field in the sheet (its path, else the nearest enclosing path on screen), else its YAML line. */
+  function focusProblem(path, line) {
+    if (S.tab === "sheet" && !S.panel && path) {
+      const ks = sheetPath(S.v.doc, path).split(/(?=[.[])/);
+      for (let n = ks.length; n > 0; n--) {
+        const p = ks.slice(0, n).join("");
+        const el = main.querySelector(`[data-path="${CSS.escape(p)}"],[data-ppath="${CSS.escape(p)}"]`);
+        if (!el) continue;
+        el.scrollIntoView({ block: "center" });
+        (el.matches("input,select,textarea,button") ? el : el.querySelector("input,select,button"))?.focus();
+        return;
+      }
+    }
+    if (!isNum(line)) return;
+    S.tab = "source";
+    S.panel = null;
+    draw();
+    gotoLine(main, line);
+  }
+
   ctx.onLeave(() => {
-    clearTimeout(srcTimer);
-    clearTimeout(docTimer);
+    clearTimeout(timer);
     main.removeEventListener("input", onInput);
     main.removeEventListener("change", onChange);
     main.removeEventListener("click", onClick);
@@ -617,41 +657,42 @@ function syncSource(main, text) {
   if (gut.children.length !== lines.length) gut.innerHTML = lines.map((_, i) => `<span>${i + 1}</span>`).join("");
   if (back.children.length !== lines.length) back.innerHTML = lines.map(() => "<span> </span>").join("");
 }
-function sourceSize(lines) {
-  return { h: `calc(${lines.length} * 12.5px * 1.66 + 16px)`, w: `max(100%, calc(${Math.max(...lines.map((l) => l.length), 20)}ch + 24px))` };
+/** Textarea size for the text; `widest` (characters) covers the messages shown after lines. */
+function sourceSize(lines, widest = 0) {
+  return { h: `calc(${lines.length} * 12.5px * 1.66 + 16px)`, w: `max(100%, calc(${Math.max(...lines.map((l) => l.length), widest, 20)}ch + 24px))` };
 }
 
-// ---- selection: which runs the Execute rail would start ----
-/** The runs the rail would start, counted from the doc (tests whose benchmark the catalogue lacks never run). */
-function selection(S, bmById) {
-  const d = S.v.doc ?? {};
-  const defaults = d.defaults ?? {};
-  const tests = Array.isArray(d.tests) ? d.tests : [];
+// ---- the run gate: the server's validation of exactly these inputs decides ----
+/** What validate and launch are asked about: the text, the Execute rail's selectors, parallel, disabled tests. */
+function inputs(S, withText = true) {
   const ex = S.exec;
-  let runs = 0;
-  let all = 0;
-  for (const tst of tests) {
-    if (!tst || typeof tst !== "object") continue;
-    const id = String(tst.benchmark ?? "");
-    const bm = bmById.get(id);
-    if (!bm) continue;
-    const subjects = asList(tst.subjects ?? defaults.subjects).map(labelOf);
-    const reps = Number(tst.repeats ?? d.repeats ?? 1) || 1;
-    if (tst.enabled !== false) all += subjects.length * reps;
-    if (tst.enabled === false && !ex.includeDisabled) continue;
-    if (ex.area && bm.area !== ex.area) continue;
-    if (ex.levels.size && !ex.levels.has(bm.level)) continue;
-    if (ex.test.trim() && !ex.test.split(",").some((g) => globMatch(id, g.trim()))) continue;
-    if (ex.tags.size && !bm.tags.some((tg) => ex.tags.has(tg))) continue;
-    runs += subjects.filter((l) => !ex.subjects.size || ex.subjects.has(l)).length * reps;
-  }
   const selectors = {};
   if (ex.area) selectors.area = [ex.area];
   if (ex.levels.size) selectors.level = [...ex.levels];
   if (ex.test.trim()) selectors.test = ex.test.split(",").map((s) => s.trim()).filter(Boolean);
   if (ex.subjects.size) selectors.subject = [...ex.subjects];
   if (ex.tags.size) selectors.tag = [...ex.tags];
-  return { runs, all, selectors };
+  return { ...(withText ? { text: S.text } : {}), selectors, include_disabled: ex.includeDisabled, ...(isNum(ex.parallel) ? { parallel: ex.parallel } : {}) };
+}
+const inputKey = (S) => JSON.stringify(inputs(S));
+const severity = (p) => (p.severity === "warning" ? "warning" : "error");
+const errorsOf = (v) => (isNum(v?.errors) ? v.errors : (v?.problems ?? []).filter((p) => severity(p) === "error").length);
+const warningsOf = (v) => (isNum(v?.warnings) ? v.warnings : (v?.problems ?? []).filter((p) => severity(p) === "warning").length);
+/** "2 errors and 1 warning", or "". */
+function problemCount(v) {
+  const e = errorsOf(v);
+  const w = warningsOf(v);
+  return [e ? count(e, "error") : "", w ? count(w, "warning") : ""].filter(Boolean).join(" and ");
+}
+/** Whether Run may start, and why not: the latest answer covers the current inputs, has no errors, and selects runs. */
+function gate(S) {
+  if (S.launching) return { ok: false, why: t("runner.starting", "Starting…") };
+  if (S.checking || S.vKey !== inputKey(S) || !S.v?.revision) return { ok: false, why: t("runner.checking", "Checking…") };
+  const e = errorsOf(S.v);
+  const onlyNoRuns = e && (S.v.problems ?? []).every((p) => severity(p) !== "error" || p.code === "no-runs");
+  if (onlyNoRuns || (!e && !S.v.plan?.runs)) return { ok: false, why: t("runner.noRuns", "No runs match the selection") };
+  if (e) return { ok: false, why: e === 1 ? t("runner.fix1", "Fix 1 error to run") : tf("runner.fixN", "Fix {n} errors to run", { n: e }) };
+  return { ok: true };
 }
 
 // ---- drawing ----
@@ -659,29 +700,33 @@ function page(S, env) {
   const { v } = S;
   const d = v.doc;
   const problems = v.problems ?? [];
+  const errs = problems.filter((p) => severity(p) === "error");
+  const nErr = errorsOf(v);
+  const nWarn = warningsOf(v);
   const dirty = S.saved === null || S.text !== S.saved;
   const name = d?.name ?? "untitled";
-  const sel = selection(S, env.bmById);
+  const runs = v.plan?.runs ?? 0;
   const parallel = isNum(S.exec.parallel) ? S.exec.parallel : Number(d?.parallel ?? 0);
-  const scale = v.plan?.runs ? sel.runs / v.plan.runs : 0;
-  const estCost = isNum(v.estimate?.cost_usd) ? v.estimate.cost_usd * scale : null;
-  const estWall = isNum(v.estimate?.wall_ms) ? (v.estimate.wall_ms * scale * Math.max(1, Number(d?.parallel ?? 0) || 1)) / Math.max(1, parallel || 1) : null;
+  // The server's estimate covers the selected runs at this parallel.
+  const estCost = v.estimate?.cost_usd ?? null;
+  const estWall = v.estimate?.wall_ms ?? null;
   const subjLabels = [...new Set([...asList(d?.defaults?.subjects), ...(Array.isArray(d?.tests) ? d.tests : []).flatMap((x) => asList(x?.subjects))].map(labelOf))];
   for (const l of subjLabels) color(l);
   const liveP = S.live?.runs?.length ? liveProgress(S.live.runs) : null;
 
-  const takeaway = problems.length
-    ? html`<b>${count(problems.length, "problem")}</b> hold the run: ${problems.slice(0, 3).map((p, i) => html`${i ? "; " : ""}${p.message.split("\n")[0].slice(0, 90)}`)}${problems.length > 3 ? "; …" : ""}.`
-    : html`Ready: <b>${count(sel.runs, "run")}</b> selected${v.estimate?.basis ? html`, estimated from ${count(v.estimate.basis, "past run")}` : ""}.`;
+  const warnText = nWarn ? html`; ${count(nWarn, "warning")} ${nWarn === 1 ? "does" : "do"} not hold it` : "";
+  const takeaway = nErr
+    ? html`<b>${count(nErr, "error")}</b> hold the run: ${errs.slice(0, 3).map((p, i) => html`${i ? "; " : ""}${clip(p.message.split("\n")[0], 90)}`)}${errs.length > 3 ? "; …" : ""}${nWarn ? html` · ${count(nWarn, "warning")}` : ""}.`
+    : html`Ready: <b>${count(runs, "run")}</b> selected${v.estimate?.basis ? html`, estimated from ${count(v.estimate.basis, "past run")}` : ""}${warnText}.`;
   const stats = statline([
-    { k: t("runner.planned", "Planned"), def: "planned", v: sel.runs, small: sel.runs !== sel.all ? `of ${sel.all} runs` : "runs" },
-    { ...costStat(t("runner.estCost", "Estimated cost"), estCost, isNum(v.estimate?.subject_cost_usd) ? v.estimate.subject_cost_usd * scale : null, isNum(v.estimate?.judge_cost_usd) ? v.estimate.judge_cost_usd * scale : null), def: "estCost", small: v.estimate?.basis ? "" : "no history" },
+    { k: t("runner.planned", "Planned"), def: "planned", v: runs, small: runs === 1 ? t("word.run", "run") : t("word.runs", "runs") },
+    { ...costStat(t("runner.estCost", "Estimated cost"), estCost, v.estimate?.subject_cost_usd ?? null, v.estimate?.judge_cost_usd ?? null), def: "estCost", small: v.estimate?.basis ? "" : "no history" },
     { k: t("runner.estWall", "Estimated wall"), def: "estWall", v: isNum(estWall) ? duration(estWall) : "—", small: `at parallel ${parallel || 1}` },
-    { k: t("runner.problems", "Problems"), def: "problems", v: problems.length ? html`<span class="crim">${problems.length}</span>` : "0" },
+    { k: t("runner.problems", "Problems"), def: "problems", v: counts(nErr, nWarn), style: "font-size:19px" },
     { k: t("stat.live", "Live now"), def: "live", v: liveP ? html`<span class="crim">${liveP.finished}</span>` : t("phrase.none", "none"), small: liveP ? `of ${liveP.total} · ${S.liveRef.split("/")[1]}` : "" },
   ]);
 
-  const meta = html`<span class="mono">${S.path ?? "a new file, not saved yet"}</span> · the sheet and the source are one document — edit either, both move · the server validates every change`;
+  const meta = html`<span class="mono">${S.path ?? "a new file, not saved yet"}</span> · the sheet and the source are one document — edit either, both move · the server checks every change, and only a clean check can run`;
   let left;
   if (S.panel?.kind === "subject") left = subjectEditor(S, env);
   else if (S.panel?.kind === "catalog") left = catalogue(S, env);
@@ -691,15 +736,23 @@ function page(S, env) {
   return html`${header({ kicker: t("runner.kicker", "Run"), title: html`${t("runner.compose", "Compose")} — ${name}`, meta, takeaway })}${stats}
 <div class="grid">
 <div style="grid-column:span 8;min-width:0">${left}
-${saveBar(S, dirty)}</div>
-<div style="grid-column:span 4;min-width:0">${executeRail(S, env, sel, { estCost, estWall, parallel, subjLabels, problems, dirty })}${liveFig(S)}</div>
+${saveBar(S, dirty, nErr)}</div>
+<div style="grid-column:span 4;min-width:0">${executeRail(S, env, { runs, estCost, estWall, parallel, subjLabels, dirty })}${liveFig(S)}</div>
 </div>`;
 }
 
-function saveBar(S, dirty) {
+/** "2 errors · 1 warning", errors red, warnings amber; "no problems" when clean. */
+function counts(nErr, nWarn) {
+  if (!nErr && !nWarn) return html`<span class="counts"><span class="ok">${t("runner.clean", "no problems")}</span></span>`;
+  return html`<span class="counts">${nErr ? html`<span class="e">${count(nErr, "error")}</span>` : count(0, "error")} · ${nWarn ? html`<span class="w">${count(nWarn, "warning")}</span>` : count(0, "warning")}</span>`;
+}
+
+function saveBar(S, dirty, nErr) {
+  // Saving with errors is allowed (a draft); the button says what it saves.
+  const save = `${S.path ? "Save" : "Save file"}${nErr ? ` (${count(nErr, "error")})` : ""}`;
   return html`<div class="savebar">${S.note ? html`<span class="small ${S.note.bad ? "neg" : "pos"}">${S.note.msg}</span>` : html`<span class="small">${dirty ? (S.path ? "Unsaved changes." : "Not saved yet.") : "Saved; the file and the sheet agree."}</span>`}
 ${S.path === null ? html`<span class="newpath"><span class="small">Save as</span><input data-exec="newPath" value="${S.newPath}" spellcheck="false"></span>` : ""}
-${S.path !== null ? html`<button class="btn ghost" data-act="revert"${dirty ? "" : " disabled"}>Revert</button>` : ""}<button class="btn" data-act="save"${dirty ? "" : " disabled"}>${S.path ? "Save" : "Save file"}</button></div>`;
+${S.path !== null ? html`<button class="btn ghost" data-act="revert"${dirty ? "" : " disabled"}>Revert</button>` : ""}<button class="btn" data-act="save"${dirty ? "" : " disabled"}>${save}</button></div>`;
 }
 
 /** Problems whose path is `p` or lies under it. */
@@ -707,28 +760,72 @@ function under(problems, p) {
   return problems.filter((x) => x.path === p || x.path.startsWith(`${p}.`) || x.path.startsWith(`${p}[`));
 }
 
+/** " err" when any problem is an error, " warn" when all are warnings, else "". */
+function sevClass(list) {
+  return list.some((p) => severity(p) === "error") ? " err" : list.length ? " warn" : "";
+}
+
+/** The messages under a control: errors first; the line link opens the source there. */
 function proofs(list) {
-  return list.map((p) => html`<span class="proof">${p.message}${isNum(p.line) ? html` <button class="linkbtn quiet small" data-act="goto-line" data-line="${p.line}">(line ${p.line})</button>` : ""}</span>`);
+  return sortProblems(list).map((p) => html`<span class="proof${severity(p) === "warning" ? " warn" : ""}">${p.message}${isNum(p.line) ? html` <button class="linkbtn quiet small" data-act="focus-problem" data-line="${p.line}">(line ${p.line})</button>` : ""}</span>`);
+}
+
+const sortProblems = (list) => [...list].sort((a, b) => (severity(a) === "error" ? 0 : 1) - (severity(b) === "error" ? 0 : 1));
+
+/**
+ * Where a problem shows in the sheet. The server names the resolved test (`tests[1].subjects[0].model`);
+ * a test without its own subjects or judges shows them from the defaults, so the problem goes there.
+ */
+function sheetPath(doc, path) {
+  const m = /^tests\[(\d+)\]\.(subjects|judges)(.*)$/.exec(path);
+  if (!m) return path;
+  const tst = doc?.tests?.[Number(m[1])];
+  return tst && typeof tst === "object" && !(m[2] in tst) ? `defaults.${m[2]}${m[3]}` : path;
+}
+
+/** The problems with sheet paths; one inherited problem reported for several tests shows once. */
+function sheetProblems(v) {
+  const seen = new Set();
+  return (v.problems ?? []).map((p) => ({ ...p, path: sheetPath(v.doc, p.path) })).filter((p) => {
+    const k = `${p.path}\u0000${p.message}`;
+    return !seen.has(k) && seen.add(k);
+  });
+}
+
+/** At most n characters, cut at a word, with an ellipsis. */
+function clip(s, n) {
+  return s.length <= n ? s : `${s.slice(0, s.lastIndexOf(" ", n) > n / 2 ? s.lastIndexOf(" ", n) : n)}…`;
 }
 
 function sheetAndSource(S, env) {
   const { v } = S;
   const problems = v.problems ?? [];
-  const tabs = html`<div class="tabs"><button class="${S.tab === "sheet" ? "active" : ""}" data-act="tab" data-v="sheet">${t("runner.sheet", "Sheet")}</button><button class="${S.tab === "source" ? "active" : ""}" data-act="tab" data-v="source">${t("runner.source", "Source · YAML")}</button><span id="vstate" style="margin-left:auto;align-self:center" class="${problems.length ? "proof" : "small ok"}">${problems.length ? count(problems.length, "problem") : "✓ no problems"}</span></div>`;
+  const nErr = errorsOf(v);
+  const nWarn = warningsOf(v);
+  const state = S.checking ? html`<span id="vstate" class="small muted" style="margin-left:auto;align-self:center">checking…</span>` : html`<span id="vstate" style="margin-left:auto;align-self:center" class="small">${counts(nErr, nWarn)}</span>`;
+  const tabs = html`<div class="tabs"><button class="${S.tab === "sheet" ? "active" : ""}" data-act="tab" data-v="sheet">${t("runner.sheet", "Sheet")}</button><button class="${S.tab === "source" ? "active" : ""}" data-act="tab" data-v="source">${t("runner.source", "Source · YAML")}</button>${state}</div>`;
   const body = S.tab === "source" ? sourceView(S) : sheetView(S, env);
-  const list = problems.length
-    ? html`<div class="plist">${problems.map((p) => html`<div class="proof">${p.path ? html`<span class="mono small">${p.path}</span> — ` : ""}${p.message}${isNum(p.line) ? html` <button class="linkbtn quiet small" data-act="goto-line" data-line="${p.line}">(yaml line ${p.line})</button>` : ""}</div>`)}</div>`
-    : "";
+  const group = (sev, key, label) => {
+    const ps = problems.filter((p) => severity(p) === sev);
+    return ps.length
+      ? html`<div class="grp">${defLabel(key, `${label} · ${ps.length}`)}</div>${ps.map((p) => html`<div class="proof go${sev === "warning" ? " warn" : ""}" data-act="focus-problem" data-path="${p.path}"${isNum(p.line) ? html` data-line="${p.line}"` : ""} title="${S.tab === "source" ? "go to the line" : "go to the field"}">${p.path ? html`<span class="mono small">${p.path}</span> — ` : ""}${p.message}${isNum(p.line) ? html` <span class="small">(line ${p.line})</span>` : ""}</div>`)}`
+      : "";
+  };
+  const list = problems.length ? html`<div class="plist">${group("error", "errors", t("runner.errors", "Errors"))}${group("warning", "warnings", t("runner.warnings", "Warnings"))}</div>` : "";
   return html`${tabs}${body}${list}`;
 }
 
 function sourceView(S) {
   const lines = S.text.split("\n");
-  const bad = new Map();
-  for (const p of S.v.problems ?? []) if (isNum(p.line)) bad.set(p.line, [...(bad.get(p.line) ?? []), p.message]);
-  const size = sourceSize(lines);
-  return html`<div class="yed"><div class="gut">${lines.map((_, i) => (bad.has(i + 1) ? html`<span class="bad" data-tip="${bad.get(i + 1).map((m) => `✗ ${esc(m)}`).join("<br>")}">✗${i + 1}</span>` : html`<span>${i + 1}</span>`))}</div><div class="area"><div class="back">${lines.map((_, i) => html`<span class="${bad.has(i + 1) ? "bad" : ""}"> </span>`)}</div><textarea id="yaml" spellcheck="false" wrap="off" style="height:${size.h};width:${size.w}">${S.text}</textarea></div></div>
-<div class="small" style="margin-top:8px">Edits here are validated as you type; the sheet follows once the YAML parses. ✗ marks a line with a problem — hover it for the message.</div>`;
+  const at = new Map();
+  for (const p of sortProblems(S.v.problems ?? [])) if (isNum(p.line)) at.set(p.line, [...(at.get(p.line) ?? []), p]);
+  const cls = (n) => (at.has(n) ? (at.get(n).some((p) => severity(p) === "error") ? "bad" : "warn") : "");
+  const mark = (p) => `${severity(p) === "error" ? "✗" : "!"} ${esc(p.message)}`;
+  // The message sits after the line's text in the backdrop, which mirrors the text in transparent ink.
+  const msgLen = (n) => at.get(n).reduce((a, p) => a + p.message.length + 5, 0);
+  const size = sourceSize(lines, Math.max(0, ...lines.map((l, i) => (at.has(i + 1) ? l.length + 3 + msgLen(i + 1) : 0))));
+  return html`<div class="yed"><div class="gut">${lines.map((_, i) => (at.has(i + 1) ? html`<span class="${cls(i + 1)}" data-tip="${at.get(i + 1).map(mark).join("<br>")}">${cls(i + 1) === "bad" ? "✗" : "!"}${i + 1}</span>` : html`<span>${i + 1}</span>`))}</div><div class="area"><div class="back">${lines.map((l, i) => html`<span class="${cls(i + 1)}">${at.has(i + 1) ? html`${l}<span class="msg">${at.get(i + 1).map((p) => `${severity(p) === "error" ? "✗" : "!"} ${p.message}`).join(" · ")}</span>` : " "}</span>`)}</div><textarea id="yaml" spellcheck="false" wrap="off" style="height:${size.h};width:${size.w}">${S.text}</textarea></div></div>
+<div class="small" style="margin-top:8px">Edits here are checked as you type; the sheet follows once the YAML parses. ✗ marks a line with an error, ! a warning.</div>`;
 }
 
 /** A sheet input bound to a doc path; inherited values show as an italic placeholder. */
@@ -737,7 +834,7 @@ function field(S, label, path, { type = "text", span = 1, inherit, problems, hin
   const own = val !== undefined && val !== null;
   const ps = under(problems, path);
   const reset = own && inherit !== undefined && path.startsWith("tests[");
-  return html`<div class="field${ps.length ? " err" : ""}${own ? "" : " inh"}" style="${span > 1 ? `grid-column:span ${span}` : ""}"><span class="k">${label}${reset ? html`<button class="linkbtn reset" data-act="unset" data-path="${path}" title="back to the default">reset</button><span class="dag">†</span>` : ""}</span><input data-path="${path}" data-type="${type}"${type === "number" ? ' inputmode="decimal"' : ""} data-optional="1" value="${own ? val : ""}" placeholder="${inherit ?? ""}" spellcheck="false">${hint ? html`<span class="hint">${hint}</span>` : ""}${proofs(ps)}</div>`;
+  return html`<div class="field${sevClass(ps)}${own ? "" : " inh"}" style="${span > 1 ? `grid-column:span ${span}` : ""}"><span class="k">${label}${reset ? html`<button class="linkbtn reset" data-act="unset" data-path="${path}" title="back to the default">reset</button><span class="dag">†</span>` : ""}</span><input data-path="${path}" data-type="${type}"${type === "number" ? ' inputmode="decimal"' : ""} data-optional="1" value="${own ? val : ""}" placeholder="${inherit ?? ""}" spellcheck="false">${hint ? html`<span class="hint">${hint}</span>` : ""}${proofs(ps)}</div>`;
 }
 
 /**
@@ -749,24 +846,24 @@ function toggle(S, label, path, options, inherit, problems, unset = null) {
   const ps = under(problems, path);
   const override = val !== undefined && path.startsWith("tests[");
   // With an unset choice (auto, inherit), the hint names what unset means; without one it names the default.
-  return html`<div class="field${ps.length ? " err" : ""}"><span class="k">${label}${override ? html`<span class="dag">†</span>` : ""}</span><span class="toggle">${unset ? html`<button class="${val === undefined ? "on" : ""}" data-act="unset" data-path="${path}">${unset} (${inherit})</button> / ` : ""}${options.map((o, i) => html`${i ? " / " : ""}<button class="${val === o ? "on" : ""}" data-act="set" data-path="${path}" data-v="${o}">${o}</button>`)}${!unset && val === undefined ? html`<span class="inh">${inherit}</span>` : ""}</span>${proofs(ps)}</div>`;
+  return html`<div class="field${sevClass(ps)}" data-ppath="${path}"><span class="k">${label}${override ? html`<span class="dag">†</span>` : ""}</span><span class="toggle">${unset ? html`<button class="${val === undefined ? "on" : ""}" data-act="unset" data-path="${path}">${unset} (${inherit})</button> / ` : ""}${options.map((o, i) => html`${i ? " / " : ""}<button class="${val === o ? "on" : ""}" data-act="set" data-path="${path}" data-v="${o}">${o}</button>`)}${!unset && val === undefined ? html`<span class="inh">${inherit}</span>` : ""}</span>${proofs(ps)}</div>`;
 }
 
 function subjectRows(S, env, listPath, list, problems, { judge = false } = {}) {
   const ix = (i) => `${listPath}[${i}]`;
   return html`<table class="bt"><thead><tr><th>Label</th><th>Harness</th><th>Model</th><th>Agent</th><th>Thinking</th><th></th></tr></thead><tbody>${list.map((s, i) => {
     const ps = under(problems, ix(i));
+    const bad = (k) => under(ps, `${ix(i)}.${k}`);
+    const cell = (k, body) => html`<td class="${bad(k).length ? (sevClass(bad(k)) === " err" ? "neg" : "warnc") : ""}">${body}</td>`;
     const label = labelOf(s);
-    const known = env.models.get(s?.harness)?.models ?? [];
-    const unknownModel = s?.model && known.length && !known.some((m) => m.id === s.model);
     const info = { harness: s?.harness, model: s?.model, agent: s?.agent && s.agent !== "none" ? { name: s.agent } : null, thinking: s?.thinking };
-    return html`<tr><td style="white-space:nowrap">${judge ? "" : swatch(label, info)}<b>${label}</b>${s?.label ? "" : html` <span class="small muted">(default)</span>`}</td><td>${s?.harness ?? html`<span class="neg">—</span>`}</td><td>${s?.model ? (unknownModel ? html`<span class="neg" title="${s.harness} does not list this model"><b>${s.model}</b></span>` : html`<span class="mono">${s.model}</span>`) : html`<span class="zero">harness default</span>`}</td><td class="small">${s?.agent && s.agent !== "none" ? s.agent : "base agent (none)"}</td><td class="small">${s?.thinking ?? "—"}</td><td class="nowrap"><button class="linkbtn" data-act="edit-subject" data-list="${listPath}" data-i="${i}">edit</button> · <button class="linkbtn quiet" data-act="remove-subject" data-list="${listPath}" data-i="${i}">remove</button></td></tr>${ps.length || unknownModel ? html`<tr><td></td><td colspan="5" style="border-bottom:1px solid var(--rule-soft)">${proofs(ps)}${unknownModel ? html`<span class="proof">harness \`${s.harness}\` lists no model \`${s.model}\`${closest(s.model, known.map((m) => m.id)) ? html` — closest: \`${closest(s.model, known.map((m) => m.id))}\`` : ""}. <button class="linkbtn" data-act="edit-subject" data-list="${listPath}" data-i="${i}">Open the editor.</button></span>` : ""}</td></tr>` : ""}`;
+    return html`<tr data-ppath="${ix(i)}"><td style="white-space:nowrap">${judge ? "" : swatch(label, info)}<b>${label}</b>${s?.label ? "" : html` <span class="small muted">(default)</span>`}</td>${cell("harness", s?.harness ?? html`<span class="neg">—</span>`)}${cell("model", s?.model ? html`<span class="mono">${s.model}</span>` : html`<span class="zero">harness default</span>`)}${cell("agent", html`<span class="small">${s?.agent && s.agent !== "none" ? s.agent : "base agent (none)"}</span>`)}${cell("thinking", html`<span class="small">${s?.thinking ?? "—"}</span>`)}<td class="nowrap"><button class="linkbtn" data-act="edit-subject" data-list="${listPath}" data-i="${i}">edit</button> · <button class="linkbtn quiet" data-act="remove-subject" data-list="${listPath}" data-i="${i}">remove</button></td></tr>${ps.length ? html`<tr><td></td><td colspan="5" style="border-bottom:1px solid var(--rule-soft)">${proofs(ps)} <button class="linkbtn small" data-act="edit-subject" data-list="${listPath}" data-i="${i}">Open the editor.</button></td></tr>` : ""}`;
   })}</tbody></table><div style="margin-top:8px"><button class="linkbtn" data-act="add-subject" data-list="${listPath}">+ add ${judge ? "a judge" : "a subject"}</button></div>`;
 }
 
 function sheetView(S, env) {
   const d = S.v.doc;
-  const problems = S.v.problems ?? [];
+  const problems = sheetProblems(S.v);
   if (!d || typeof d !== "object") return empty(html`The source is not a valid YAML mapping, so there is no sheet to show. <button class="linkbtn" data-act="tab" data-v="source">Fix it in the Source tab →</button>`);
   const defaults = d.defaults ?? {};
   // Unknown keys a rename would fix, shown on the field they meant.
@@ -786,13 +883,13 @@ function sheetView(S, env) {
   return html`${hasComments ? html`<div class="small" style="margin:-6px 0 12px">The file has comments; editing the sheet rewrites the YAML without them.</div>` : ""}
 <div class="frow" style="margin-bottom:4px">${field(S, "Name", "name", { problems })}${field(S, "Description", "description", { span: 2, problems })}${field(S, "Repeats", "repeats", { type: "number", inherit: ENGINE.repeats, problems })}</div>
 <div class="frow" style="margin-bottom:10px">
-<div class="field${renames.has("parallel") || under(problems, "parallel").length ? " err" : ""}${d.parallel === undefined ? " inh" : ""}"><span class="k">Parallel</span><input data-path="parallel" data-type="number" data-optional="1" value="${d.parallel ?? ""}" placeholder="0 — one at a time">${proofs(under(problems, "parallel"))}${renameNote("parallel")}</div>
+<div class="field${renames.has("parallel") ? " err" : sevClass(under(problems, "parallel"))}${d.parallel === undefined ? " inh" : ""}"><span class="k">Parallel</span><input data-path="parallel" data-type="number" data-optional="1" value="${d.parallel ?? ""}" placeholder="0 — one at a time">${proofs(under(problems, "parallel"))}${renameNote("parallel")}</div>
 ${toggle(S, "Sandbox", "defaults.sandbox", ["none", "docker"], "none (default)", problems)}
 ${toggle(S, "Judge sandbox", "defaults.judge_sandbox", ["none", "docker"], "docker when it can", problems, "auto")}
 ${field(S, "Image", "defaults.image", { inherit: ENGINE.image, problems })}
 ${field(S, "Timeout ×", "defaults.timeout_multiplier", { type: "number", inherit: ENGINE.timeout_multiplier, problems })}
 ${field(S, "Retries", "defaults.retries", { type: "number", inherit: ENGINE.retries, problems })}
-<div class="field${under(problems, "defaults.scoring").length ? " err" : ""}" style="grid-column:span 2"><span class="k">Scoring — checks · judge</span><span style="display:flex;gap:14px"><input data-path="defaults.scoring.checks" data-type="number" data-optional="1" value="${sc?.checks ?? ""}" placeholder="0.5" style="width:80px"><input data-path="defaults.scoring.judge" data-type="number" data-optional="1" value="${sc?.judge ?? ""}" placeholder="0.5" style="width:80px"></span>${proofs(under(problems, "defaults.scoring"))}</div>
+<div class="field${sevClass(under(problems, "defaults.scoring"))}" data-ppath="defaults.scoring" style="grid-column:span 2"><span class="k">Scoring — checks · judge</span><span style="display:flex;gap:14px"><input data-path="defaults.scoring.checks" data-type="number" data-optional="1" value="${sc?.checks ?? ""}" placeholder="0.5" style="width:80px"><input data-path="defaults.scoring.judge" data-type="number" data-optional="1" value="${sc?.judge ?? ""}" placeholder="0.5" style="width:80px"></span>${proofs(under(problems, "defaults.scoring"))}</div>
 </div>
 ${[...renames.values()].filter((r) => !["parallel"].includes(r.to)).map((r) => html`<div class="field err">${renameNote(r.to)}</div>`)}
 <div class="figtitle" style="margin:14px 0 8px">Default subjects <span class="small" style="text-transform:none;letter-spacing:0">— each test runs once per subject</span></div>
@@ -819,7 +916,7 @@ function testsTable(S, env, tests, defaults, problems) {
     const tm = "timeout_multiplier" in (tst ?? {}) ? ovr(`×${tst.timeout_multiplier}`) : inh(`×${defaults.timeout_multiplier ?? ENGINE.timeout_multiplier}`);
     const overText = over.length ? ovr(over.map((k) => (k === "subjects" ? `subjects: ${asList(tst.subjects).map(labelOf).join(", ")}` : k === "roles" ? `roles: ${Object.keys(tst.roles ?? {}).join(", ")}` : k === "timeout_multiplier" ? `timeout ×${tst[k]}` : k)).join(", ")) : inh("inherits");
     const near = known ? null : closest(id, [...env.bmById.keys()]);
-    return html`<tr class="${on ? "" : "off"}"><td style="text-align:center"><button class="ena ${on ? "ok" : "zero"}" data-act="toggle-enabled" data-i="${i}" title="${on ? "enabled — click to disable" : "disabled — click to enable"}">${on ? "●" : "○"}</button></td><td>${known ? html`<a class="bm" href="${bmHref(id)}">${id}</a>` : html`<span class="neg"><b>${id || "(no benchmark)"}</b></span>`}</td><td>${sb}</td><td>${jsb}</td><td class="num">${tm}</td><td class="small">${overText}</td><td class="nowrap">${over.length ? html`<button class="linkbtn" data-act="reset-test" data-i="${i}">reset</button> · ` : ""}<button class="linkbtn" data-act="edit-test" data-i="${i}">edit</button> · <button class="linkbtn quiet" data-act="remove-test" data-i="${i}">remove</button></td></tr>${ps.length || (!known && id) ? html`<tr><td></td><td colspan="6" style="border-bottom:1px solid var(--rule-soft)">${proofs(ps)}${!known && near ? html`<span class="proof">closest benchmark: <a class="bm" href="${bmHref(near)}">${near}</a></span>` : ""}</td></tr>` : ""}`;
+    return html`<tr class="${on ? "" : "off"}" data-ppath="tests[${i}]"><td style="text-align:center"><button class="ena ${on ? "ok" : "zero"}" data-act="toggle-enabled" data-i="${i}" title="${on ? "enabled — click to disable" : "disabled — click to enable"}">${on ? "●" : "○"}</button></td><td>${known ? html`<a class="bm" href="${bmHref(id)}">${id}</a>` : html`<span class="neg"><b>${id || "(no benchmark)"}</b></span>`}</td><td>${sb}</td><td>${jsb}</td><td class="num">${tm}</td><td class="small">${overText}</td><td class="nowrap">${over.length ? html`<button class="linkbtn" data-act="reset-test" data-i="${i}">reset</button> · ` : ""}<button class="linkbtn" data-act="edit-test" data-i="${i}">edit</button> · <button class="linkbtn quiet" data-act="remove-test" data-i="${i}">remove</button></td></tr>${ps.length ? html`<tr><td></td><td colspan="6" style="border-bottom:1px solid var(--rule-soft)">${proofs(ps)}${!known && near ? html`<span class="proof warn">closest benchmark: <a class="bm" href="${bmHref(near)}">${near}</a></span>` : ""}</td></tr>` : ""}`;
   })}</tbody></table>`;
 }
 
@@ -903,14 +1000,14 @@ function catalogue(S, env) {
 <div style="display:flex;align-items:center;margin-top:16px;gap:16px"><span class="small"><b>${n} selected</b>${n ? html` (${[...S.cat.picked].join(", ")})` : ""} — added tests inherit every default until overridden</span><button class="btn ghost" style="margin-left:auto" data-act="panel-close">Cancel</button><button class="btn" data-act="cat-add"${n ? "" : " disabled"}>Add ${count(n, "test")}</button></div></div>`;
 }
 
-function executeRail(S, env, sel, { estCost, estWall, parallel, subjLabels, problems, dirty }) {
+function executeRail(S, env, { runs, estCost, estWall, parallel, subjLabels, dirty }) {
   const d = S.v.doc ?? {};
   const ids = (Array.isArray(d.tests) ? d.tests : []).map((x) => String(x?.benchmark ?? "")).filter(Boolean);
   const areas = [...new Set(ids.map((x) => x.split("/")[0]))];
   const levels = [...new Set(ids.map((x) => x.split("/")[1]))].sort((a, b) => levelRank(a) - levelRank(b));
   const tags = [...new Set(ids.flatMap((x) => env.bmById.get(x)?.tags ?? []))].sort();
-  const held = problems.length;
-  const label = S.launching ? "Starting…" : held ? `Run — held by ${count(held, "problem")}` : !sel.runs ? "Run — nothing selected" : dirty ? `Save, then run — ${count(sel.runs, "run")}` : `Run — ${count(sel.runs, "run")}`;
+  const g = gate(S);
+  const label = !g.ok ? g.why : dirty ? `Save, then run — ${count(runs, "run")}` : `Run — ${count(runs, "run")}`;
   const chips = (set, values, render = (x) => x) => html`<span class="chips${S.exec[set].size ? "" : " all"}">${values.map((x) => html`<button class="${S.exec[set].has(x) ? "on" : ""}" data-act="chip" data-set="${set}" data-v="${x}">${render(x)}</button>`)}</span>`;
   return fig({
     title: t("runner.execute", "Execute"),
@@ -923,8 +1020,8 @@ function executeRail(S, env, sel, { estCost, estWall, parallel, subjLabels, prob
 ${tags.length ? html`<div class="field" style="grid-column:span 2"><span class="k">Tags</span>${chips("tags", tags)}</div>` : ""}
 <div class="field" style="grid-column:span 2"><span class="k">Disabled tests</span><span class="toggle"><button class="${S.exec.includeDisabled ? "" : "on"}" data-act="exec-disabled">skip</button> / <button class="${S.exec.includeDisabled ? "on" : ""}" data-act="exec-disabled">include</button></span></div>
 </div>
-<button class="btn" data-act="run" style="width:100%"${held || !sel.runs || S.launching ? " disabled" : ""}>${label}</button>
-<div class="figcap" style="margin-top:8px">${count(sel.runs, "run")} · ~${isNum(estCost) ? money(estCost) : "$—"} · ~${isNum(estWall) ? duration(estWall) : "—"}${parallel ? ` at parallel ${parallel}` : " one at a time"}</div>`,
+<button class="btn why" id="runbtn" data-act="run" style="width:100%"${g.ok ? "" : " disabled"}>${label}</button>
+<div class="figcap" style="margin-top:8px">${count(runs, "run")} · ${isNum(estCost) || isNum(estWall) ? `~${isNum(estCost) ? money(estCost) : "$—"} · ~${isNum(estWall) ? duration(estWall) : "—"}` : "no past runs to estimate from"}${parallel ? ` · parallel ${parallel}` : " · one at a time"}${warningsOf(S.v) && g.ok ? html` · <span class="counts"><span class="w">${count(warningsOf(S.v), "warning")}</span></span>, not blocking` : ""}</div>`,
   });
 }
 

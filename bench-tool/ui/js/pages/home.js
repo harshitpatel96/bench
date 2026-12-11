@@ -1,9 +1,10 @@
 // Home (experiments.html): takeaway, stat strip, latest-run leaderboard, the season slope, the record.
 import { api } from "../api.js";
 import { leaderboard, slope, sparkline } from "../charts.js";
-import { color, count, duration, esc, hhmm, html, isNum, money, num, shortDate, signed, stampDate, stampLabel, sum, swatch, tip } from "../format.js";
+import { color, count, duration, esc, hhmm, html, isNum, money, num, raw, shortDate, signed, stampDate, stampLabel, sum, swatch, tip } from "../format.js";
 import { costStat, details, empty, eta, fig, header, progress, statline } from "../parts.js";
 import { defTh } from "../glossary.js";
+import { getRoot } from "../root.js";
 import { slot, t, tf } from "../theme.js";
 
 const DAY = 86_400_000;
@@ -12,11 +13,13 @@ const SETTLED = ["done", "cancelled"];
 export async function render(main, ctx) {
   ctx.title("experiments");
   let rows = await api.results();
+  // A root with no results yet: what to do first, from its experiments, benchmarks, and README.
+  const start = rows.length ? null : await Promise.all([getRoot(), api.experiments(), api.benchmarks()]).then(([root, exps, cat]) => ({ root, exps, bms: cat.benchmarks }));
   const draw = () => {
     const scored = (r) => r.subjects.some((s) => isNum(s.score));
     // A live or interrupted run holds partial scores; the board shows the latest settled run.
     const featured = rows.find((r) => scored(r) && SETTLED.includes(r.status)) ?? rows.find(scored);
-    ctx.patch(page(rows, featured, featured?.subject_info ?? {}));
+    ctx.patch(rows.length ? page(rows, featured, featured?.subject_info ?? {}) : firstSteps(start));
   };
   draw();
   ctx.setRedraw(draw);
@@ -27,12 +30,28 @@ export async function render(main, ctx) {
   });
 }
 
+/** The first screen of a root with no results: open the example experiment, check it, run it, read the README. */
+function firstSteps({ root, exps, bms }) {
+  const results = `${root?.results ?? "experiment-runs"}/`;
+  const exp = exps[0] ?? null;
+  const bm = bms[0] ?? null;
+  const open = exp ? html`<a href="/run?file=${encodeURIComponent(exp.file)}">${exp.name ?? exp.file}</a>` : null;
+  const readme = root?.readme;
+  const steps = html`<ol class="steps">
+<li><b class="h">${exp ? html`Open ${open} in Run` : html`<a href="/run">Start an experiment in Run</a>`}</b>${exp ? html`<span class="mono small">${exp.file}</span> · ${exp.description || "the example experiment"} · ${count(exp.tests, "test")}. ` : "There is no experiment file yet; Run starts one from a template. "}Its sheet shows the subjects, the judges, and the tests; the source tab shows the YAML.</li>
+<li><b class="h">Check it</b>Run checks the file and your selection on the server as you edit: errors show on their field and their YAML line, and Run stays off until there are none. Warnings do not hold the run. From a shell, <span class="mono">bench validate</span> proves the benchmarks${bm ? html`, such as <a class="bm" href="/b/${bm.id}">${bm.id}</a>` : ""}, against their reference solutions.</li>
+<li><b class="h">Run it</b>Press Run in the Execute rail${exp ? html`, or <span class="mono">bench run ${exp.file}</span> in a shell` : ""}. Progress shows on the Run page; this page fills with the scores once the first run writes <span class="mono">${results}summary.json</span>.</li>
+</ol>`;
+  const name = root?.name ?? "this project";
+  return html`${header({ kicker: t("home.kicker", "Experiments"), title: tf("home.startTitle", "Get started in {root}", { root: name }), meta: root ? html`<span class="mono">${root.path}</span> · ${count(exps.length, "experiment file")} · ${count(bms.length, "benchmark")} · nothing run yet` : null, takeaway: exp ? html`Nothing has run yet: <a href="/run?file=${encodeURIComponent(exp.file)}">open the example experiment and run it →</a>` : html`Nothing has run yet: <a href="/run">compose an experiment and run it →</a>` })}
+<div class="grid" style="margin-top:26px">
+${fig({ title: t("home.next", "What to do next"), span: readme ? 6 : 12, body: steps })}
+${readme ? fig({ title: readme.title || "README.md", sub: html`<span class="mono">${name}/README.md</span>`, span: 6, body: html`<div class="what">${readme.sections.map((s) => html`<div class="blk" style="grid-column:span 2">${s.heading ? html`<span class="k">${s.heading}</span>` : ""}${raw(s.html)}</div>`)}</div>` }) : ""}
+</div>`;
+}
+
 function page(rows, featured, info) {
   const kicker = t("home.kicker", "Experiments");
-  if (!rows.length) {
-    return html`${header({ kicker, title: t("home.emptyTitle", "No results yet"), takeaway: html`Nothing has run yet. <a href="/run">Compose an experiment and run it →</a>` })}
-${empty(html`<b>experiment-runs/</b> is empty. Results appear here as soon as <span class="mono">bench run</span> writes its first <span class="mono">summary.json</span>.`)}`;
-  }
   const now = Date.now();
   const recent = rows.filter((r) => now - Date.parse(r.started_at) < 30 * DAY);
   const live = rows.filter((r) => r.status === "running");

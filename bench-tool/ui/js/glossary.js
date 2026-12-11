@@ -35,7 +35,11 @@ const DEFS = {
   planned: () => t("def.planned", "Runs the current selection will start: each selected test once per subject and repeat. Workflow tests count once per subject that plays their first role."),
   estCost: () => t("def.estCost", "Expected spend of the selected runs: for each, the mean subject and judge cost of past runs of the same benchmark and subject. Runs with no past run add nothing."),
   estWall: () => t("def.estWall", "Expected clock time: the summed mean time of past runs of each benchmark and subject, divided by the runs going at once."),
-  problems: () => t("def.problems", "Problems found when checking the experiment file. Any problem blocks the run."),
+  problems: () => t("def.problems", "What the server's check of the file and the current selection found. Errors block the run; warnings do not."),
+  fileProblems: () => t("def.fileProblems", "What the server's check of the saved file found, for every enabled test and without the Docker probes. Open the file in Run for the check of your selection."),
+  errors: () => t("def.errors", "Problems that stop the run. Run stays off until the server's check of the current file and selection finds none."),
+  warnings: () => t("def.warnings", "Problems worth a look that do not stop the run."),
+  root: () => t("def.root", "The project folder this bench ui serves: its benchmarks, experiments, and results."),
   liveElapsed: () => t("def.liveElapsed", "Time in the run's current step; in setup, time since the run started."),
   liveScore: () => t("def.liveScore", "The run's final score, 0–100."),
   // Single run.

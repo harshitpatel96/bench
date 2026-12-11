@@ -29,6 +29,7 @@ export const api = {
   results: () => call("GET", "/api/results"),
   report: (ref) => call("GET", `/api/results/${parts(ref)}`),
   run: (ref, key) => call("GET", `/api/results/${parts(ref)}/runs/${parts(key)}`),
+  root: () => call("GET", "/api/root"),
   file: (ref, key, name) => call("GET", `/api/results/${parts(ref)}/file?key=${q(key)}&name=${q(name)}`),
   live: () => call("GET", "/api/live"),
   benchmarks: () => call("GET", "/api/benchmarks"),
@@ -38,8 +39,9 @@ export const api = {
   agents: (h) => call("GET", `/api/agents/${q(h)}`),
   experiments: () => call("GET", "/api/experiments"),
   experimentFile: (path) => call("GET", `/api/experiments/file?path=${q(path)}`),
-  validate: (text) => call("POST", "/api/experiments/validate", { text }),
   render: (doc) => call("POST", "/api/experiments/render", { doc }),
+  /** body: { text, selectors?, include_disabled?, parallel? } → validation with errors, warnings, and revision. */
+  validate: (body) => call("POST", "/api/experiments/validate", body),
   save: (path, text, create = false) => call("PUT", "/api/experiments/file", { path, text, ...(create ? { create: true } : {}) }),
   launch: (body) => call("POST", "/api/launch", body),
   cancel: (ref) => call("POST", "/api/launch/cancel", { ref }),

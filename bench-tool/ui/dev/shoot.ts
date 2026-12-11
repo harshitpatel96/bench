@@ -48,9 +48,12 @@ ws.addEventListener("message", (ev) => {
   }
   const p = m.params;
   if (m.method === "Page.loadEventFired") loaded = true;
+  // Leaving a page with unsaved edits asks first; the next shot's navigation accepts.
+  if (m.method === "Page.javascriptDialogOpening") void send("Page.handleJavaScriptDialog", { accept: true });
   if (m.method === "Runtime.exceptionThrown") problems.push(`exception: ${p.exceptionDetails.exception?.description ?? p.exceptionDetails.text}`);
   if (m.method === "Runtime.consoleAPICalled" && (p.type === "error" || p.type === "warning" || p.type === "assert")) problems.push(`console.${p.type}: ${p.args.map((a: { value?: unknown; description?: string }) => a.value ?? a.description).join(" ")}`);
-  if (m.method === "Log.entryAdded" && p.entry.level === "error") problems.push(`log: ${p.entry.text} ${p.entry.url ?? ""}`);
+  // Chrome logs a blocked leave prompt when the shooter navigates away from unsaved edits: the shooter's doing, not the page's.
+  if (m.method === "Log.entryAdded" && p.entry.level === "error" && !/'beforeunload' confirmation panel/.test(p.entry.text)) problems.push(`log: ${p.entry.text} ${p.entry.url ?? ""}`);
   if (m.method === "Network.responseReceived" && p.response.status >= 400) problems.push(`HTTP ${p.response.status} ${p.response.url}`);
   if (m.method === "Network.loadingFailed" && !p.canceled) problems.push(`request failed: ${p.errorText}`);
 });
