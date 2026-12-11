@@ -113,6 +113,8 @@ export interface Summary {
   started_at: string;
   finished_at: string | null;
   parallel: number;
+  /** The `bench run` process. Missing in summaries written before bench recorded it. */
+  pid?: number;
   counts: Partial<Record<RunStatus, number>>;
   subjects: (Mean & { label: string })[];
   benchmarks: (Mean & { id: string; title: string })[];
@@ -121,7 +123,7 @@ export interface Summary {
   runs: SummaryRun[];
 }
 
-function mean(xs: (number | null)[]): number | null {
+export function mean(xs: (number | null)[]): number | null {
   const v = xs.filter((x): x is number => x !== null);
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }
@@ -162,7 +164,7 @@ export function summaryRun(plan: RunPlan, rec: RunRecord | undefined, fallback: 
 
 /** summary.json from the plans and the records finished so far. Unfinished runs count as `pending`. */
 export function buildSummary(
-  meta: Pick<Summary, "experiment" | "timestamp" | "dir" | "status" | "started_at" | "finished_at" | "parallel">,
+  meta: Pick<Summary, "experiment" | "timestamp" | "dir" | "status" | "started_at" | "finished_at" | "parallel" | "pid">,
   plans: RunPlan[],
   records: Map<string, RunRecord>,
   pending: RunStatus,

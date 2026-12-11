@@ -1,6 +1,6 @@
 // Runs commands on this machine or in a Docker container, each in its own process group,
-// with timeouts and cancellation. Also the per-harness mounts for `sandbox: docker`, and
-// `bench sandbox build`.
+// with timeouts and cancellation. Also what a harness needs inside a container (mounts,
+// logins, credentials), the check that a model is reachable there, and `bench sandbox build`.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -209,12 +209,14 @@ export async function runShell(
   return { ...res, output };
 }
 
-let dockerState: boolean | undefined;
+let dockerState: { ok: boolean; at: number } | undefined;
 
-/** True when the docker CLI can reach a daemon. Checked once per process. */
+/** True when the docker CLI can reach a daemon. Checked again when the last check is 30 s old, for `bench ui`. */
 export function dockerAvailable(): boolean {
-  dockerState ??= spawnSync("docker", ["info", "--format", "{{.ServerVersion}}"], { stdio: "ignore", timeout: 15_000 }).status === 0;
-  return dockerState;
+  if (dockerState === undefined || Date.now() - dockerState.at > 30_000) {
+    dockerState = { ok: spawnSync("docker", ["info", "--format", "{{.ServerVersion}}"], { stdio: "ignore", timeout: 15_000 }).status === 0, at: Date.now() };
+  }
+  return dockerState.ok;
 }
 
 export function imageExists(image: string): boolean {
@@ -271,17 +273,141 @@ function resolvedOmpModels(): string | null {
   return ompModels;
 }
 
+/** Built-in omp providers that sign requests with the AWS default credential chain (`omp token` says `<authenticated>`). */
+const OMP_AWS_PROVIDERS = ["amazon-bedrock", "bedrock-mantle"];
+/** Where the omp logins wait in the container's home until `omp auth import` takes them in. */
+const LOGINS_FILE = ".bench-omp-logins.json";
+const IMPORT_LOGINS = `f="$HOME/${LOGINS_FILE}"; if [ -f "$f" ]; then omp auth import "$f" >/dev/null 2>"$f.err" || { echo "bench: omp auth import failed:" >&2; cat "$f.err" >&2; }; rm -f "$f" "$f.err"; fi; exec "$@"`;
+
+/** Runs a command on this machine and collects its output. */
+async function capture(argv: string[], timeout_ms = 30_000): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  let stdout = "";
+  let stderr = "";
+  const res = await spawnGroup(argv, {
+    cwd: os.homedir(),
+    timeout_ms,
+    onStdout: (c) => (stdout += c.toString("utf8")),
+    onStderr: (c) => (stderr += c.toString("utf8")),
+  });
+  return { code: res.exit_code, stdout, stderr };
+}
+
+const lastLine = (s: string): string => s.trim().split("\n").pop() ?? "";
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+interface AuthExport {
+  version: unknown;
+  credentials: { provider: string; credential: Record<string, unknown> }[];
+}
+
+/** The output of `omp auth export`, or null when it has no credentials list. */
+function parseAuthExport(text: string): AuthExport | null {
+  const doc = parseJson(text);
+  if (!isObj(doc) || !Array.isArray(doc.credentials)) return null;
+  const credentials = doc.credentials.flatMap((c) => (isObj(c) && typeof c.provider === "string" && isObj(c.credential) ? [{ provider: c.provider, credential: c.credential }] : []));
+  return { version: doc.version, credentials };
+}
+
+/**
+ * This machine's omp logins (`omp auth export`) for a container: each OAuth access token is
+ * refreshed here first when it would expire within `validForMs`, and every refresh token is
+ * blanked, so the container can use a login but never refresh it. A refresh in the container
+ * could rotate the refresh token and log this machine out.
+ */
+async function ompLogins(validForMs: number, notes: string[]): Promise<string | null> {
+  const read = async (): Promise<AuthExport | null> => {
+    const r = await capture(["omp", "auth", "export"]);
+    if (r.code !== 0) {
+      notes.push(`omp auth export failed: ${lastLine(r.stderr)}`);
+      return null;
+    }
+    const doc = parseAuthExport(r.stdout);
+    if (!doc) notes.push("omp auth export printed no credentials list");
+    return doc;
+  };
+  const stale = (d: AuthExport) => {
+    const seen: Record<string, number> = {};
+    const deadline = Date.now() + validForMs;
+    return d.credentials.flatMap((c) => {
+      const account = (seen[c.provider] = (seen[c.provider] ?? 0) + 1);
+      const exp = c.credential.expires;
+      return c.credential.type === "oauth" && typeof exp === "number" && exp < deadline ? [{ provider: c.provider, account, expires: exp }] : [];
+    });
+  };
+  let doc = await read();
+  if (!doc || doc.credentials.length === 0) return null;
+  const old = stale(doc);
+  if (old.length) {
+    for (const s of old) {
+      const r = await capture(["omp", "token", s.provider, "--force-refresh", "--account", String(s.account)]);
+      if (r.code !== 0) notes.push(`could not refresh the ${s.provider} login on this machine: ${lastLine(r.stderr)}`);
+    }
+    doc = (await read()) ?? doc;
+    for (const s of stale(doc)) {
+      notes.push(`the ${s.provider} login expires at ${new Date(s.expires).toISOString()}, within this container's time limit, and the container cannot refresh it`);
+    }
+  }
+  for (const c of doc.credentials) if (c.credential.type === "oauth" && typeof c.credential.refresh === "string") c.credential.refresh = "";
+  return JSON.stringify(doc);
+}
+
+/** AWS credentials of this machine's default chain, as environment variables for a container. */
+async function awsEnv(notes: string[]): Promise<Record<string, string>> {
+  if (!Bun.which("aws")) {
+    notes.push("the aws CLI is not on PATH, so no AWS credentials reach the container");
+    return {};
+  }
+  const r = await capture(["aws", "configure", "export-credentials", "--format", "process"]);
+  const c = r.code === 0 ? parseJson(r.stdout) : null;
+  if (!isObj(c) || typeof c.AccessKeyId !== "string" || typeof c.SecretAccessKey !== "string") {
+    notes.push(`aws configure export-credentials failed: ${lastLine(r.stderr) || "no credentials"}`);
+    return {};
+  }
+  const env: Record<string, string> = { AWS_ACCESS_KEY_ID: c.AccessKeyId, AWS_SECRET_ACCESS_KEY: c.SecretAccessKey, AWS_EC2_METADATA_DISABLED: "true" };
+  if (typeof c.SessionToken === "string") env.AWS_SESSION_TOKEN = c.SessionToken;
+  const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || (await capture(["aws", "configure", "get", "region"])).stdout.trim();
+  if (region) env.AWS_REGION = env.AWS_DEFAULT_REGION = region;
+  return env;
+}
+
+/** The provider part of an omp model selector, or null for a bare pattern. */
+function ompProvider(model: string | null): string | null {
+  return model?.includes("/") ? model.slice(0, model.indexOf("/")) : null;
+}
+
+export interface Container {
+  /** Host folder mounted writable as the container's $HOME. */
+  home: string;
+  mounts: Mount[];
+  /** Extra environment for the harness (AWS credentials). */
+  env: Record<string, string>;
+  /** Puts the harness's argv behind the steps it needs first (omp: importing the logins). */
+  wrap: (argv: string[]) => string[];
+  /** What could not be handed over, for the run's stderr.log and the preflight. */
+  notes: string[];
+}
+
 /**
  * Prepares `scratch` (a fresh folder outside the work folder) for one container: a writable
- * home, passwd and group entries for this user, and the read-only mounts of `harness`'s CLI
- * and config. Returns the mounts besides /work and the home.
+ * home, passwd and group entries for this user, and what `harness` needs to reach `model`.
  *
- * omp: the binary at /opt/bench/bin/omp; ~/.omp/agent/config.yml, ~/.omp/agent/agents/, and
- * ~/.omp/natives/ read-only at their own paths; models.yml with its keys resolved, read-only.
- * Everything else omp writes (agent.db, logs, caches) lands in the scratch home. Sessions,
- * memory, skills, MCP servers, and the rest of ~/.omp stay out of the container.
+ * omp gets, read-only: the binary at /opt/bench/bin/omp; ~/.omp/agent/config.yml,
+ * ~/.omp/agent/agents/, and ~/.omp/natives/ at their own paths; models.yml with its
+ * `!command` keys resolved here. Its logins from `omp auth export` (OAuth providers such as
+ * kiro, and stored API keys) are imported into the scratch home before omp starts, with
+ * refresh tokens removed. A model of an AWS-chain provider (amazon-bedrock, bedrock-mantle)
+ * also gets this machine's AWS credentials as environment variables. Everything else omp
+ * writes lands in the scratch home; sessions, memory, skills, MCP servers, browser profiles,
+ * and the rest of ~/.omp stay out.
  */
-export function prepareContainer(harness: Harness | null, scratch: string): { home: string; mounts: Mount[] } {
+export async function prepareContainer(harness: Harness | null, scratch: string, opts: { model?: string | null; validForMs?: number } = {}): Promise<Container> {
   const home = path.join(scratch, "home");
   const etc = path.join(scratch, "etc");
   fs.mkdirSync(home, { recursive: true });
@@ -289,25 +415,110 @@ export function prepareContainer(harness: Harness | null, scratch: string): { ho
   const user = os.userInfo();
   fs.writeFileSync(path.join(etc, "passwd"), `root:x:0:0:root:/root:/bin/bash\n${user.username}:x:${user.uid}:${user.gid}:${user.username}:${os.homedir()}:/bin/bash\n`);
   fs.writeFileSync(path.join(etc, "group"), `root:x:0:\n${user.username}:x:${user.gid}:\n`);
-  const mounts: Mount[] = [
-    { host: path.join(etc, "passwd"), container: "/etc/passwd", readonly: true },
-    { host: path.join(etc, "group"), container: "/etc/group", readonly: true },
-  ];
-  if (harness === "omp") {
-    const bin = Bun.which("omp");
-    if (!bin) throw new Error("omp is not on PATH, so it cannot be mounted into the container");
-    mounts.push({ host: fs.realpathSync(bin), container: `${CONTAINER_BIN}/omp`, readonly: true });
-    const src = path.join(os.homedir(), ".omp");
-    fs.mkdirSync(path.join(home, ".omp", "agent"), { recursive: true });
-    for (const rel of ["natives", "agent/config.yml", "agent/agents"]) {
-      if (fs.existsSync(path.join(src, rel))) mounts.push({ host: path.join(src, rel), container: path.join(src, rel), readonly: true });
-    }
-    const models = resolvedOmpModels();
-    if (models !== null) {
-      const file = path.join(scratch, "omp-models.yml");
-      fs.writeFileSync(file, models, { mode: 0o600 });
-      mounts.push({ host: file, container: path.join(src, "agent", "models.yml"), readonly: true });
-    }
+  const box: Container = {
+    home,
+    mounts: [
+      { host: path.join(etc, "passwd"), container: "/etc/passwd", readonly: true },
+      { host: path.join(etc, "group"), container: "/etc/group", readonly: true },
+    ],
+    env: {},
+    wrap: (argv) => argv,
+    notes: [],
+  };
+  if (harness !== "omp") return box;
+  const bin = Bun.which("omp");
+  if (!bin) throw new Error("omp is not on PATH, so it cannot be mounted into the container");
+  box.mounts.push({ host: fs.realpathSync(bin), container: `${CONTAINER_BIN}/omp`, readonly: true });
+  const src = path.join(os.homedir(), ".omp");
+  fs.mkdirSync(path.join(home, ".omp", "agent"), { recursive: true });
+  for (const rel of ["natives", "agent/config.yml", "agent/agents"]) {
+    if (fs.existsSync(path.join(src, rel))) box.mounts.push({ host: path.join(src, rel), container: path.join(src, rel), readonly: true });
   }
-  return { home, mounts };
+  const models = resolvedOmpModels();
+  if (models !== null) {
+    const file = path.join(scratch, "omp-models.yml");
+    fs.writeFileSync(file, models, { mode: 0o600 });
+    box.mounts.push({ host: file, container: path.join(src, "agent", "models.yml"), readonly: true });
+  }
+  const logins = await ompLogins(opts.validForMs ?? 60_000, box.notes);
+  if (logins !== null) {
+    fs.writeFileSync(path.join(home, LOGINS_FILE), logins, { mode: 0o600 });
+    box.wrap = (argv) => ["sh", "-c", IMPORT_LOGINS, "sh", ...argv];
+  }
+  const provider = ompProvider(opts.model ?? null);
+  if (provider && OMP_AWS_PROVIDERS.includes(provider)) box.env = await awsEnv(box.notes);
+  return box;
+}
+
+/** Why a harness cannot reach its model in a container, and what to do about it. */
+export interface ProbeFailure {
+  reason: string;
+  fix: string;
+  /** Running it on this machine instead (sandbox none) would get past the problem. */
+  host_works: boolean;
+}
+
+/** True when `omp models --json` output lists `model`: its exact selector, or a bare pattern that a selector contains. */
+export function ompListsModel(listing: string, model: string): boolean {
+  const doc = parseJson(listing);
+  const models = isObj(doc) && Array.isArray(doc.models) ? doc.models.filter(isObj) : [];
+  const ids = models.map((m) => (typeof m.selector === "string" ? m.selector : `${m.provider}/${m.id}`));
+  if (model.includes("/")) return ids.includes(model);
+  const p = model.toLowerCase();
+  return ids.some((id) => id.toLowerCase().includes(p));
+}
+
+const probeCache = new Map<string, { at: number; result: ProbeFailure | null }>();
+let hostListing: { at: number; text: string } | undefined;
+
+/**
+ * Checks, without a model call, that `harness` can reach `model` inside a container of
+ * `image` set up as a real run sets it up: omp must list the model there (and an AWS-chain
+ * provider must get credentials); a command's program must exist in the image. Null when it
+ * can. Results are kept for a minute.
+ */
+export async function probeContainer(harness: Harness, model: string | null, image: string, command: string[] | null): Promise<ProbeFailure | null> {
+  if (harness !== "omp" && harness !== "command") return null;
+  const key = JSON.stringify([harness, model, image, command?.[0] ?? null]);
+  const hit = probeCache.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return hit.result;
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "bench-probe-"));
+  const work = path.join(scratch, "work");
+  fs.mkdirSync(work);
+  let result: ProbeFailure | null = null;
+  try {
+    const box = await prepareContainer(harness, path.join(scratch, "box"), { model });
+    const place: Place = { kind: "docker", image, workdir: work, home: box.home, mounts: box.mounts };
+    let stdout = "";
+    let stderr = "";
+    const argv = harness === "omp" ? box.wrap(["omp", "models", "--json"]) : ["sh", "-c", 'command -v "$0"', command?.[0] ?? "sh"];
+    const res = await execIn(place, {
+      argv,
+      cwd: work,
+      env: box.env,
+      timeout_ms: 120_000,
+      onStdout: (c) => (stdout += c.toString("utf8")),
+      onStderr: (c) => (stderr += c.toString("utf8")),
+    });
+    const notes = box.notes.length ? ` (${box.notes.join("; ")})` : "";
+    if (harness === "command") {
+      if (res.exit_code !== 0) result = { reason: `"${command?.[0]}" is not in the image ${image}`, fix: "use an image that has it (image:)", host_works: true };
+    } else if (res.exit_code !== 0) {
+      result = { reason: `omp failed in the container (exit ${res.exit_code}): ${lastLine(stderr) || "no output"}${notes}`, fix: "check the image (bench sandbox build)", host_works: true };
+    } else if (model && !ompListsModel(stdout, model)) {
+      if (!hostListing || Date.now() - hostListing.at > 60_000) hostListing = { at: Date.now(), text: (await capture(["omp", "models", "--json"], 60_000)).stdout };
+      const provider = ompProvider(model) ?? "<provider>";
+      result = ompListsModel(hostListing.text, model)
+        ? { reason: `omp lists it on this machine but not in the container, so the ${provider} login does not reach the container${notes}`, fix: `log in again on this machine (omp login ${provider})`, host_works: true }
+        : { reason: "omp does not list it on this machine either", fix: "use a model id from `bench models omp`", host_works: false };
+    } else if (OMP_AWS_PROVIDERS.includes(ompProvider(model) ?? "") && !box.env.AWS_ACCESS_KEY_ID) {
+      result = { reason: `it needs AWS credentials, and none reach the container${notes}`, fix: "make `aws configure export-credentials` work on this machine", host_works: true };
+    }
+  } catch (e) {
+    result = { reason: (e as Error).message, fix: "check Docker and the image", host_works: true };
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+  probeCache.set(key, { at: Date.now(), result });
+  return result;
 }

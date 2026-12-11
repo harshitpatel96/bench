@@ -1,0 +1,586 @@
+// The JSON API of `bench ui`: one handler per endpoint of docs/design/ui-api.md, over
+// experiment-runs/, experiments/, the benchmark catalog, and the harnesses.
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { type Catalog, type Obj, Problems, isObj, loadCatalog } from "../catalog";
+import { ID_RE, NOT_AREAS, TOOL_DIR, repoRoot, runsRoot } from "../config";
+import { listAgents, listHarnesses, listModels } from "../discover";
+import { checkAgainstCatalog, expandMatrix, parseExperiment, preflight, preflightWithProbes } from "../experiment";
+import { type ResultEntry, listResults, loadSummary, timestamp } from "../results";
+import { dockerAvailable } from "../sandbox";
+import { type Benchmark, type Experiment, HARNESSES, type Harness, type RunPlan, type Selectors } from "../types";
+import { firstSentence, readmeSections, splitReadme } from "./markdown";
+import {
+  benchmarkCriteria,
+  benchmarkHistory,
+  checkPassRate,
+  estimateRuns,
+  isBenchRun,
+  liveRuns,
+  loadResolvedTests,
+  pastRuns,
+  prevRef,
+  readRecord,
+  readRecords,
+  refOf,
+  resultRow,
+  resultStatus,
+  runDetail,
+  runReport,
+  subjectInfo,
+  subjectInfoOf,
+} from "./report";
+import { lineLocator, renderExperiment } from "./yaml";
+
+/** An error with an HTTP status; the server answers `{ error, ...extra }`. */
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly extra: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
+
+export function json(data: unknown, status = 200): Response {
+  return Response.json(data, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+}
+
+/** `p` with symlinks resolved, checked to stay inside `root` (itself resolved). */
+export function realInside(root: string, p: string): string {
+  let realRoot: string;
+  let real: string;
+  try {
+    realRoot = fs.realpathSync(root);
+    real = fs.realpathSync(p);
+  } catch {
+    throw new HttpError(404, `not found: ${path.basename(p)}`);
+  }
+  const rel = path.relative(realRoot, real);
+  if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) throw new HttpError(403, "the path leaves its folder");
+  return real;
+}
+
+/** One decoded path segment: no separators, no `.` or `..`. */
+function segment(raw: string): string {
+  let s: string;
+  try {
+    s = decodeURIComponent(raw);
+  } catch {
+    throw new HttpError(400, "bad percent-encoding in the path");
+  }
+  if (!s || s === "." || s === ".." || /[\\/\0]/.test(s)) throw new HttpError(400, `bad path segment ${JSON.stringify(s)}`);
+  return s;
+}
+
+async function body(req: Request): Promise<Obj> {
+  let v: unknown;
+  try {
+    v = await req.json();
+  } catch {
+    throw new HttpError(400, "the body must be JSON");
+  }
+  if (!isObj(v)) throw new HttpError(400, "the body must be a JSON object");
+  return v;
+}
+
+// ---- Catalog, cached while no benchmark folder or file changes ----
+
+let catalogCache: { sig: string; at: number; catalog: Catalog } | null = null;
+
+function dirNames(dir: string): string[] {
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && !d.name.startsWith("."))
+      .map((d) => d.name);
+  } catch {
+    return [];
+  }
+}
+
+/** mtimes of the area, level, and benchmark folders, the files in each benchmark folder, and its prompts/. */
+function catalogSignature(root: string): string {
+  const parts: string[] = [];
+  const stamp = (p: string) => parts.push(`${p}:${fs.statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? 0}`);
+  stamp(root);
+  for (const area of dirNames(root).filter((a) => !NOT_AREAS[a])) {
+    stamp(path.join(root, area));
+    for (const level of dirNames(path.join(root, area))) {
+      stamp(path.join(root, area, level));
+      for (const name of dirNames(path.join(root, area, level))) {
+        const dir = path.join(root, area, level, name);
+        for (const f of fs.readdirSync(dir)) stamp(path.join(dir, f));
+        if (fs.existsSync(path.join(dir, "prompts"))) for (const f of fs.readdirSync(path.join(dir, "prompts"))) stamp(path.join(dir, "prompts", f));
+      }
+    }
+  }
+  return parts.join("\n");
+}
+
+function catalog(): Catalog {
+  const now = Date.now();
+  if (catalogCache && now - catalogCache.at < 2000) return catalogCache.catalog;
+  const sig = catalogSignature(repoRoot());
+  if (catalogCache?.sig === sig) catalogCache.at = now;
+  else catalogCache = { sig, at: now, catalog: loadCatalog() };
+  return catalogCache.catalog;
+}
+
+// ---- Results ----
+
+function entryOf(exp: string, ts: string): ResultEntry {
+  const root = runsRoot();
+  const dir = realInside(root, path.join(root, segment(exp), segment(ts)));
+  if (!fs.existsSync(path.join(dir, "summary.json"))) throw new HttpError(404, `no experiment run ${exp}/${ts}`);
+  return { experiment: exp, timestamp: ts, dir, summary: loadSummary(dir) };
+}
+
+function results() {
+  const entries = listResults();
+  return entries.map((e) => resultRow(e, entries, resultStatus(e.summary), subjectInfoOf(loadResolvedTests(e.dir))));
+}
+
+function report(exp: string, ts: string) {
+  const entry = entryOf(exp, ts);
+  return runReport({
+    entry,
+    status: resultStatus(entry.summary),
+    prev: prevRef(listResults(entry.experiment), entry),
+    records: readRecords(entry.dir, entry.summary.runs),
+    tests: loadResolvedTests(entry.dir),
+  });
+}
+
+const RUN_FILES = ["prompt.md", "transcript.md", "diff.patch", "diff.stat", "final.md"];
+
+/**
+ * Files of a run folder that the UI may read: prompt.md, transcript.md, diff.patch, diff.stat,
+ * final.md, checks/*, judges/*.json, artifacts/**, steps/**. Never agent-prompt.md (the agent
+ * prompt), raw.jsonl, stderr.log, or run.json.
+ */
+export function shownFile(rel: string): boolean {
+  const parts = rel.split("/");
+  const base = parts.at(-1)!;
+  if (base === "agent-prompt.md" || parts.some((p) => !p || p.startsWith("."))) return false;
+  if (parts.length === 1) return RUN_FILES.includes(base);
+  if (parts[0] === "checks") return parts.length === 2;
+  if (parts[0] === "judges") return parts.length === 2 && base.endsWith(".json");
+  if (parts[0] === "artifacts") return true;
+  return parts[0] === "steps" && base !== "raw.jsonl" && base !== "stderr.log";
+}
+
+function runFiles(runDir: string): { name: string; bytes: number }[] {
+  const out: { name: string; bytes: number }[] = [];
+  const walk = (rel: string) => {
+    for (const d of fs.readdirSync(path.join(runDir, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${d.name}` : d.name;
+      // Symlinks are neither: an agent's link cannot lead the UI out of the run folder.
+      if (d.isDirectory()) walk(r);
+      else if (d.isFile() && shownFile(r)) out.push({ name: r, bytes: fs.statSync(path.join(runDir, r)).size });
+    }
+  };
+  walk("");
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function runKey(entry: ResultEntry, key: string): string {
+  if (!entry.summary.runs.some((r) => r.key === key)) throw new HttpError(404, `no run ${key} in ${refOf(entry)}`);
+  return key;
+}
+
+function run(exp: string, ts: string, rawKey: string) {
+  const entry = entryOf(exp, ts);
+  const key = runKey(entry, rawKey.split("/").map(segment).join("/"));
+  const rec = readRecord(entry.dir, key);
+  if (!rec) throw new HttpError(404, `${key} has not started`);
+  const runDir = realInside(entry.dir, path.join(entry.dir, "runs", key));
+  return runDetail(entry.summary, rec, loadResolvedTests(entry.dir), runFiles(runDir));
+}
+
+const FILE_CAP = 2 * 1024 * 1024;
+
+function runFile(exp: string, ts: string, url: URL): Response {
+  const entry = entryOf(exp, ts);
+  const key = runKey(entry, url.searchParams.get("key") ?? "");
+  const name = url.searchParams.get("name") ?? "";
+  if (!name || path.posix.normalize(name) !== name || name.startsWith("/") || name === ".." || name.startsWith("../") || /[\\\0]/.test(name)) {
+    throw new HttpError(400, `bad file name ${JSON.stringify(name)}`);
+  }
+  if (!shownFile(name)) throw new HttpError(403, `${name} is not one of the files the UI shows`);
+  const runDir = realInside(entry.dir, path.join(entry.dir, "runs", key));
+  const file = realInside(runDir, path.join(runDir, name));
+  const st = fs.statSync(file);
+  if (!st.isFile()) throw new HttpError(404, `${name} is not a file`);
+  const size = st.size;
+  const buf = Buffer.alloc(Math.min(size, FILE_CAP));
+  const fd = fs.openSync(file, "r");
+  try {
+    fs.readSync(fd, buf, 0, buf.length, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+  let text = new TextDecoder().decode(buf);
+  if (size > FILE_CAP) text += `\n\n[truncated: the first 2 MB of ${(size / 1024 / 1024).toFixed(1)} MB]\n`;
+  return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+}
+
+function live() {
+  const bms = new Map(catalog().benchmarks.map((b) => [b.id, b]));
+  return { runs: listResults().filter((e) => resultStatus(e.summary) === "running").flatMap((e) => liveRuns(e, bms)) };
+}
+
+// ---- Catalog ----
+
+function readme(bm: Benchmark): string {
+  try {
+    return fs.readFileSync(realInside(bm.dir, path.join(bm.dir, "README.md")), "utf8");
+  } catch {
+    return "";
+  }
+}
+
+function benchmarks() {
+  const c = catalog();
+  return {
+    benchmarks: c.benchmarks.map((bm) => {
+      const measures = splitReadme(readme(bm)).sections.find((s) => /^what it measures$/i.test(s.heading.trim()));
+      return {
+        id: bm.id,
+        area: bm.area,
+        level: bm.level,
+        title: bm.title,
+        tags: bm.tags,
+        timeout_sec: bm.timeout_sec,
+        steps: bm.steps.map((s) => ({ role: s.role })),
+        summary: measures ? firstSentence(measures.markdown) : "",
+      };
+    }),
+    errors: c.errors,
+  };
+}
+
+function benchmark(params: string[]) {
+  const id = params.map(segment).join("/");
+  const c = catalog();
+  const bm = c.benchmarks.find((b) => b.id === id);
+  if (!bm) {
+    const bad = c.errors.find((e) => e.id === id);
+    throw new HttpError(404, bad ? `${id} is not a valid benchmark:\n${bad.problems.join("\n")}` : `no benchmark ${id}`);
+  }
+  const entries = listResults();
+  return {
+    id: bm.id,
+    area: bm.area,
+    level: bm.level,
+    title: bm.title,
+    tags: bm.tags,
+    timeout_sec: bm.timeout_sec,
+    workspace: bm.workspace,
+    setup: bm.setup,
+    outputs: bm.outputs,
+    steps: bm.steps,
+    checks: bm.checks,
+    sandbox_image: bm.image,
+    validate: { start_must_fail: bm.start_must_fail },
+    rubric: bm.rubric,
+    readme: readmeSections(readme(bm)),
+    prompts: [...new Map(bm.steps.map((s) => [s.prompt, { file: s.prompt, text: s.text }])).values()],
+    judge_notes: bm.judge_notes || null,
+    history: benchmarkHistory(entries, id),
+    criteria: benchmarkCriteria(entries, id),
+    check_pass_rate: checkPassRate(entries, bm),
+  };
+}
+
+function harness(raw: string): Harness {
+  const h = segment(raw);
+  if (!(HARNESSES as readonly string[]).includes(h)) throw new HttpError(404, `unknown harness ${JSON.stringify(h)} (${HARNESSES.join(", ")})`);
+  return h as Harness;
+}
+
+// ---- Experiments ----
+
+const NO_SELECTORS: Selectors = { area: [], level: [], test: [], subject: [], tag: [] };
+
+interface Checked {
+  doc: Obj | null;
+  experiment: Experiment | null;
+  /** Every run of the matrix, disabled tests included. */
+  plans: RunPlan[];
+  problems: { path: string; message: string; line: number | null }[];
+}
+
+/**
+ * Everything `bench check` and `bench run` would refuse: the file's own problems, the catalog
+ * checks, and the environment (Docker, images, harness CLIs) for the enabled tests; with
+ * `probe`, also the Docker model probes. Each problem has the line of its path; a test's
+ * value that comes from `defaults` has the line of the default.
+ */
+async function check(text: string, file = path.join(repoRoot(), "experiments", "untitled.yaml"), probe = false): Promise<Checked> {
+  const problems = new Problems();
+  let doc: unknown = null;
+  try {
+    doc = Bun.YAML.parse(text);
+  } catch {
+    // parseExperiment reports it.
+  }
+  const { experiment } = parseExperiment(text, file, problems);
+  let plans: RunPlan[] = [];
+  if (experiment) {
+    const cat = catalog();
+    checkAgainstCatalog(experiment, cat, problems);
+    plans = expandMatrix(experiment, cat, NO_SELECTORS, { includeDisabled: true, dockerOk: dockerAvailable() });
+    // The container model probes take seconds, so only validate and launch ask for them.
+    if (probe) await preflightWithProbes(plans.filter((p) => p.test.enabled), problems);
+    else preflight(plans.filter((p) => p.test.enabled), problems);
+  }
+  const locate = lineLocator(text);
+  const line = (p: string) => {
+    const inherited = /^tests\[\d+\]\.(.+)$/.exec(p);
+    return locate(p) ?? (inherited ? locate(`defaults.${inherited[1]}`) : null);
+  };
+  return { doc: isObj(doc) ? doc : null, experiment, plans, problems: problems.items.map((p) => ({ path: p.path, message: p.message, line: line(p.path) })) };
+}
+
+/** The resolved experiment without agent prompts and env values. */
+function publicExperiment(e: Experiment) {
+  return {
+    name: e.name,
+    description: e.description,
+    parallel: e.parallel,
+    tests: e.tests.map((t) => ({
+      ...t,
+      subjects: t.subjects.map(subjectInfo),
+      roles: Object.fromEntries(Object.entries(t.roles).map(([role, list]) => [role, list.map(subjectInfo)])),
+      judges: t.judges.map(subjectInfo),
+      env: Object.keys(t.env),
+    })),
+  };
+}
+
+async function validate(b: Obj) {
+  if (typeof b.text !== "string") throw new HttpError(400, "text must be a string");
+  const c = await check(b.text, undefined, true);
+  const enabled = c.plans.filter((p) => p.test.enabled);
+  const exp = c.experiment;
+  return {
+    doc: c.doc,
+    experiment: exp ? publicExperiment(exp) : null,
+    problems: c.problems,
+    plan: exp
+      ? { runs: enabled.length, per_test: exp.tests.map((t) => ({ index: t.index, benchmark: t.benchmark, enabled: t.enabled, runs: c.plans.filter((p) => p.test.index === t.index).length })) }
+      : null,
+    estimate: exp ? estimateRuns(enabled.map((p) => ({ benchmark: p.benchmark.id, subject: p.subject.label })), exp.parallel, pastRuns(listResults())) : null,
+  };
+}
+
+function render(b: Obj) {
+  try {
+    return { text: renderExperiment(b.doc) };
+  } catch (e) {
+    throw new HttpError(400, (e as Error).message);
+  }
+}
+
+/** `experiments/<name>.yaml` as given, and its absolute path inside experiments/. */
+function experimentFile(p: unknown, mustExist: boolean): { rel: string; abs: string } {
+  if (typeof p !== "string" || !/^experiments\/[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$/.test(p)) {
+    throw new HttpError(400, `path must be experiments/<name>.yaml, not ${JSON.stringify(p)}`);
+  }
+  const root = path.join(repoRoot(), "experiments");
+  if (!fs.existsSync(root) && !mustExist) fs.mkdirSync(root, { recursive: true });
+  let realRoot: string;
+  try {
+    realRoot = fs.realpathSync(root);
+  } catch {
+    throw new HttpError(404, "there is no experiments/ folder");
+  }
+  const abs = path.join(realRoot, path.posix.basename(p));
+  if (fs.lstatSync(abs, { throwIfNoEntry: false })) realInside(root, abs);
+  else if (mustExist) throw new HttpError(404, `no file ${p}`);
+  return { rel: p, abs };
+}
+
+async function experiments() {
+  const dir = path.join(repoRoot(), "experiments");
+  const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$/.test(n)) : [];
+  const entries = listResults();
+  return Promise.all(names.sort().map(async (n) => {
+    const abs = path.join(dir, n);
+    const text = fs.readFileSync(abs, "utf8");
+    const c = await check(text, abs);
+    const name = typeof c.doc?.name === "string" && ID_RE.test(c.doc.name) ? c.doc.name : null;
+    const last = name ? entries.find((e) => e.experiment === name) : undefined;
+    return {
+      file: `experiments/${n}`,
+      name,
+      description: typeof c.doc?.description === "string" ? c.doc.description : null,
+      tests: Array.isArray(c.doc?.tests) ? (c.doc.tests as unknown[]).length : 0,
+      mtime: fs.statSync(abs).mtime.toISOString(),
+      last_run: last ? refOf(last) : null,
+      problems: c.problems.length,
+    };
+  }));
+}
+
+function readExperiment(p: string | null) {
+  const f = experimentFile(p, true);
+  return { path: f.rel, text: fs.readFileSync(f.abs, "utf8") };
+}
+
+function saveExperiment(b: Obj) {
+  const f = experimentFile(b.path, false);
+  if (typeof b.text !== "string") throw new HttpError(400, "text must be a string");
+  try {
+    Bun.YAML.parse(b.text);
+  } catch (e) {
+    throw new HttpError(400, `not valid YAML: ${(e as Error).message}`);
+  }
+  if (b.create === true) {
+    try {
+      fs.writeFileSync(f.abs, b.text, { flag: "wx" });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new HttpError(409, `${f.rel} exists`);
+      throw e;
+    }
+  } else {
+    const tmp = `${f.abs}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, b.text);
+    fs.renameSync(tmp, f.abs);
+  }
+  return { path: f.rel };
+}
+
+// ---- Launch ----
+
+function selectorsOf(v: unknown): Selectors {
+  const out: Selectors = { area: [], level: [], test: [], subject: [], tag: [] };
+  if (v === undefined || v === null) return out;
+  if (!isObj(v)) throw new HttpError(400, "selectors must be an object");
+  for (const [k, list] of Object.entries(v)) {
+    if (!(k in out)) throw new HttpError(400, `unknown selector ${JSON.stringify(k)} (${Object.keys(out).join(", ")})`);
+    if (!Array.isArray(list) || !list.every((x) => typeof x === "string" && x)) throw new HttpError(400, `selectors.${k} must be a list of strings`);
+    out[k as keyof Selectors] = list;
+  }
+  return out;
+}
+
+/** The results folder under `parent` that the `bench run` with `pid` made, if any yet. */
+function resultsDirOf(parent: string, pid: number, since: string): string | null {
+  for (const stamp of fs.readdirSync(parent).filter((s) => s >= since).sort().reverse()) {
+    try {
+      if (loadSummary(path.join(parent, stamp)).pid === pid) return path.join(parent, stamp);
+    } catch {
+      // No summary yet.
+    }
+  }
+  return null;
+}
+
+/**
+ * Starts `bench run` detached, so it outlives the UI, with its output in bench.log of its
+ * results folder. The log starts in experiment-runs/<exp>/ and moves into the results folder
+ * once `bench run` has made it (the open file moves with it). Answers once that folder exists.
+ */
+async function launch(b: Obj) {
+  const f = experimentFile(b.path, true);
+  const sel = selectorsOf(b.selectors);
+  if (b.parallel !== undefined && (!Number.isInteger(b.parallel) || (b.parallel as number) < 0)) throw new HttpError(400, "parallel must be a whole number, 0 or more");
+  if (b.include_disabled !== undefined && typeof b.include_disabled !== "boolean") throw new HttpError(400, "include_disabled must be true or false");
+  const includeDisabled = b.include_disabled === true;
+  const c = await check(fs.readFileSync(f.abs, "utf8"), f.abs, true);
+  if (c.problems.length) throw new HttpError(422, `${f.rel} has ${c.problems.length} problem${c.problems.length === 1 ? "" : "s"}`, { problems: c.problems });
+  const exp = c.experiment!;
+  if (!expandMatrix(exp, catalog(), sel, { includeDisabled, dockerOk: dockerAvailable() }).length) {
+    throw new HttpError(422, "no runs match the experiment and the selectors", { problems: [] });
+  }
+
+  const args = [path.join(TOOL_DIR, "src", "cli.ts"), "run", f.abs];
+  for (const [k, list] of Object.entries(sel)) for (const v of list) args.push(`--${k}=${v}`);
+  if (b.parallel !== undefined) args.push(`--parallel=${b.parallel}`);
+  if (includeDisabled) args.push("--include-disabled");
+
+  const parent = path.join(runsRoot(), exp.name);
+  fs.mkdirSync(parent, { recursive: true });
+  const since = timestamp(new Date(Date.now() - 2000));
+  const log = path.join(parent, `.launch-${randomBytes(6).toString("hex")}.log`);
+  const fd = fs.openSync(log, "a");
+  const child = spawn(process.execPath, args, { cwd: repoRoot(), detached: true, stdio: ["ignore", fd, fd] });
+  fs.closeSync(fd);
+  child.unref();
+  const ended: { code?: number | null } = {};
+  child.on("exit", (code, signal) => {
+    ended.code = code ?? (signal ? -1 : null);
+  });
+  child.on("error", () => {
+    ended.code ??= -1;
+  });
+  const pid = child.pid;
+  if (pid === undefined) throw new HttpError(500, `could not start ${process.execPath}`);
+
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    const dir = resultsDirOf(parent, pid, since);
+    if (dir) {
+      fs.renameSync(log, path.join(dir, "bench.log"));
+      return { ref: `${exp.name}/${path.basename(dir)}`, pid };
+    }
+    if ("code" in ended) {
+      const out = fs.readFileSync(log, "utf8").trim();
+      fs.rmSync(log, { force: true });
+      throw new HttpError(500, `bench run exited (code ${ended.code}) before it made a results folder${out ? `:\n${out.split("\n").slice(-20).join("\n")}` : ""}`);
+    }
+    await Bun.sleep(100);
+  }
+  throw new HttpError(504, `bench run (pid ${pid}) made no results folder within 60 s; its output is in ${log}`);
+}
+
+/** SIGINT to the run's `bench run`, which stops its active runs and marks the rest cancelled. */
+function cancel(b: Obj) {
+  const parts = typeof b.ref === "string" ? b.ref.split("/") : [];
+  if (parts.length !== 2) throw new HttpError(400, "ref must be <experiment>/<timestamp>");
+  const entry = entryOf(parts[0], parts[1]);
+  const s = entry.summary;
+  if (s.status !== "running") throw new HttpError(409, `${refOf(entry)} is ${s.status}, not running`);
+  if (typeof s.pid !== "number") throw new HttpError(409, `${refOf(entry)} has no pid in summary.json (it started before bench recorded one); stop it with Ctrl-C where it runs`);
+  if (!isBenchRun(s.pid)) throw new HttpError(409, `${refOf(entry)} is interrupted: its bench run (pid ${s.pid}) is gone`);
+  process.kill(s.pid, "SIGINT");
+  return { ok: true };
+}
+
+// ---- Routing ----
+
+type Handler = (req: Request, url: URL, params: string[]) => unknown;
+
+const ROUTES: [method: string, pattern: RegExp, handle: Handler][] = [
+  ["GET", /^\/api\/results$/, () => results()],
+  ["GET", /^\/api\/results\/([^/]+)\/([^/]+)$/, (_r, _u, [e, t]) => report(e, t)],
+  ["GET", /^\/api\/results\/([^/]+)\/([^/]+)\/runs\/(.+)$/, (_r, _u, [e, t, k]) => run(e, t, k)],
+  ["GET", /^\/api\/results\/([^/]+)\/([^/]+)\/file$/, (_r, u, [e, t]) => runFile(e, t, u)],
+  ["GET", /^\/api\/live$/, () => live()],
+  ["GET", /^\/api\/benchmarks$/, () => benchmarks()],
+  ["GET", /^\/api\/benchmarks\/([^/]+)\/([^/]+)\/([^/]+)$/, (_r, _u, p) => benchmark(p)],
+  ["GET", /^\/api\/harnesses$/, () => listHarnesses()],
+  ["GET", /^\/api\/models\/([^/]+)$/, (_r, _u, [h]) => listModels(harness(h))],
+  ["GET", /^\/api\/agents\/([^/]+)$/, (_r, _u, [h]) => listAgents(harness(h))],
+  ["GET", /^\/api\/experiments$/, () => experiments()],
+  ["GET", /^\/api\/experiments\/file$/, (_r, u) => readExperiment(u.searchParams.get("path"))],
+  ["PUT", /^\/api\/experiments\/file$/, async (r) => saveExperiment(await body(r))],
+  ["POST", /^\/api\/experiments\/validate$/, async (r) => validate(await body(r))],
+  ["POST", /^\/api\/experiments\/render$/, async (r) => render(await body(r))],
+  ["POST", /^\/api\/launch$/, async (r) => launch(await body(r))],
+  ["POST", /^\/api\/launch\/cancel$/, async (r) => cancel(await body(r))],
+];
+
+export async function handleApi(req: Request, url: URL): Promise<Response> {
+  const routes = ROUTES.filter(([, re]) => re.test(url.pathname));
+  if (!routes.length) throw new HttpError(404, `no endpoint ${url.pathname}`);
+  const route = routes.find(([m]) => m === req.method || (req.method === "HEAD" && m === "GET"));
+  if (!route) throw new HttpError(405, `${req.method} is not allowed on ${url.pathname}`);
+  const out = await route[2](req, url, route[1].exec(url.pathname)!.slice(1));
+  return out instanceof Response ? out : json(out);
+}

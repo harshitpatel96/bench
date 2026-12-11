@@ -5,7 +5,7 @@ The UI is the approved design in [final-mockups/](final-mockups/) (screens, navi
 ## Shape
 
 - `bench ui [--port 7420] [--host 127.0.0.1] [--open]` starts one Bun process: a JSON API under `/api/` and the static web app. Zero runtime npm dependencies, like the rest of bench-tool.
-- The web app is plain HTML, CSS, and ES modules in `bench-tool/ui/`, no build step. The server serves `ui/index.html` for every non-`/api/`, non-asset path; a small client router renders the screen.
+- The web app is plain HTML, CSS, and ES modules in `bench-tool/ui/`, no build step. The server serves the files of `ui/` at `/` (`/css/bench.css`, `/js/app.js`, `/js/pages/*.js`) with the MIME type of their extension, and `ui/index.html` for every other non-`/api/` path; a small client router renders the screen. A path with an extension that names no file is a 404.
 - Files are the source of truth. The server keeps no database; it reads `experiment-runs/` on each request (summaries are small) and the catalog with a short in-memory cache invalidated by mtime.
 - Runs started from the UI are ordinary `bench run` child processes, detached, so they survive a UI restart. Live progress comes from the files they write (`summary.json`, each `run.json`), polled.
 
@@ -24,7 +24,7 @@ Matrix cells and drill-down links go to the single run. Where a cell holds sever
 
 ## Security
 
-- Bind `127.0.0.1` by default. Reject requests whose `Host` is not `localhost`, `127.0.0.1`, or `[::1]` with the bound port (blocks DNS rebinding).
+- Bind `127.0.0.1` by default. Reject requests whose `Host` name is not `localhost`, `127.0.0.1`, or `[::1]` (blocks DNS rebinding). Any port is accepted, because port forwarders such as Tern and Herdr shift a taken local port.
 - Every non-GET request needs the header `X-Bench: 1` (blocks cross-site form posts). No login: do not expose the port.
 - Every path parameter is resolved and checked to stay inside its root (`experiment-runs/`, `experiments/`, the benchmark folder). No symlink escapes.
 - The server never returns anything from the scratch work folders, the agent prompt text (`agent_prompt`), or env values of subjects; env keys only.
@@ -49,6 +49,7 @@ interface ResultRow {
   mean: number | null;         // mean of the subjects' scores
   cost_usd: number | null;     // sum over runs that report cost
   subjects: (Mean & { label: string; cost_usd: number | null })[];
+  subject_info: Record<string, PublicSubject>; // as in RunReport
   prev: string | null;         // ref of the previous run of the same experiment
 }
 ```
@@ -57,16 +58,26 @@ interface ResultRow {
 
 ```ts
 interface RunReport extends Summary {          // Summary from results.ts, plus:
+  status: ResultRow["status"];                 // "interrupted" when summary.json says running but its pid is gone
   ref: string; prev: string | null; wall_ms: number | null; cost_usd: number | null;
   live: boolean; pid: number | null;
-  subject_info: Record<string, PublicSubject>;  // label → harness, model, agent {name,source,sha256,applied}, thinking, args; for tooltips
+  subject_info: Record<string, PublicSubject>;  // label → subject, for tooltips; role players (e.g. a reviewer) included
   judges: { label: string; harness: Harness; model: string | null }[];
   levels: Record<string, string>;               // benchmark id → level (also area)
   areas: Record<string, string>;
+  scoring: Scoring | null;                      // { checks, judge } weights shared by every test; null when tests differ
   run_cost: Record<string, number | null>;      // run key → cost_usd
+  run_tokens: Record<string, { input: number | null; output: number | null }>; // run key → tokens, from run.json
+  run_finished: Record<string, string | null>;  // run key → finished_at, from run.json
   judge_scores: Record<string, Record<string, number | null>>; // run key → judge label → judge score 0–100
   criteria: CriterionCell[];                    // criterion × subject over the whole run (all benchmarks)
   criteria_by_benchmark: (CriterionCell & { benchmark: string })[];
+}
+interface PublicSubject {                       // a Subject without agent_prompt/agent_args and without env values
+  label: string; harness: Harness; model: string | null;
+  agent: { name: string; source: string | null; sha256: string | null; applied: string[] } | null;
+  thinking: string | null; args: string[]; command: string[] | null;
+  env: string[];                                // env keys only
 }
 interface CriterionCell {
   criterion: string; name: string; weight: number; subject: string;
@@ -77,7 +88,7 @@ interface CriterionCell {
 }
 ```
 
-Criterion matrices pool rubric lines by criterion id across benchmarks; weight is the mean weight. Include `bench`'s summary means unchanged.
+`spread` is null when fewer than two values went into `mean`. Criterion matrices pool rubric lines by criterion id across benchmarks; weight is the mean weight. Include `bench`'s summary means unchanged.
 
 `GET /api/results/<exp>/<ts>/runs/<run key>` → `RunRecord` (from `run.json`, with `subject_info` made public as above) plus:
 
@@ -87,6 +98,7 @@ Criterion matrices pool rubric lines by criterion id across benchmarks; weight i
                    summary: string; criteria: { id: string; name: string; weight: number; score: number | null; rationale: string }[] }[];
   cell_mean: number | null;                    // mean score of the same benchmark × subject in this experiment run
   siblings: string[];                          // run keys of the other repeats of this benchmark × subject
+  scoring: Scoring | null;                     // { checks, judge } weights of this run's test
 }
 ```
 
@@ -94,14 +106,16 @@ Criterion matrices pool rubric lines by criterion id across benchmarks; weight i
 
 ### Live
 
-`GET /api/live` → `{ runs: LiveRun[] }` for every experiment run whose status is running:
+`GET /api/live` → `{ runs: LiveRun[] }`: every run (queued, active, and finished, for the dot grid) of every experiment run whose status is running:
 
 ```ts
 interface LiveRun {
   ref: string; key: string; benchmark: string; subject: string; repeat: number;
-  status: RunStatus;           // queued, running, judging, …
-  step: string | null;         // current step role / "checks" / "judge"
-  started_at: string | null; elapsed_ms: number | null; timeout_ms: number | null;
+  status: RunStatus;           // queued, running, done, …; a run being judged is "running" with step "judge"
+  step: string | null;         // current step role / "checks" / "judge"; null while queued, in setup, or finished
+  started_at: string | null;   // the run's start
+  elapsed_ms: number | null;   // active: time in the current step (in setup: since started_at); finished: the run's whole time
+  timeout_ms: number | null;   // the current step's limit: the subject's timeout, the checks' summed timeouts, or the judge's
   last_line: string | null;    // last non-empty line of the live transcript, ≤ 200 chars
 }
 ```
@@ -121,7 +135,7 @@ The web app polls `/api/live` every 2 s while a live view is on screen, and the 
   prompts: { file: string; text: string }[];
   judge_notes: string | null;
   history: { ref: string; timestamp: string; subjects: { label: string; score: number | null; checks: number | null; judge: number | null; runs: string[] }[] }[]; // every result run that ran this benchmark, oldest first
-  criteria: CriterionCell[];                   // this benchmark × subject, over the latest result run that ran it
+  criteria: CriterionCell[];                   // this benchmark × subject, over the latest finished (done or cancelled) result run that judged it; else the latest finished one, then the latest that judged it, then the latest that ran it
   check_pass_rate: Record<string, number | null>; // check id → share of runs that passed it, over history
 }
 ```
@@ -149,7 +163,7 @@ The markdown renderer is small and safe: headings, paragraphs, lists, bold/itali
 }
 ```
 
-Problems include the catalog checks (unknown benchmark, sandbox not supported by a harness, Docker down for `sandbox: docker`). `line` comes from a locator that walks the YAML text by indentation and key names; when a path cannot be found, `line` is null.
+Problems include the catalog checks (unknown benchmark, sandbox not supported by a harness, Docker down for `sandbox: docker`, a harness CLI not on PATH). `line` comes from a locator that walks the YAML text by indentation and key names; when a path cannot be found, `line` is null. An unknown key's `path` is the key's own path (`paralel`, `defaults.sandboxx`); invalid YAML has path `""`. A path under `tests[i]` whose value the test inherits from `defaults` gets the line of the `defaults` value.
 
 `POST /api/experiments/render` body `{ doc: object }` → `{ text: string }`: YAML from the sheet's document. Key order: name, description, parallel, repeats, defaults (subjects, judges, then the rest), tests. Flow style `{ … }` for subjects and judges that fit in 100 columns. Comments in the previous text are not kept; the sheet says so.
 
@@ -157,7 +171,7 @@ Problems include the catalog checks (unknown benchmark, sandbox not supported by
 
 ### Launch
 
-`POST /api/launch` body `{ path: "experiments/x.yaml", selectors: { area?: string[]; level?: string[]; test?: string[]; subject?: string[]; tag?: string[] }, parallel?: number, include_disabled?: boolean }` → `{ ref, pid }`. Starts `bench run` detached with stdout/stderr to `experiment-runs/<exp>/<ts>/bench.log`. The run writes its `pid` into `summary.json`. Refuses when validation has problems.
+`POST /api/launch` body `{ path: "experiments/x.yaml", selectors: { area?: string[]; level?: string[]; test?: string[]; subject?: string[]; tag?: string[] }, parallel?: number, include_disabled?: boolean }` → `{ ref, pid }`. Starts `bench run` detached with stdout/stderr to `experiment-runs/<exp>/<ts>/bench.log`. The run writes its `pid` into `summary.json`. Refuses when validation has problems: 422 with `{ error, problems }` (problems as in validate).
 
 `POST /api/launch/cancel` body `{ ref }` → `{ ok: true }`: SIGINT to the run's pid (the CLI already cancels cleanly on SIGINT).
 

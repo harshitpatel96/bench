@@ -2,7 +2,7 @@
 
 The `bench` CLI and runner for the benchmarks in this repo. It reads an experiment file, runs each selected benchmark against each agent under test, runs the checks, asks one judge or a panel of judges to score the result, and writes everything to `experiment-runs/`.
 
-It started as agent-bench. The runner, the output parsers for each harness, the work-folder handling, and the judge come from there. The old web UI is gone; a new one is being designed in [docs/design/mockups/](docs/design/mockups/).
+It started as agent-bench. The runner, the output parsers for each harness, the work-folder handling, and the judge come from there. Its web UI is `bench ui` (see [Web UI](#web-ui)), built from the design in [docs/design/](docs/design/).
 
 ## Requirements
 
@@ -128,6 +128,7 @@ bench sandbox build                         # build the Docker images in docker/
 bench harnesses [--json]                    # each harness: installed or not, version
 bench models <harness> [--json]             # models the harness offers, with thinking levels
 bench agents <harness> [--json]             # agents installed for the harness, after a "none" base entry
+bench ui [--port 7420] [--host 127.0.0.1] [--open]   # the web UI over experiment-runs/, experiments/, and the benchmarks
 ```
 
 Selectors narrow what runs. They combine with AND; repeating one kind is an OR:
@@ -152,6 +153,19 @@ validate: { start_must_fail: false }
 
 `bench harnesses`, `bench models`, and `bench agents` ask the harnesses themselves (`omp models --json`, `kiro-cli chat --list-models`, the agent folders and Codex profiles) and cache slow listings for 10 minutes in `~/.cache/bench/`. Claude Code and Codex have no model listing, so bench offers their aliases and the model in your config. They are the data source for the harness → model → agent choices of the experiment editor.
 
+## Web UI
+
+```bash
+bench ui                  # http://127.0.0.1:7420/
+bench ui --port 7460 --open
+```
+
+`bench ui` starts one Bun process that serves the web app in `ui/` and a JSON API under `/api/` ([docs/design/ui-api.md](docs/design/ui-api.md)). It reads `experiment-runs/`, `experiments/`, and the benchmarks on each request, so a run that `bench run` writes in a terminal shows up as it goes. Pages: the experiment runs, one experiment run with its criterion matrices, a comparison of 2 to 4 runs, a single run with its transcript and diff, a benchmark with its history, and the experiment editor.
+
+From the editor you can save an experiment file, check it (the same problems as `bench check`, plus Docker and harness CLIs), and start it. A run started there is an ordinary `bench run`, detached from the UI: it keeps going when you stop `bench ui`, and its output goes to `bench.log` in its results folder. Cancel sends it SIGINT, as Ctrl-C does. A run whose `bench run` process is gone while its summary still says running shows as interrupted.
+
+There is no login. The server binds 127.0.0.1, answers only requests whose `Host` names `localhost`, `127.0.0.1`, or `[::1]` (any port, so a forwarder that shifts a taken local port still works), and wants the header `X-Bench: 1` on every write. Do not expose the port; reach it from another machine through a port forward. The UI never shows agent prompt files, raw harness output, or the values of `env` (only the names).
+
 ## A run, step by step
 
 1. A fresh work folder at `$BENCH_WORK/<random id>/work`: the benchmark's `workspace` folders are copied in and committed.
@@ -167,7 +181,8 @@ Setup and checks get `BENCH_WORKDIR`, `BENCH_BENCHMARK_DIR` (the benchmark folde
 ```
 experiment-runs/<experiment>/<YYYYMMDD-HHMMSS>/
 ├── experiment.yaml        the experiment as it ran, defaults resolved
-├── summary.json           every run with its status and scores, and the means per subject and benchmark
+├── summary.json           every run with its status and scores, the means per subject and benchmark, and the pid of its bench run
+├── bench.log              the output of a run started from bench ui
 └── runs/<benchmark-id with / as __>/<subject-label>/r<n>/
     ├── run.json           status, times, cost, tokens, check results, each judge's scores, final score
     ├── prompt.md          the prompt as sent
@@ -211,13 +226,22 @@ With `sandbox: docker`, the setup, the subject, and the checks run in a containe
 - The container uses the host network, so local model endpoints such as `127.0.0.1:8080` still work. The sandbox isolates files, not the network.
 - The container runs as your user id, so files in the work folder stay yours.
 
-Harness mounts, read-only:
+What each harness gets, read-only unless noted:
 
-| Harness | Mounts |
+| Harness | Mounts and credentials |
 |---|---|
-| omp | the `omp` binary at `/opt/bench/bin/omp`; `~/.omp/agent/config.yml`, `~/.omp/agent/agents/`, and `~/.omp/natives/`; a copy of `~/.omp/agent/models.yml` with each `apiKey: "!command"` resolved on this machine. omp writes its databases, logs, and caches to the scratch home. Sessions, memory, skills, MCP servers, and the rest of `~/.omp` stay out. |
+| omp | the `omp` binary at `/opt/bench/bin/omp`; `~/.omp/agent/config.yml`, `~/.omp/agent/agents/`, and `~/.omp/natives/`; a copy of `~/.omp/agent/models.yml` with each `apiKey: "!command"` resolved on this machine (custom providers such as bedrock-dual and devdesk-gpu). The logins of built-in providers (OAuth such as kiro, and stored API keys) come from `omp auth export` and are imported into the scratch home's own `agent.db` before omp starts. |
+| omp, AWS-chain models | for `amazon-bedrock/…` and `bedrock-mantle/…` models, also this machine's AWS credentials as environment variables, from `aws configure export-credentials`. |
 | command | nothing; the command must exist in the image. |
 | claude, codex, kiro | not supported yet: `bench check` rejects them for `sandbox: docker` and `judge_sandbox: docker`, and the default judge sandbox falls back to `none` for them. |
+
+omp writes its databases, logs, and caches to the scratch home. Sessions, memory, skills, MCP servers, browser profiles, and the rest of `~/.omp` stay out. OAuth logins go in without their refresh tokens, so a container can never refresh a login and log this machine out. Before each container starts, bench refreshes a login on this machine (`omp token <provider> --force-refresh`) when it would expire within the container's time limit. A kiro token lasts about an hour, so a step or judge that runs longer than that fails once the token expires. API keys that omp reads from environment variables on this machine do not reach the container; store them with `omp login` or `omp auth import` instead.
+
+Before an experiment starts, `bench run` (and `bench check`, and the UI's validate and launch) checks each distinct harness, model, and image that will run in Docker. The check uses a container set up the way the real run sets it up and makes no model call. omp must list the model there (`omp models`), an AWS-chain model must get credentials, and a command's program must be in the image. A failure names the subject, role player, or judge, the model, and the fix, for example:
+
+```
+judge "ghost-judge" (omp, kiro/no-such-model-9) cannot run in the Docker sandbox (bench-sandbox:base): omp does not list it on this machine either. Fix: use a model id from `bench models omp`
+```
 
 Build the default images once:
 
@@ -249,6 +273,9 @@ src/
   config.ts       paths and constants
   types.ts        shapes shared by the modules
   *.test.ts       bun test: parsing and validation edge cases
+  ui/             bench ui: server.ts (routing, Host and X-Bench checks, static files), api.ts (the endpoints),
+                  report.ts (what the pages show), yaml.ts (YAML writer, line locator), markdown.ts (safe renderer)
+ui/               the web app: plain HTML, CSS, and ES modules, no build step
 docker/           Dockerfiles for the sandbox images
-docs/design/      UI design: mockups/ (candidates) and final-mockups/ (the chosen one)
+docs/design/      UI design: mockups/ (candidates), final-mockups/ (the chosen one), ui-api.md (the API contract)
 ```

@@ -98,7 +98,7 @@ async function attempt(plan: RunPlan, runDir: string, rec: RunRecord, last: bool
   try {
     let shellPlace: Place = { kind: "host" };
     if (plan.sandbox === "docker") {
-      const box = prepareContainer(null, path.join(root, "box"));
+      const box = await prepareContainer(null, path.join(root, "box"));
       shellPlace = {
         kind: "docker",
         image: plan.image,

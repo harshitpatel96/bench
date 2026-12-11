@@ -6,8 +6,7 @@ import path from "node:path";
 import { type Catalog, benchmarkSelected, copyTree, loadCatalog, matchesAny } from "./catalog";
 import { UserError, workRoot } from "./config";
 import { listAgents, listHarnesses, listModels } from "./discover";
-import { checkAgainstCatalog, expandMatrix, loadExperiment } from "./experiment";
-import { HARNESS_BINARY } from "./harness";
+import { checkAgainstCatalog, expandMatrix, loadExperiment, preflightWithProbes } from "./experiment";
 import {
   type Summary,
   buildSummary,
@@ -21,9 +20,10 @@ import {
   writeResolvedExperiment,
 } from "./results";
 import { newRecord, runQueue } from "./runner";
-import { type Place, buildImages, dockerAvailable, imageExists } from "./sandbox";
+import { type Place, buildImages, dockerAvailable } from "./sandbox";
 import { type Benchmark, type Experiment, HARNESSES, type Harness, type RunPlan, type RunRecord, type RunStatus, type Selectors } from "./types";
 import { bar, barChart, bold, dim, fmtDelta, fmtDuration, fmtScore, header, heatMap, plural, runsNote, section, table } from "./tui";
+import { startUiServer } from "./ui/server";
 import { captureDiff, installHidden, prepareWorkFolder, runChecks } from "./workspace";
 
 class UsageError extends UserError {}
@@ -40,14 +40,15 @@ const USAGE = `usage:
   bench harnesses [--json]
   bench models <harness> [--json]
   bench agents <harness> [--json]
+  bench ui [--port 7420] [--host 127.0.0.1] [--open]
 
 selectors (AND across kinds, OR within one; repeat a flag for several):
   --area <area>  --level <level>  --test <benchmark-id or glob>  --subject <label>  --tag <tag>
 
 <run> is a results folder, <experiment>/<timestamp>, or <experiment> for its latest run.`;
 
-const VALUE_FLAGS = ["area", "level", "test", "subject", "tag", "parallel", "by"];
-const BOOL_FLAGS = ["dry-run", "include-disabled", "json", "help"];
+const VALUE_FLAGS = ["area", "level", "test", "subject", "tag", "parallel", "by", "port", "host"];
+const BOOL_FLAGS = ["dry-run", "include-disabled", "json", "help", "open"];
 const SELECTOR_FLAGS = ["area", "level", "test", "subject", "tag"];
 
 interface Args {
@@ -100,28 +101,6 @@ function loadChecked(file: string): { exp: Experiment; catalog: Catalog } {
   const problems = checkAgainstCatalog(exp, catalog);
   if (problems.length) throw new UserError(`${file}:\n${problems.map((p) => `  ${p}`).join("\n")}`);
   return { exp, catalog };
-}
-
-/** Environment problems that would stop runs: Docker, images, harness CLIs. */
-function preflight(plans: RunPlan[]): string[] {
-  const problems: string[] = [];
-  const needDocker = plans.some((p) => p.sandbox === "docker" || p.judge_sandbox === "docker");
-  if (needDocker && !dockerAvailable()) problems.push("Docker is needed (sandbox or judge_sandbox docker) but `docker info` fails");
-  if (needDocker && dockerAvailable()) {
-    const images = [...new Set(plans.filter((p) => p.sandbox === "docker" || p.judge_sandbox === "docker").map((p) => p.image))];
-    for (const img of images) {
-      if (!imageExists(img)) problems.push(`Docker image ${img} is missing${img.startsWith("bench-sandbox:") ? "; run `bench sandbox build`" : ""}`);
-    }
-  }
-  const harnesses = new Set<Harness>();
-  for (const p of plans) {
-    for (const s of p.steps.flatMap((st) => st.subjects)) harnesses.add(s.harness);
-    for (const j of p.test.judges) harnesses.add(j.harness);
-  }
-  for (const h of harnesses) {
-    if (h !== "command" && !Bun.which(HARNESS_BINARY[h])) problems.push(`harness ${h}: ${HARNESS_BINARY[h]} is not on PATH`);
-  }
-  return problems;
 }
 
 function planRow(p: RunPlan): string[] {
@@ -190,7 +169,7 @@ async function cmdRun(args: Args): Promise<number> {
     return 0;
   }
 
-  const problems = preflight(plans);
+  const problems = await preflightWithProbes(plans);
   if (problems.length) throw new UserError(`cannot start:\n${problems.map((p) => `  ${p}`).join("\n")}`);
   const hostJudged = [...new Set(plans.filter((p) => p.test.judges.length && p.judge_sandbox === "none" && p.test.judge_sandbox === null).map((p) => p.benchmark.id))];
   if (hostJudged.length) {
@@ -199,7 +178,7 @@ async function cmdRun(args: Args): Promise<number> {
 
   const { dir, stamp } = createResultsDir(exp.name);
   writeResolvedExperiment(dir, exp, plans, { selectors: sel, include_disabled: includeDisabled, parallel });
-  const meta = { experiment: exp.name, timestamp: stamp, dir, status: "running" as Summary["status"], started_at: new Date().toISOString(), finished_at: null as string | null, parallel };
+  const meta = { experiment: exp.name, timestamp: stamp, dir, status: "running" as Summary["status"], started_at: new Date().toISOString(), finished_at: null as string | null, parallel, pid: process.pid };
   const records = new Map<string, RunRecord>();
   const save = (pending: RunStatus) => writeJson(path.join(dir, "summary.json"), buildSummary(meta, plans, records, pending));
   save("queued");
@@ -351,7 +330,7 @@ async function cmdValidate(args: Args): Promise<number> {
   return bad ? 1 : 0;
 }
 
-function cmdCheck(args: Args): number {
+async function cmdCheck(args: Args): Promise<number> {
   const [file] = args.positional;
   if (!file || args.positional.length > 1) throw new UsageError("bench check takes one experiment file");
   let problems: string[] = [];
@@ -362,10 +341,12 @@ function cmdCheck(args: Args): number {
     problems = checkAgainstCatalog(exp, catalog);
   } catch (e) {
     if (!(e instanceof UserError)) throw e;
-    problems = (e as Error).message.split("\n").slice(1).map((l) => l.trim());
+    // "<file>:" then one problem per line, or a single line such as "cannot read experiment file …".
+    const lines = e.message.split("\n");
+    problems = lines.length > 1 ? lines.slice(1).map((l) => l.trim()) : [e.message];
   }
   const plans = exp && !problems.length ? expandMatrix(exp, catalog, selectors(args), { includeDisabled: args.bools["include-disabled"] === true, dockerOk: dockerAvailable() }) : [];
-  const warnings = plans.length ? preflight(plans) : [];
+  const warnings = plans.length ? await preflightWithProbes(plans) : [];
   if (args.bools.json) {
     printJson({
       file,
@@ -570,6 +551,22 @@ function cmdAgents(args: Args): number {
   return 0;
 }
 
+async function cmdUi(args: Args): Promise<number> {
+  if (args.positional.length) throw new UsageError("bench ui takes no arguments");
+  const port = Number(args.values.port?.at(-1) ?? 7420);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError("--port takes a port number");
+  const url = startUiServer({ port, host: args.values.host?.at(-1) ?? "127.0.0.1" });
+  console.log(`bench ui: ${url}  (Ctrl-C stops the UI; runs started from it keep going)`);
+  if (args.bools.open) {
+    try {
+      Bun.spawn([process.platform === "darwin" ? "open" : "xdg-open", url], { stdio: ["ignore", "ignore", "ignore"] }).unref();
+    } catch {
+      console.error(`bench: could not open a browser; visit ${url}`);
+    }
+  }
+  return new Promise<number>(() => {});
+}
+
 const COMMANDS: Record<string, { flags: string[]; run: (a: Args) => number | Promise<number> }> = {
   run: { flags: [...SELECTOR_FLAGS, "parallel", "dry-run", "include-disabled", "json"], run: cmdRun },
   list: { flags: [...SELECTOR_FLAGS, "json"], run: cmdList },
@@ -582,6 +579,7 @@ const COMMANDS: Record<string, { flags: string[]; run: (a: Args) => number | Pro
   harnesses: { flags: ["json"], run: cmdHarnesses },
   models: { flags: ["json"], run: cmdModels },
   agents: { flags: ["json"], run: cmdAgents },
+  ui: { flags: ["port", "host", "open"], run: cmdUi },
 };
 
 async function main(argv: string[]): Promise<number> {

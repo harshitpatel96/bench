@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { OMP_OVERLAY, type Usage, buildCommand, createParser } from "./harness";
-import { type Place, type ProcResult, execIn, prepareContainer, visiblePath } from "./sandbox";
+import { type Container, type Place, type ProcResult, execIn, prepareContainer, visiblePath } from "./sandbox";
 import type { Subject } from "./types";
 
 /**
@@ -82,18 +82,20 @@ export async function runSubject(opts: RunSubjectOptions): Promise<SubjectResult
   if (subject.harness === "omp") fs.writeFileSync(path.join(io, "omp-overlay.yml"), OMP_OVERLAY);
 
   let place: Place = { kind: "host" };
+  let container: Container | null = null;
   if (opts.sandbox.kind === "docker") {
-    const box = prepareContainer(subject.harness, path.join(scratch, "box"));
+    // The logins must outlive the subject's time limit, plus a margin for startup.
+    container = await prepareContainer(subject.harness, path.join(scratch, "box"), { model: subject.model, validForMs: opts.timeout_ms + 120_000 });
     place = {
       kind: "docker",
       image: opts.sandbox.image,
       workdir: cwd,
-      home: box.home,
-      mounts: [...box.mounts, { host: io, container: "/bench", readonly: false }],
+      home: container.home,
+      mounts: [...container.mounts, { host: io, container: "/bench", readonly: false }],
     };
   }
   const seen = (p: string) => visiblePath(place, p);
-  const { argv, stdin } = buildCommand(subject, {
+  const command = buildCommand(subject, {
     prompt,
     promptFile: seen(path.join(io, "prompt.md")),
     workdir: seen(cwd),
@@ -101,13 +103,15 @@ export async function runSubject(opts: RunSubjectOptions): Promise<SubjectResult
     agentFile: subject.agent_prompt !== undefined ? seen(path.join(io, "agent-prompt.md")) : null,
     ompOverlay: subject.harness === "omp" ? seen(path.join(io, "omp-overlay.yml")) : null,
   });
+  const argv = container ? container.wrap(command.argv) : command.argv;
+  const stdin = command.stdin;
 
   const env: Record<string, string | undefined> = {};
   if (place.kind === "host") {
     for (const k of SESSION_VARS) env[k] = undefined;
     for (const k of Object.keys(process.env)) if (k.startsWith("BENCH_")) env[k] = undefined;
   }
-  Object.assign(env, subject.env);
+  Object.assign(env, container?.env, subject.env);
   if (!opts.judge) {
     Object.assign(env, {
       BENCH_WORKDIR: seen(cwd),
@@ -120,6 +124,7 @@ export async function runSubject(opts: RunSubjectOptions): Promise<SubjectResult
   const parser = createParser(subject.harness);
   const rawFd = fs.openSync(path.join(outDir, "raw.jsonl"), "w");
   const stderrFd = fs.openSync(path.join(outDir, "stderr.log"), "w");
+  for (const note of container?.notes ?? []) fs.writeSync(stderrFd, `bench: ${note}\n`);
   const transcriptFd = fs.openSync(path.join(outDir, "transcript.md"), "w");
   fs.writeSync(transcriptFd, `# ${opts.title}\n\n`);
   const lines = lineSplitter((line) => {

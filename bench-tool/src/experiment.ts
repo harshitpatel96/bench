@@ -4,8 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { type Catalog, Fields, type Obj, Problems, benchmarkSelected, isObj, parseYamlMapping } from "./catalog";
 import { DEFAULT_IMAGE, ID_RE, UserError, repoRoot } from "./config";
-import { type ResolvedAgent, resolveAgent } from "./harness";
-import { DOCKER_HARNESSES } from "./sandbox";
+import { HARNESS_BINARY, type ResolvedAgent, resolveAgent } from "./harness";
+import { DOCKER_HARNESSES, dockerAvailable, imageExists, probeContainer } from "./sandbox";
 import { type Experiment, HARNESSES, type Harness, type RunPlan, type Sandbox, type Scoring, type Selectors, type Subject, type Test } from "./types";
 
 const TOP_KEYS = ["name", "description", "parallel", "repeats", "defaults", "tests"];
@@ -201,10 +201,10 @@ function mergeTest(index: number, bmId: string, enabled: boolean, repeats: numbe
 
 /**
  * Parses an experiment file. Relative agent paths are tried next to the file, then at the
- * repo root. Returns every problem found, with its place in the file.
+ * repo root. Returns every problem found, with its place in the file; pass `problems` to
+ * also get each one's machine path.
  */
-export function parseExperiment(text: string, file: string): { experiment: Experiment | null; problems: string[] } {
-  const problems = new Problems();
+export function parseExperiment(text: string, file: string, problems = new Problems()): { experiment: Experiment | null; problems: string[] } {
   const doc = parseYamlMapping(text, problems);
   if (!doc) return { experiment: null, problems: problems.list };
   const bases = [path.dirname(path.resolve(file)), repoRoot()];
@@ -256,35 +256,132 @@ export function loadExperiment(file: string): Experiment {
   return experiment;
 }
 
-/** Problems of an experiment against the benchmarks: missing benchmarks, unfilled roles, harnesses Docker cannot run. */
-export function checkAgainstCatalog(exp: Experiment, catalog: Catalog): string[] {
-  const problems = new Problems();
+/**
+ * Problems of an experiment against the benchmarks: missing benchmarks, unfilled roles, harnesses
+ * Docker cannot run. Pass `problems` to also get each one's machine path.
+ */
+export function checkAgainstCatalog(exp: Experiment, catalog: Catalog, problems = new Problems()): string[] {
   for (const t of exp.tests) {
     const where = `tests[${t.index}] (${t.benchmark})`;
+    const at = `tests[${t.index}]`;
     const bm = catalog.benchmarks.find((b) => b.id === t.benchmark);
     if (!bm) {
       const bad = catalog.errors.find((e) => e.id === t.benchmark);
-      problems.add(where, bad ? `the benchmark is not valid:\n    ${bad.problems.join("\n    ")}` : "no such benchmark");
+      problems.add(where, bad ? `the benchmark is not valid:\n    ${bad.problems.join("\n    ")}` : "no such benchmark", `${at}.benchmark`);
       continue;
     }
     const first = bm.steps[0].role;
     const later = [...new Set(bm.steps.map((s) => s.role).filter((r) => r !== first))];
     for (const role of Object.keys(t.roles)) {
-      if (role === first) problems.add(where, `roles.${role}: "${role}" is the first step's role, which the subjects fill`);
-      else if (!later.includes(role)) problems.add(where, `roles.${role}: the benchmark has no such role (${later.length ? `its later roles: ${later.join(", ")}` : "it has one role"})`);
+      if (role === first) problems.add(where, `roles.${role}: "${role}" is the first step's role, which the subjects fill`, `${at}.roles.${role}`);
+      else if (!later.includes(role)) problems.add(where, `roles.${role}: the benchmark has no such role (${later.length ? `its later roles: ${later.join(", ")}` : "it has one role"})`, `${at}.roles.${role}`);
     }
-    for (const role of later) if (!t.roles[role]?.length) problems.add(where, `role "${role}" needs a subject in roles`);
+    for (const role of later) if (!t.roles[role]?.length) problems.add(where, `role "${role}" needs a subject in roles`, `${at}.roles.${role}`);
     if (t.sandbox === "docker") {
-      for (const s of [...t.subjects, ...Object.values(t.roles).flat()]) {
-        if (!DOCKER_HARNESSES.includes(s.harness)) problems.add(where, `subject "${s.label}": sandbox docker supports harness ${DOCKER_HARNESSES.join(" and ")}, not ${s.harness}`);
+      const players = [
+        ...t.subjects.map((s, k) => ({ s, path: `${at}.subjects[${k}].harness` })),
+        ...Object.entries(t.roles).flatMap(([role, list]) => list.map((s, k) => ({ s, path: `${at}.roles.${role}[${k}].harness` }))),
+      ];
+      for (const { s, path: p } of players) {
+        if (!DOCKER_HARNESSES.includes(s.harness)) problems.add(where, `subject "${s.label}": sandbox docker supports harness ${DOCKER_HARNESSES.join(" and ")}, not ${s.harness}`, p);
       }
     }
     if (t.judge_sandbox === "docker") {
-      for (const j of t.judges) {
-        if (!DOCKER_HARNESSES.includes(j.harness)) problems.add(where, `judge "${j.label}": judge_sandbox docker supports harness ${DOCKER_HARNESSES.join(" and ")}, not ${j.harness}`);
-      }
+      t.judges.forEach((j, k) => {
+        if (!DOCKER_HARNESSES.includes(j.harness)) problems.add(where, `judge "${j.label}": judge_sandbox docker supports harness ${DOCKER_HARNESSES.join(" and ")}, not ${j.harness}`, `${at}.judges[${k}].harness`);
+      });
     }
   }
+  return problems.list;
+}
+
+/**
+ * Environment problems that would stop runs: Docker, images, harness CLIs. Pass `problems` to
+ * also get each one's machine path, which names the first test that needs the missing piece.
+ */
+export function preflight(plans: RunPlan[], problems = new Problems()): string[] {
+  const docker = plans.filter((p) => p.sandbox === "docker" || p.judge_sandbox === "docker");
+  if (docker.length && !dockerAvailable()) {
+    const p = docker[0];
+    problems.add("", "Docker is needed (sandbox or judge_sandbox docker) but `docker info` fails", `tests[${p.test.index}].${p.sandbox === "docker" ? "sandbox" : "judge_sandbox"}`);
+  } else if (docker.length) {
+    for (const img of new Set(docker.map((p) => p.image))) {
+      const p = docker.find((x) => x.image === img)!;
+      if (!imageExists(img)) problems.add("", `Docker image ${img} is missing${img.startsWith("bench-sandbox:") ? "; run `bench sandbox build`" : ""}`, `tests[${p.test.index}].image`);
+    }
+  }
+  // Each harness once, with the place of its first player.
+  const harnesses = new Map<Harness, string>();
+  for (const p of plans) {
+    const t = p.test;
+    const add = (h: Harness, path: string) => harnesses.has(h) || harnesses.set(h, path);
+    for (const st of p.steps) {
+      for (const s of st.subjects) {
+        const own = t.subjects.findIndex((x) => x.label === s.label);
+        if (own >= 0) add(s.harness, `tests[${t.index}].subjects[${own}].harness`);
+        else add(s.harness, `tests[${t.index}].roles.${st.role}[${Math.max(0, (t.roles[st.role] ?? []).findIndex((x) => x.label === s.label))}].harness`);
+      }
+    }
+    t.judges.forEach((j, k) => add(j.harness, `tests[${t.index}].judges[${k}].harness`));
+  }
+  for (const [h, p] of harnesses) {
+    if (h !== "command" && !Bun.which(HARNESS_BINARY[h])) problems.add("", `harness ${h}: ${HARNESS_BINARY[h]} is not on PATH`, p);
+  }
+  return problems.list;
+}
+
+/**
+ * `preflight`, then one cheap check per distinct (harness, model, image) that will run in
+ * Docker: a container set up as the real run would be, asked whether the model is reachable
+ * (`omp models`, no model call). Subjects count when their test has sandbox docker, judges
+ * when judge_sandbox is docker. Each problem names the player, the model, and the fix.
+ */
+export async function preflightWithProbes(plans: RunPlan[], problems = new Problems()): Promise<string[]> {
+  preflight(plans, problems);
+  if (!dockerAvailable()) return problems.list;
+  interface Player {
+    s: Subject;
+    image: string;
+    who: string;
+    path: string;
+    field: "sandbox" | "judge_sandbox";
+  }
+  const players = new Map<string, Player>();
+  const add = (p: Player) => {
+    if (!DOCKER_HARNESSES.includes(p.s.harness)) return;
+    const key = JSON.stringify([p.s.harness, p.s.model, p.image, p.s.command?.[0] ?? null]);
+    if (!players.has(key)) players.set(key, p);
+  };
+  for (const p of plans) {
+    const t = p.test;
+    const at = `tests[${t.index}]`;
+    const field = (s: Subject) => (s.harness === "command" ? "command" : "model");
+    if (p.sandbox === "docker") {
+      for (const st of p.steps) {
+        for (const s of st.subjects) {
+          const own = t.subjects.findIndex((x) => x.label === s.label);
+          const k = Math.max(0, (t.roles[st.role] ?? []).findIndex((x) => x.label === s.label));
+          add(
+            own >= 0
+              ? { s, image: p.image, who: `subject "${s.label}"`, path: `${at}.subjects[${own}].${field(s)}`, field: "sandbox" }
+              : { s, image: p.image, who: `${st.role} "${s.label}"`, path: `${at}.roles.${st.role}[${k}].${field(s)}`, field: "sandbox" },
+          );
+        }
+      }
+    }
+    if (p.judge_sandbox === "docker") {
+      t.judges.forEach((j, k) => add({ s: j, image: p.image, who: `judge "${j.label}"`, path: `${at}.judges[${k}].${field(j)}`, field: "judge_sandbox" }));
+    }
+  }
+  const images: Record<string, boolean> = {};
+  const probes = [...players.values()].filter((p) => (images[p.image] ??= imageExists(p.image)));
+  const results = await Promise.all(probes.map((p) => probeContainer(p.s.harness, p.s.model, p.image, p.s.command)));
+  results.forEach((r, i) => {
+    if (!r) return;
+    const { s, image, who, path: at, field } = probes[i];
+    const fallback = r.host_works ? `, or set ${field}: none to run it on this machine` : "";
+    problems.add("", `${who} (${s.harness}${s.model ? `, ${s.model}` : ""}) cannot run in the Docker sandbox (${image}): ${r.reason}. Fix: ${r.fix}${fallback}`, at);
+  });
   return problems.list;
 }
 

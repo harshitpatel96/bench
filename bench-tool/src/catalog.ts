@@ -12,11 +12,20 @@ export function isObj(v: unknown): v is Obj {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** Collects validation problems, each as `<where>: <message>`. */
+/** One validation problem, with its machine path into the document, such as `tests[2].benchmark`. */
+export interface Problem {
+  path: string;
+  message: string;
+}
+
+/** Collects validation problems, each as `<where>: <message>` in `list` and with its path in `items`. */
 export class Problems {
   readonly list: string[] = [];
-  add(where: string, message: string): void {
+  readonly items: Problem[] = [];
+  /** `path` defaults to `where`; it differs when `where` is written for a reader. */
+  add(where: string, message: string, path = where): void {
     this.list.push(where ? `${where}: ${message}` : message);
+    this.items.push({ path, message });
   }
   get empty(): boolean {
     return this.list.length === 0;
@@ -63,7 +72,7 @@ export class Fields {
   /** Reports every key not in `known`. */
   only(known: readonly string[]): void {
     for (const key of Object.keys(this.obj)) {
-      if (!known.includes(key)) this.problems.add(this.where || "top level", `unknown key "${key}" (known: ${known.join(", ")})`);
+      if (!known.includes(key)) this.problems.add(this.where || "top level", `unknown key "${key}" (known: ${known.join(", ")})`, this.at(key));
     }
   }
 
