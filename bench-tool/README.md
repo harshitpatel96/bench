@@ -1,6 +1,6 @@
 # bench-tool
 
-The `bench` CLI and runner for the benchmarks in this repo. It reads an experiment file, runs each selected benchmark against each agent under test, runs the checks, asks one judge or a panel of judges to score the result, and writes everything to `experiment-runs/`.
+The `bench` CLI and runner for coding-agent benchmarks. It reads an experiment file, runs each selected benchmark against each agent under test, runs the checks, asks one judge or a panel of judges to score the result, and writes everything to the results folder of its benchmarks root (in this repo, `experiment-runs/`).
 
 It started as agent-bench. The runner, the output parsers for each harness, the work-folder handling, and the judge come from there. Its web UI is `bench ui` (see [Web UI](#web-ui)), built from the design in [docs/design/](docs/design/).
 
@@ -17,14 +17,43 @@ bun link                          # puts `bench` on your PATH
 bun run typecheck && bun test
 ```
 
-`BENCH_ROOT` points bench at another benchmarks folder (default: the parent of bench-tool). `BENCH_WORK` moves the work folders (default `~/.local/share/bench-work/`).
+`BENCH_ROOT` points bench at a benchmarks root (see [Benchmarks roots](#benchmarks-roots)). `BENCH_WORK` moves the work folders (default `~/.local/share/bench-work/`).
+
+## Benchmarks roots
+
+A benchmarks root is a folder with a `bench.yaml`. It holds the benchmarks (`<area>/<level>/<name>/`), the experiment files, and the results. This repo is one; `bench init` makes another, for example inside a project.
+
+```yaml
+name: benchmarks           # shown in the UI; default: the folder name
+results: experiment-runs   # results folder inside the root; default results
+experiments: experiments   # experiment files folder inside the root; default experiments
+image: bench-sandbox:base  # optional: default Docker image, after a test's and a benchmark's own
+```
+
+`bench.yaml` is checked strictly: an unknown key, or a `results` or `experiments` that is not one plain folder name, stops every command. Top-level folders that are not areas: the results and experiments folders, `bench-tool`, `node_modules`, and dot-folders.
+
+Every command and `bench ui` find the root the same way:
+
+1. `$BENCH_ROOT`, if set.
+2. Else, from the working folder upwards, the first folder that has `bench.yaml`, or whose `benchmarks/` child has one. So bench works from anywhere inside a root, and from the project folder that holds `benchmarks/`.
+3. Else the parent of bench-tool. A root without `bench.yaml` (here or through `$BENCH_ROOT`) keeps the layout from before bench.yaml: results in `experiment-runs/`.
+
+`bench init [path] [--name N] [--force]` makes a root. With no path it uses the working folder. A missing or empty folder, or one named `benchmarks`, becomes the root; any other folder gets a `benchmarks/` inside it. It writes:
+
+- `bench.yaml`, with `name` from `--name`, else the folder name (the project's name for `<project>/benchmarks/`).
+- `README.md`: how the folder works, for a new engineer or agent.
+- `.gitignore` for `results/`, and `results/.gitkeep`.
+- `experiments/example.yaml`: one omp subject and one judge, `sandbox: none`, `parallel: 0`, and every other field as a comment. The model is a model that `bench models omp` lists, marked to replace, or `REPLACE-ME` when omp lists none.
+- `example/easy/hello-fix/`: a complete sample benchmark (README, benchmark.yaml, rubric.md with Measures lines, prompt, code with a small Python bug and a visible test, a hidden test, the reference fix, judge notes). It passes `bench validate` with python3 alone.
+
+It refuses a folder that already has `bench.yaml` unless `--force`, which rewrites `bench.yaml` only. It never overwrites any other file that exists. It ends with the next steps.
 
 ## Experiment files
 
 An experiment file says which benchmarks to run, which agents and models to test, and how to judge them. Top-level `defaults` apply to every test; each test can override any of them.
 
 ```yaml
-name: qwen-vs-grok                # results go to experiment-runs/<name>/<timestamp>/
+name: qwen-vs-grok                # results go to <results>/<name>/<timestamp>/
 description: Free local Qwen4 against Grok 4.7 on everyday coding work.
 parallel: 0                       # runs at once; 0 runs one at a time
 repeats: 1                        # runs of each (test, subject) pair
@@ -118,9 +147,9 @@ defaults:
 
 ```bash
 bench run <experiment.yaml> [selectors] [--parallel N] [--dry-run] [--include-disabled]
-bench list [selectors] [--json]             # benchmarks in the repo, with title, level, and tags
+bench list [selectors] [--json]             # benchmarks in the root, with title, level, and tags
 bench validate [benchmark ...] [--json]     # prove benchmarks are sound (all when none is named)
-bench check <experiment.yaml> [--json]      # validate an experiment file without running it
+bench check <experiment.yaml> [selectors] [--include-disabled] [--json]   # every check bench run makes, without running
 bench results [experiment] [--json]         # past experiment runs, newest first, with mean scores
 bench show <run> [--json] [--by benchmark|subject|criterion]
 bench compare <run> <run> [...] [--json]    # two or more experiment runs side by side
@@ -128,7 +157,8 @@ bench sandbox build                         # build the Docker images in docker/
 bench harnesses [--json]                    # each harness: installed or not, version
 bench models <harness> [--json]             # models the harness offers, with thinking levels
 bench agents <harness> [--json]             # agents installed for the harness, after a "none" base entry
-bench ui [--port 7420] [--host 127.0.0.1] [--open]   # the web UI over experiment-runs/, experiments/, and the benchmarks
+bench ui [--port 7420] [--host 127.0.0.1] [--open]   # the web UI over the root: results, experiments, and benchmarks
+bench init [path] [--name N] [--force]      # make a benchmarks root (see Benchmarks roots)
 ```
 
 Selectors narrow what runs. They combine with AND; repeating one kind is an OR:
@@ -145,6 +175,17 @@ Selectors narrow what runs. They combine with AND; repeating one kind is an OR:
 
 `bench run --dry-run` prints the expanded run matrix (add `--json` for JSON). `bench run` prints one line per finished run and a summary table at the end; Ctrl-C stops the active runs (their process groups and containers), marks the rest cancelled, and still writes `summary.json`. `show` prints bar charts of the score per subject and per benchmark, a benchmark × subject heat map, and the runs; `--by criterion` shows the judges' mean per rubric line. `compare` shows each subject's and benchmark's score in every run with the delta to the first. Colors appear only on a terminal and never with `NO_COLOR`. With `--json`, every read command prints the same data as JSON, so an agent can read it or draw its own chart.
 
+`bench check`, `bench run`, and the UI's validate and launch make the same checks, in `validateExperiment`. Each problem is an error or a warning and has a stable code (the list is in [docs/design/ui-api.md](docs/design/ui-api.md#experiments)). Errors block a run; warnings do not. The checks cover:
+
+- The file: unknown keys, bad values, duplicate labels within a test, `scoring` weights that sum to 0.
+- The benchmarks: unknown or invalid benchmarks, and roles that do not match the benchmark's steps.
+- The harnesses: a model that omp or kiro does not list, a thinking level the model does not offer, and an agent that is not installed. These are errors for tests that would run and warnings for the others. A model listing that fails gives a warning instead.
+- The selection: selectors and `--include-disabled` that select no run.
+- The environment, for the selected runs: Docker, sandbox images, harness CLIs, and the Docker model probes.
+- Warnings: a test whose benchmark has a rubric but no judges, and judges that run on this machine.
+
+Both commands print the errors, then the warnings, each with its file line and code, for example `experiments/x.yaml:11: tests[0].subjects[1]: subject "qwen": omp does not list model "p/zzz"; ... [unknown-model]`. `bench run` refuses to start on any error, `--dry-run` included (a dry run skips the Docker probes). `bench check --json` prints `{ file, ok, errors, warnings, problems: [{ path, message, line, severity, code, text }], runs, tests }`.
+
 `bench validate` passes when setup works, at least one check fails on the untouched start, and every check passes with `reference/` copied over it. A benchmark whose checks pass on the untouched start by design (for example, checks that only prove nothing else changed, with quality left to the judge) sets this in benchmark.yaml:
 
 ```yaml
@@ -160,9 +201,9 @@ bench ui                  # http://127.0.0.1:7420/
 bench ui --port 7460 --open
 ```
 
-`bench ui` starts one Bun process that serves the web app in `ui/` and a JSON API under `/api/` ([docs/design/ui-api.md](docs/design/ui-api.md)). It reads `experiment-runs/`, `experiments/`, and the benchmarks on each request, so a run that `bench run` writes in a terminal shows up as it goes. Pages: the experiment runs, one experiment run with its criterion matrices, a comparison of 2 to 4 runs, a single run with its transcript and diff, a benchmark with its history, and the experiment editor.
+`bench ui` starts one Bun process that serves the web app in `ui/` and a JSON API under `/api/` ([docs/design/ui-api.md](docs/design/ui-api.md)). It finds its root once, when it starts, and reads the root's results, experiments, and benchmarks on each request, so a run that `bench run` writes in a terminal shows up as it goes. Restart it after editing `bench.yaml`. Pages: the experiment runs, one experiment run with its criterion matrices, a comparison of 2 to 4 runs, a single run with its transcript and diff, a benchmark with its history, and the experiment editor.
 
-From the editor you can save an experiment file, check it (the same problems as `bench check`, plus Docker and harness CLIs), and start it. A run started there is an ordinary `bench run`, detached from the UI: it keeps going when you stop `bench ui`, and its output goes to `bench.log` in its results folder. Cancel sends it SIGINT, as Ctrl-C does. A run whose `bench run` process is gone while its summary still says running shows as interrupted.
+From the editor you can save an experiment file, check it (the same errors and warnings as `bench check`, for the selectors and options you pick), and start it. The server decides whether it may start: a launch must carry the revision of a validation of the saved file with the same selectors and options, and the server validates again and refuses on any error. A run started there is an ordinary `bench run`, detached from the UI: it keeps going when you stop `bench ui`, and its output goes to `bench.log` in its results folder. Cancel sends it SIGINT, as Ctrl-C does. A run whose `bench run` process is gone while its summary still says running shows as interrupted.
 
 There is no login. The server binds 127.0.0.1, answers only requests whose `Host` names `localhost`, `127.0.0.1`, or `[::1]` (any port, so a forwarder that shifts a taken local port still works), and wants the header `X-Bench: 1` on every write. Do not expose the port; reach it from another machine through a port forward. The UI never shows agent prompt files, raw harness output, or the values of `env` (only the names).
 
@@ -179,7 +220,7 @@ Setup and checks get `BENCH_WORKDIR`, `BENCH_BENCHMARK_DIR` (the benchmark folde
 ## Results
 
 ```
-experiment-runs/<experiment>/<YYYYMMDD-HHMMSS>/
+<results>/<experiment>/<YYYYMMDD-HHMMSS>/       (in this repo, experiment-runs/…)
 ├── experiment.yaml        the experiment as it ran, defaults resolved
 ├── summary.json           every run with its status and scores, the means per subject and benchmark, and the pid of its bench run
 ├── bench.log              the output of a run started from bench ui
@@ -210,10 +251,10 @@ A judge never learns which harness, model, agent, or subject did the work:
 
 - Its prompt holds only the benchmark's prompts, the rubric, the judge notes, the diff, the output files, the check results, and the agent's final message. Every label, harness name, model id and its parts (such as `qwen` or `claude`), and agent name in the final message is replaced with `[redacted]`. Transcripts, cost, tokens, and times are left out.
 - It works in a copy of the final work folder at `$BENCH_WORK/<random id>/work/repo`, with a fresh git history that holds only the starting commit, so the agent's commit messages do not reach it. Harness folders such as `.omp/` and `.claude/` are left out.
-- With `judge_sandbox: docker` (the default when Docker is available), the container sees only that copy at `/work` and the judge harness's binary and config. It cannot read `experiment-runs/`, the experiment file, or `run.json`.
+- With `judge_sandbox: docker` (the default when Docker is available), the container sees only that copy at `/work` and the judge harness's binary and config. It cannot read the results folder, the experiment file, or `run.json`.
 - omp judges and subjects run with long-term memory and learned skills off, so a judge cannot recall notes about the experiment.
 
-`judge_sandbox: none` runs the judge on this machine. Its prompt and folder are still blind, but a judge with shell tools could walk to `experiment-runs/` and read who did what. Use it only when Docker is not an option, or with a judge harness that Docker cannot run here.
+`judge_sandbox: none` runs the judge on this machine. Its prompt and folder are still blind, but a judge with shell tools could walk to the results folder and read who did what. Use it only when Docker is not an option, or with a judge harness that Docker cannot run here.
 
 Only `judges/<label>.json` names the judge; that file is for you, not for other judges.
 
@@ -268,8 +309,10 @@ src/
   sandbox.ts      runs commands on this machine or in Docker
   workspace.ts    work folder, diff, hidden files, checks, the judge's blind copy
   grading.ts      the blind judge and the scores
-  results.ts      writes and reads experiment-runs/
+  results.ts      writes and reads the results folder
   tui.ts          tables and bar charts for the terminal
+  root.ts         finds the benchmarks root and reads bench.yaml
+  init.ts         bench init: a new root with a sample benchmark
   config.ts       paths and constants
   types.ts        shapes shared by the modules
   *.test.ts       bun test: parsing and validation edge cases

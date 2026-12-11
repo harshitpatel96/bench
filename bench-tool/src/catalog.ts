@@ -3,7 +3,8 @@
 // experiment.ts shares.
 import fs from "node:fs";
 import path from "node:path";
-import { DEFAULT_CHECK_TIMEOUT_SEC, DEFAULT_TIMEOUT_SEC, ID_RE, IGNORED_NAMES, LEVELS, NOT_AREAS, repoRoot } from "./config";
+import { DEFAULT_CHECK_TIMEOUT_SEC, DEFAULT_TIMEOUT_SEC, ID_RE, IGNORED_NAMES, LEVELS } from "./config";
+import { type RootConfig, isArea, readRootConfig, rootConfig } from "./root";
 import type { Benchmark, CheckDef, Criterion, Selectors, Step, WorkspaceCopy } from "./types";
 
 export type Obj = Record<string, unknown>;
@@ -12,21 +13,42 @@ export function isObj(v: unknown): v is Obj {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** One validation problem, with its machine path into the document, such as `tests[2].benchmark`. */
+export type Severity = "error" | "warning";
+
+/**
+ * One validation problem, with its machine path into the document, such as `tests[2].benchmark`,
+ * a stable `code` (such as `unknown-key`), and its severity: errors block runs, warnings do not.
+ */
 export interface Problem {
   path: string;
   message: string;
+  code: string;
+  severity: Severity;
+  /** `<where>: <message>`, as `list` and `warnings` hold it. */
+  text: string;
 }
 
-/** Collects validation problems, each as `<where>: <message>` in `list` and with its path in `items`. */
+/**
+ * Collects validation problems: errors as `<where>: <message>` in `list`, warnings the same way
+ * in `warnings`, and every one with its path, code, and severity in `items`.
+ */
 export class Problems {
   readonly list: string[] = [];
+  readonly warnings: string[] = [];
   readonly items: Problem[] = [];
-  /** `path` defaults to `where`; it differs when `where` is written for a reader. */
-  add(where: string, message: string, path = where): void {
-    this.list.push(where ? `${where}: ${message}` : message);
-    this.items.push({ path, message });
+  /** An error. `path` defaults to `where`; it differs when `where` is written for a reader. */
+  add(where: string, message: string, path = where, code = "invalid"): void {
+    const text = where ? `${where}: ${message}` : message;
+    this.list.push(text);
+    this.items.push({ path, message, code, severity: "error", text });
   }
+  /** A warning: reported, but it does not block a run. */
+  warn(where: string, message: string, path = where, code = "invalid"): void {
+    const text = where ? `${where}: ${message}` : message;
+    this.warnings.push(text);
+    this.items.push({ path, message, code, severity: "warning", text });
+  }
+  /** True when there are no errors; warnings do not count. */
   get empty(): boolean {
     return this.list.length === 0;
   }
@@ -38,11 +60,11 @@ export function parseYamlMapping(text: string, problems: Problems): Obj | null {
   try {
     doc = Bun.YAML.parse(text);
   } catch (e) {
-    problems.add("", `not valid YAML: ${(e as Error).message}`);
+    problems.add("", `not valid YAML: ${(e as Error).message}`, "", "bad-yaml");
     return null;
   }
   if (!isObj(doc)) {
-    problems.add("", "must be a YAML mapping");
+    problems.add("", "must be a YAML mapping", "", "bad-yaml");
     return null;
   }
   return doc;
@@ -64,15 +86,15 @@ export class Fields {
     return this.obj[key] !== undefined && this.obj[key] !== null;
   }
 
-  fail(key: string, message: string): undefined {
-    this.problems.add(this.at(key), message);
+  fail(key: string, message: string, code?: string): undefined {
+    this.problems.add(this.at(key), message, this.at(key), code);
     return undefined;
   }
 
   /** Reports every key not in `known`. */
   only(known: readonly string[]): void {
     for (const key of Object.keys(this.obj)) {
-      if (!known.includes(key)) this.problems.add(this.where || "top level", `unknown key "${key}" (known: ${known.join(", ")})`, this.at(key));
+      if (!known.includes(key)) this.problems.add(this.where || "top level", `unknown key "${key}" (known: ${known.join(", ")})`, this.at(key), "unknown-key");
     }
   }
 
@@ -342,6 +364,8 @@ export interface CatalogError {
 
 export interface Catalog {
   root: string;
+  /** The root's default sandbox image (bench.yaml `image`), or null. */
+  image: string | null;
   benchmarks: Benchmark[];
   errors: CatalogError[];
 }
@@ -358,11 +382,16 @@ function subdirs(dir: string): string[] {
   }
 }
 
-/** Finds every benchmark under the repo root. Folders in the wrong place or with bad names are errors. */
-export function loadCatalog(root = repoRoot()): Catalog {
+/**
+ * Finds every benchmark under a root (default: this process's root; a path reads that folder's
+ * bench.yaml). Folders in the wrong place or with bad names are errors.
+ */
+export function loadCatalog(config: RootConfig | string = rootConfig()): Catalog {
+  const cfg = typeof config === "string" ? readRootConfig(path.resolve(config)) : config;
+  const root = cfg.dir;
   const benchmarks: Benchmark[] = [];
   const errors: CatalogError[] = [];
-  for (const area of subdirs(root).filter((a) => !NOT_AREAS[a])) {
+  for (const area of subdirs(root).filter((a) => isArea(a, cfg))) {
     if (!ID_RE.test(area)) {
       errors.push({ id: area, problems: ["area folder name must be lowercase kebab-case"] });
       continue;
@@ -385,7 +414,7 @@ export function loadCatalog(root = repoRoot()): Catalog {
       }
     }
   }
-  return { root, benchmarks, errors };
+  return { root, image: cfg.image, benchmarks, errors };
 }
 
 /** True when `id` equals one of the patterns or matches one as a glob (`*` stays within one path part). */

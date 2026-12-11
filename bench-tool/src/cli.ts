@@ -3,10 +3,11 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { type Catalog, benchmarkSelected, copyTree, loadCatalog, matchesAny } from "./catalog";
+import { benchmarkSelected, copyTree, loadCatalog, matchesAny } from "./catalog";
 import { UserError, workRoot } from "./config";
-import { listAgents, listHarnesses, listModels } from "./discover";
-import { checkAgainstCatalog, expandMatrix, loadExperiment, preflightWithProbes } from "./experiment";
+import { listAgents, listHarnesses, listModels, ompDefaultModel } from "./discover";
+import { type Validated, validateExperiment } from "./experiment";
+import { MODEL_PLACEHOLDER, initDir, initRoot } from "./init";
 import {
   type Summary,
   buildSummary,
@@ -21,9 +22,10 @@ import {
 } from "./results";
 import { newRecord, runQueue } from "./runner";
 import { type Place, buildImages, dockerAvailable } from "./sandbox";
-import { type Benchmark, type Experiment, HARNESSES, type Harness, type RunPlan, type RunRecord, type RunStatus, type Selectors } from "./types";
+import { type Benchmark, HARNESSES, type Harness, type RunPlan, type RunRecord, type RunStatus, type Selectors } from "./types";
 import { bar, barChart, bold, dim, fmtDelta, fmtDuration, fmtScore, header, heatMap, plural, runsNote, section, table } from "./tui";
 import { startUiServer } from "./ui/server";
+import { type LocatedProblem, locateProblems } from "./ui/yaml";
 import { captureDiff, installHidden, prepareWorkFolder, runChecks } from "./workspace";
 
 class UsageError extends UserError {}
@@ -41,14 +43,15 @@ const USAGE = `usage:
   bench models <harness> [--json]
   bench agents <harness> [--json]
   bench ui [--port 7420] [--host 127.0.0.1] [--open]
+  bench init [path] [--name N] [--force]
 
 selectors (AND across kinds, OR within one; repeat a flag for several):
   --area <area>  --level <level>  --test <benchmark-id or glob>  --subject <label>  --tag <tag>
 
 <run> is a results folder, <experiment>/<timestamp>, or <experiment> for its latest run.`;
 
-const VALUE_FLAGS = ["area", "level", "test", "subject", "tag", "parallel", "by", "port", "host"];
-const BOOL_FLAGS = ["dry-run", "include-disabled", "json", "help", "open"];
+const VALUE_FLAGS = ["area", "level", "test", "subject", "tag", "parallel", "by", "port", "host", "name"];
+const BOOL_FLAGS = ["dry-run", "include-disabled", "json", "help", "open", "force"];
 const SELECTOR_FLAGS = ["area", "level", "test", "subject", "tag"];
 
 interface Args {
@@ -94,13 +97,28 @@ function printJson(data: unknown): void {
   process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
 }
 
-/** Loads the experiment and checks it against the benchmarks; throws listing every problem. */
-function loadChecked(file: string): { exp: Experiment; catalog: Catalog } {
-  const exp = loadExperiment(file);
-  const catalog = loadCatalog();
-  const problems = checkAgainstCatalog(exp, catalog);
-  if (problems.length) throw new UserError(`${file}:\n${problems.map((p) => `  ${p}`).join("\n")}`);
-  return { exp, catalog };
+/** Reads and validates an experiment file with the command's selectors, as the UI's validate does. */
+async function validateFile(file: string, args: Args, probe: boolean): Promise<{ v: Validated; located: LocatedProblem[] }> {
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    throw new UserError(`cannot read experiment file ${file}`);
+  }
+  const v = await validateExperiment(text, file, loadCatalog(), { selectors: selectors(args), includeDisabled: args.bools["include-disabled"] === true, probe });
+  return { v, located: locateProblems(text, v.problems.items) };
+}
+
+/** Errors, then warnings, one per line with the file line and the code. */
+function problemLines(file: string, v: Validated, located: LocatedProblem[]): string[] {
+  const out: string[] = [];
+  for (const [severity, mark, noun] of [["error", "✗", "error"], ["warning", "!", "warning"]] as const) {
+    const items = v.problems.items.map((p, i) => ({ p, line: located[i].line })).filter((x) => x.p.severity === severity);
+    if (!items.length) continue;
+    out.push(`${mark} ${plural(items.length, noun)}:`);
+    for (const { p, line } of items) out.push(`  ${line ? `${file}:${line}: ` : ""}${p.text.replaceAll("\n", "\n  ")}  ${dim(`[${p.code}]`)}`);
+  }
+  return out;
 }
 
 function planRow(p: RunPlan): string[] {
@@ -151,14 +169,18 @@ function subjectTable(s: Summary): string {
 async function cmdRun(args: Args): Promise<number> {
   const [file] = args.positional;
   if (!file || args.positional.length > 1) throw new UsageError("bench run takes one experiment file");
-  const { exp, catalog } = loadChecked(file);
+  const parallelFlag = args.values.parallel?.at(-1);
+  if (parallelFlag !== undefined && (!Number.isInteger(Number(parallelFlag)) || Number(parallelFlag) < 0)) throw new UsageError("--parallel takes a whole number, 0 or more");
   const sel = selectors(args);
   const includeDisabled = args.bools["include-disabled"] === true;
-  const plans = expandMatrix(exp, catalog, sel, { includeDisabled, dockerOk: dockerAvailable() });
-  if (plans.length === 0) throw new UserError("no runs match the experiment and the selectors");
-  const parallelFlag = args.values.parallel?.at(-1);
+  // A dry run skips the Docker model probes, which take seconds.
+  const { v, located } = await validateFile(file, args, !args.bools["dry-run"]);
+  const lines = problemLines(file, v, located);
+  if (lines.length) console.error(lines.join("\n"));
+  if (!v.problems.empty) throw new UserError(`cannot start ${file}: ${plural(v.problems.list.length, "error")}`);
+  const exp = v.experiment!;
+  const plans = v.selected;
   const parallel = parallelFlag === undefined ? exp.parallel : Number(parallelFlag);
-  if (!Number.isInteger(parallel) || parallel < 0) throw new UsageError("--parallel takes a whole number, 0 or more");
 
   if (args.bools["dry-run"]) {
     if (args.bools.json) printJson({ experiment: exp.name, parallel, runs: plans.map(planJson) });
@@ -167,13 +189,6 @@ async function cmdRun(args: Args): Promise<number> {
       console.log(table(["benchmark", "subject", "repeat", "steps", "sandbox", "judge sandbox", "judges", " timeout"], plans.map(planRow)));
     }
     return 0;
-  }
-
-  const problems = await preflightWithProbes(plans);
-  if (problems.length) throw new UserError(`cannot start:\n${problems.map((p) => `  ${p}`).join("\n")}`);
-  const hostJudged = [...new Set(plans.filter((p) => p.test.judges.length && p.judge_sandbox === "none" && p.test.judge_sandbox === null).map((p) => p.benchmark.id))];
-  if (hostJudged.length) {
-    console.error(`! judges of ${hostJudged.join(", ")} run on this machine (Docker is unavailable or cannot run their harness): their prompt is blind, but a judge with shell tools could read experiment-runs/`);
   }
 
   const { dir, stamp } = createResultsDir(exp.name);
@@ -338,26 +353,17 @@ async function cmdValidate(args: Args): Promise<number> {
 async function cmdCheck(args: Args): Promise<number> {
   const [file] = args.positional;
   if (!file || args.positional.length > 1) throw new UsageError("bench check takes one experiment file");
-  let problems: string[] = [];
-  let exp: Experiment | null = null;
-  const catalog = loadCatalog();
-  try {
-    exp = loadExperiment(file);
-    problems = checkAgainstCatalog(exp, catalog);
-  } catch (e) {
-    if (!(e instanceof UserError)) throw e;
-    // "<file>:" then one problem per line, or a single line such as "cannot read experiment file …".
-    const lines = e.message.split("\n");
-    problems = lines.length > 1 ? lines.slice(1).map((l) => l.trim()) : [e.message];
-  }
-  const plans = exp && !problems.length ? expandMatrix(exp, catalog, selectors(args), { includeDisabled: args.bools["include-disabled"] === true, dockerOk: dockerAvailable() }) : [];
-  const warnings = plans.length ? await preflightWithProbes(plans) : [];
+  const { v, located } = await validateFile(file, args, true);
+  const exp = v.experiment;
+  const plans = v.selected;
+  const errors = v.problems.list.length;
   if (args.bools.json) {
     printJson({
       file,
-      ok: problems.length === 0,
-      problems,
-      warnings,
+      ok: errors === 0,
+      errors,
+      warnings: v.problems.warnings.length,
+      problems: located.map((p, i) => ({ ...p, text: v.problems.items[i].text })),
       runs: plans.length,
       tests: exp?.tests.map((t) => ({
         index: t.index,
@@ -368,15 +374,16 @@ async function cmdCheck(args: Args): Promise<number> {
         runs: plans.filter((p) => p.test.index === t.index).length,
       })),
     });
-    return problems.length ? 1 : 0;
+    return errors ? 1 : 0;
   }
-  if (problems.length) {
-    console.log(`✗ ${file}\n${problems.map((p) => `  ${p}`).join("\n")}`);
+  const lines = problemLines(file, v, located);
+  if (errors || !exp) {
+    console.log(`✗ ${file}\n${lines.join("\n")}`);
     return 1;
   }
-  console.log(`✓ ${file}: ${plural(exp!.tests.length, "test")}, ${plural(plans.length, "run")} selected`);
-  console.log(table(["test", "benchmark", "enabled", "subjects", "judges", " runs"], exp!.tests.map((t) => [String(t.index), t.benchmark, t.enabled ? "yes" : "no", t.subjects.map((s) => s.label).join(", "), t.judges.map((j) => j.label).join(", ") || "—", String(plans.filter((p) => p.test.index === t.index).length)])));
-  for (const w of warnings) console.log(`! ${w}`);
+  console.log(`✓ ${file}: ${plural(exp.tests.length, "test")}, ${plural(plans.length, "run")} selected`);
+  console.log(table(["test", "benchmark", "enabled", "subjects", "judges", " runs"], exp.tests.map((t) => [String(t.index), t.benchmark, t.enabled ? "yes" : "no", t.subjects.map((s) => s.label).join(", "), t.judges.map((j) => j.label).join(", ") || "—", String(plans.filter((p) => p.test.index === t.index).length)])));
+  if (lines.length) console.log(lines.join("\n"));
   return 0;
 }
 
@@ -572,6 +579,30 @@ async function cmdUi(args: Args): Promise<number> {
   return new Promise<number>(() => {});
 }
 
+async function cmdInit(args: Args): Promise<number> {
+  if (args.positional.length > 1) throw new UsageError("bench init takes at most one path");
+  const dir = initDir(args.positional[0] ?? ".");
+  const name = args.values.name?.at(-1) ?? path.basename(path.basename(dir) === "benchmarks" ? path.dirname(dir) : dir);
+  const omp = await listModels("omp");
+  // The model omp already runs with by default, when omp lists it; else one that reports thinking levels; else the first listed.
+  const preferred = ompDefaultModel();
+  const model = (omp.models.find((m) => m.id === preferred) ?? omp.models.find((m) => m.thinking?.length) ?? omp.models[0])?.id ?? MODEL_PLACEHOLDER;
+  const r = initRoot(dir, { name, model, force: args.bools.force === true });
+  const rel = path.relative(process.cwd(), dir) || ".";
+  console.log(`${bold(name)}: benchmarks root at ${dir}`);
+  for (const f of r.written) console.log(`  + ${f}`);
+  for (const f of r.kept) console.log(dim(`  = ${f} (exists, kept)`));
+  console.log(`
+next steps:
+  cd ${rel}
+  ${model === MODEL_PLACEHOLDER ? "set both `model:` lines in experiments/example.yaml (see `bench models omp`)" : `check the model in experiments/example.yaml (${model}); \`bench models omp\` lists the others`}
+  bench validate example/easy/hello-fix   # the sample benchmark's checks fail on the start and pass on reference/
+  bench check experiments/example.yaml
+  bench run experiments/example.yaml
+  bench ui`);
+  return 0;
+}
+
 const COMMANDS: Record<string, { flags: string[]; run: (a: Args) => number | Promise<number> }> = {
   run: { flags: [...SELECTOR_FLAGS, "parallel", "dry-run", "include-disabled", "json"], run: cmdRun },
   list: { flags: [...SELECTOR_FLAGS, "json"], run: cmdList },
@@ -585,6 +616,7 @@ const COMMANDS: Record<string, { flags: string[]; run: (a: Args) => number | Pro
   models: { flags: ["json"], run: cmdModels },
   agents: { flags: ["json"], run: cmdAgents },
   ui: { flags: ["port", "host", "open"], run: cmdUi },
+  init: { flags: ["name", "force"], run: cmdInit },
 };
 
 async function main(argv: string[]): Promise<number> {

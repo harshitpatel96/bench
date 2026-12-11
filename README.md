@@ -9,13 +9,16 @@ You pick benchmarks and the agents to test in an experiment file, run it with th
 ```
 benchmarks/
 ├── README.md               this file
-├── bench-tool/             the bench CLI and runner (and later the UI). Not a benchmark.
+├── bench.yaml              marks this folder as the benchmarks root: its name, results and experiments folders
+├── bench-tool/             the bench CLI, runner, and web UI. Not a benchmark.
 ├── experiments/            experiment files: which benchmarks to run, with which agents and models
 ├── experiment-runs/        results, one folder per run of an experiment (git-ignored)
 └── <area>/                 every other top-level folder is a benchmark area
     └── <level>/            difficulty or horizon: easy, medium, hard, very-hard, short-horizon, long-horizon
         └── <benchmark>/    one benchmark
 ```
+
+bench finds this root from any folder inside it (or through `$BENCH_ROOT`). To start benchmarks for another project, run `bench init` in that project: it makes `benchmarks/` there, with its own `bench.yaml`, an example experiment, and a sample benchmark (see [bench-tool/README.md](bench-tool/README.md#benchmarks-roots)).
 
 An **area** is the kind of work under test, for example `coding`, `docs`, or `code-review`. A **level** says how hard or how long the work is. Use `easy`, `medium`, `hard`, and `very-hard` for difficulty, or `short-horizon` and `long-horizon` for tasks that differ mainly in length. A benchmark's id is its path, for example `coding/easy/csv-import-bug`.
 
@@ -109,9 +112,10 @@ Write hidden tests only against names and behavior that the code or the prompt s
 
 ## Run benchmarks
 
-Write an experiment file in `experiments/` (see [bench-tool/README.md](bench-tool/README.md) for every field), then:
+Write an experiment file in `experiments/` (see [bench-tool/README.md](bench-tool/README.md) for every field), check it, then run it:
 
 ```bash
+bench check experiments/qwen-vs-grok.yaml               # every check bench run makes: errors block, warnings don't
 bench run experiments/qwen-vs-grok.yaml                 # every enabled test
 bench run experiments/qwen-vs-grok.yaml --level easy    # only easy benchmarks
 bench run experiments/qwen-vs-grok.yaml --test coding/easy/csv-import-bug
@@ -120,4 +124,4 @@ bench show <run>                                        # scores and charts in t
 bench compare <run> <run> ...
 ```
 
-Results go to `experiment-runs/<experiment>/<timestamp>/`. Add `--json` to any read command for output that an agent can parse or chart.
+Results go to `experiment-runs/<experiment>/<timestamp>/` (the `results` folder of `bench.yaml`). Add `--json` to any read command for output that an agent can parse or chart. `bench ui` shows the same results in a browser and can edit and start experiments.

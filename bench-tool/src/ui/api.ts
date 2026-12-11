@@ -1,16 +1,16 @@
-// The JSON API of `bench ui`: one handler per endpoint of docs/design/ui-api.md, over
-// experiment-runs/, experiments/, the benchmark catalog, and the harnesses.
+// The JSON API of `bench ui`: one handler per endpoint of docs/design/ui-api.md, over the
+// benchmarks root: its results, its experiments, the benchmark catalog, and the harnesses.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { type Catalog, type Obj, Problems, isObj, loadCatalog } from "../catalog";
-import { ID_RE, NOT_AREAS, TOOL_DIR, repoRoot, runsRoot } from "../config";
+import { type Catalog, type Obj, isObj, loadCatalog } from "../catalog";
+import { ID_RE, TOOL_DIR } from "../config";
 import { listAgents, listHarnesses, listModels } from "../discover";
-import { checkAgainstCatalog, expandMatrix, parseExperiment, preflight, preflightWithProbes } from "../experiment";
+import { type Validated, validateExperiment, validationRevision } from "../experiment";
+import { experimentsRoot, isArea, repoRoot, rootConfig, runsRoot } from "../root";
 import { type ResultEntry, fillDescriptions, listResults, loadSummary, timestamp } from "../results";
-import { dockerAvailable } from "../sandbox";
-import { type Benchmark, type Experiment, HARNESSES, type Harness, type RunPlan, type Selectors } from "../types";
+import { type Benchmark, type Experiment, HARNESSES, type Harness, type Selectors } from "../types";
 import { firstSentence, readmeSections, splitReadme } from "./markdown";
 import {
   benchmarkCriteria,
@@ -32,7 +32,7 @@ import {
   subjectInfo,
   subjectInfoOf,
 } from "./report";
-import { lineLocator, renderExperiment } from "./yaml";
+import { type LocatedProblem, locateProblems, renderExperiment } from "./yaml";
 
 /** An error with an HTTP status; the server answers `{ error, ...extra }`. */
 export class HttpError extends Error {
@@ -107,7 +107,7 @@ function catalogSignature(root: string): string {
   const parts: string[] = [];
   const stamp = (p: string) => parts.push(`${p}:${fs.statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? 0}`);
   stamp(root);
-  for (const area of dirNames(root).filter((a) => !NOT_AREAS[a])) {
+  for (const area of dirNames(root).filter((a) => isArea(a, rootConfig()))) {
     stamp(path.join(root, area));
     for (const level of dirNames(path.join(root, area))) {
       stamp(path.join(root, area, level));
@@ -236,6 +236,20 @@ function live() {
   return { runs: listResults().filter((e) => resultStatus(e.summary) === "running").flatMap((e) => liveRuns(e, bms)) };
 }
 
+// ---- Root ----
+
+/** The benchmarks root: its bench.yaml name, folder, results and experiments folder names, and README. */
+function root() {
+  const c = rootConfig();
+  let readmeText: string | null = null;
+  try {
+    readmeText = fs.readFileSync(path.join(c.dir, "README.md"), "utf8");
+  } catch {
+    // No README.
+  }
+  return { name: c.name, path: c.dir, results: c.results, experiments: c.experiments, readme: readmeText === null ? null : readmeSections(readmeText) };
+}
+
 // ---- Catalog ----
 
 function readme(bm: Benchmark): string {
@@ -307,46 +321,44 @@ function harness(raw: string): Harness {
 
 // ---- Experiments ----
 
-const NO_SELECTORS: Selectors = { area: [], level: [], test: [], subject: [], tag: [] };
+/** What a run starts with besides the file: the selectors and the run options. */
+interface RunInputs {
+  selectors: Selectors;
+  includeDisabled: boolean;
+  /** The `parallel` override; null keeps the file's. */
+  parallel: number | null;
+}
+
+function runInputs(b: Obj): RunInputs {
+  if (b.parallel !== undefined && b.parallel !== null && (!Number.isInteger(b.parallel) || (b.parallel as number) < 0)) throw new HttpError(400, "parallel must be a whole number, 0 or more");
+  if (b.include_disabled !== undefined && typeof b.include_disabled !== "boolean") throw new HttpError(400, "include_disabled must be true or false");
+  return { selectors: selectorsOf(b.selectors), includeDisabled: b.include_disabled === true, parallel: (b.parallel as number | null | undefined) ?? null };
+}
 
 interface Checked {
   doc: Obj | null;
-  experiment: Experiment | null;
-  /** Every run of the matrix, disabled tests included. */
-  plans: RunPlan[];
-  problems: { path: string; message: string; line: number | null }[];
+  v: Validated;
+  problems: LocatedProblem[];
+  errors: number;
+  warnings: number;
 }
 
 /**
- * Everything `bench check` and `bench run` would refuse: the file's own problems, the catalog
- * checks, and the environment (Docker, images, harness CLIs) for the enabled tests; with
- * `probe`, also the Docker model probes. Each problem has the line of its path; a test's
- * value that comes from `defaults` has the line of the default.
+ * Everything `bench check` and `bench run` would refuse or warn about, from the same
+ * validateExperiment: the file, the catalog, the harnesses' models and agents, the selection,
+ * and the environment for the selected runs; with `probe`, also the Docker model probes. Each
+ * problem has the line of its path; a test's value that comes from `defaults` has the line of
+ * the default.
  */
-async function check(text: string, file = path.join(repoRoot(), "experiments", "untitled.yaml"), probe = false): Promise<Checked> {
-  const problems = new Problems();
+async function check(text: string, file: string, inputs: RunInputs, probe: boolean): Promise<Checked> {
   let doc: unknown = null;
   try {
     doc = Bun.YAML.parse(text);
   } catch {
-    // parseExperiment reports it.
+    // validateExperiment reports it.
   }
-  const { experiment } = parseExperiment(text, file, problems);
-  let plans: RunPlan[] = [];
-  if (experiment) {
-    const cat = catalog();
-    checkAgainstCatalog(experiment, cat, problems);
-    plans = expandMatrix(experiment, cat, NO_SELECTORS, { includeDisabled: true, dockerOk: dockerAvailable() });
-    // The container model probes take seconds, so only validate and launch ask for them.
-    if (probe) await preflightWithProbes(plans.filter((p) => p.test.enabled), problems);
-    else preflight(plans.filter((p) => p.test.enabled), problems);
-  }
-  const locate = lineLocator(text);
-  const line = (p: string) => {
-    const inherited = /^tests\[\d+\]\.(.+)$/.exec(p);
-    return locate(p) ?? (inherited ? locate(`defaults.${inherited[1]}`) : null);
-  };
-  return { doc: isObj(doc) ? doc : null, experiment, plans, problems: problems.items.map((p) => ({ path: p.path, message: p.message, line: line(p.path) })) };
+  const v = await validateExperiment(text, file, catalog(), { selectors: inputs.selectors, includeDisabled: inputs.includeDisabled, probe });
+  return { doc: isObj(doc) ? doc : null, v, problems: locateProblems(text, v.problems.items), errors: v.problems.list.length, warnings: v.problems.warnings.length };
 }
 
 /** The resolved experiment without agent prompts and env values. */
@@ -367,17 +379,21 @@ function publicExperiment(e: Experiment) {
 
 async function validate(b: Obj) {
   if (typeof b.text !== "string") throw new HttpError(400, "text must be a string");
-  const c = await check(b.text, undefined, true);
-  const enabled = c.plans.filter((p) => p.test.enabled);
-  const exp = c.experiment;
+  const inputs = runInputs(b);
+  const c = await check(b.text, path.join(experimentsRoot(), "untitled.yaml"), inputs, true);
+  const exp = c.v.experiment;
+  const selected = c.v.selected;
   return {
     doc: c.doc,
     experiment: exp ? publicExperiment(exp) : null,
     problems: c.problems,
+    errors: c.errors,
+    warnings: c.warnings,
+    revision: validationRevision(b.text, inputs),
     plan: exp
-      ? { runs: enabled.length, per_test: exp.tests.map((t) => ({ index: t.index, benchmark: t.benchmark, enabled: t.enabled, runs: c.plans.filter((p) => p.test.index === t.index).length })) }
+      ? { runs: selected.length, per_test: exp.tests.map((t) => ({ index: t.index, benchmark: t.benchmark, enabled: t.enabled, runs: selected.filter((p) => p.test.index === t.index).length })) }
       : null,
-    estimate: exp ? estimateRuns(enabled.map((p) => ({ benchmark: p.benchmark.id, subject: p.subject.label })), exp.parallel, pastRuns(listResults())) : null,
+    estimate: exp ? estimateRuns(selected.map((p) => ({ benchmark: p.benchmark.id, subject: p.subject.label })), inputs.parallel ?? exp.parallel, pastRuns(listResults())) : null,
   };
 }
 
@@ -389,18 +405,19 @@ function render(b: Obj) {
   }
 }
 
-/** `experiments/<name>.yaml` as given, and its absolute path inside experiments/. */
+/** `<experiments>/<name>.yaml` as given, and its absolute path inside the root's experiments folder. */
 function experimentFile(p: unknown, mustExist: boolean): { rel: string; abs: string } {
-  if (typeof p !== "string" || !/^experiments\/[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$/.test(p)) {
-    throw new HttpError(400, `path must be experiments/<name>.yaml, not ${JSON.stringify(p)}`);
+  const dirName = rootConfig().experiments;
+  if (typeof p !== "string" || !p.startsWith(`${dirName}/`) || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$/.test(p.slice(dirName.length + 1))) {
+    throw new HttpError(400, `path must be ${dirName}/<name>.yaml, not ${JSON.stringify(p)}`);
   }
-  const root = path.join(repoRoot(), "experiments");
+  const root = experimentsRoot();
   if (!fs.existsSync(root) && !mustExist) fs.mkdirSync(root, { recursive: true });
   let realRoot: string;
   try {
     realRoot = fs.realpathSync(root);
   } catch {
-    throw new HttpError(404, "there is no experiments/ folder");
+    throw new HttpError(404, `there is no ${dirName}/ folder`);
   }
   const abs = path.join(realRoot, path.posix.basename(p));
   if (fs.lstatSync(abs, { throwIfNoEntry: false })) realInside(root, abs);
@@ -409,23 +426,25 @@ function experimentFile(p: unknown, mustExist: boolean): { rel: string; abs: str
 }
 
 async function experiments() {
-  const dir = path.join(repoRoot(), "experiments");
+  const dir = experimentsRoot();
   const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$/.test(n)) : [];
   const entries = listResults();
+  const none: RunInputs = { selectors: selectorsOf(undefined), includeDisabled: false, parallel: null };
   return Promise.all(names.sort().map(async (n) => {
     const abs = path.join(dir, n);
     const text = fs.readFileSync(abs, "utf8");
-    const c = await check(text, abs);
+    const c = await check(text, abs, none, false);
     const name = typeof c.doc?.name === "string" && ID_RE.test(c.doc.name) ? c.doc.name : null;
     const last = name ? entries.find((e) => e.experiment === name) : undefined;
     return {
-      file: `experiments/${n}`,
+      file: `${rootConfig().experiments}/${n}`,
       name,
       description: typeof c.doc?.description === "string" ? c.doc.description : null,
       tests: Array.isArray(c.doc?.tests) ? (c.doc.tests as unknown[]).length : 0,
       mtime: fs.statSync(abs).mtime.toISOString(),
       last_run: last ? refOf(last) : null,
-      problems: c.problems.length,
+      problems: c.errors,
+      warnings: c.warnings,
     };
   }));
 }
@@ -486,33 +505,35 @@ function resultsDirOf(parent: string, pid: number, since: string): string | null
 
 /**
  * Starts `bench run` detached, so it outlives the UI, with its output in bench.log of its
- * results folder. The log starts in experiment-runs/<exp>/ and moves into the results folder
- * once `bench run` has made it (the open file moves with it). Answers once that folder exists.
+ * results folder. The log starts in <results>/<exp>/ and moves into the results folder once
+ * `bench run` has made it (the open file moves with it). Answers once that folder exists.
+ *
+ * The gate: the body's `revision` must be the one a validation of the saved file with the same
+ * selectors and options returns, and a fresh validation here must find no errors; else 409.
  */
 async function launch(b: Obj) {
   const f = experimentFile(b.path, true);
-  const sel = selectorsOf(b.selectors);
-  if (b.parallel !== undefined && (!Number.isInteger(b.parallel) || (b.parallel as number) < 0)) throw new HttpError(400, "parallel must be a whole number, 0 or more");
-  if (b.include_disabled !== undefined && typeof b.include_disabled !== "boolean") throw new HttpError(400, "include_disabled must be true or false");
-  const includeDisabled = b.include_disabled === true;
-  const c = await check(fs.readFileSync(f.abs, "utf8"), f.abs, true);
-  if (c.problems.length) throw new HttpError(422, `${f.rel} has ${c.problems.length} problem${c.problems.length === 1 ? "" : "s"}`, { problems: c.problems });
-  const exp = c.experiment!;
-  if (!expandMatrix(exp, catalog(), sel, { includeDisabled, dockerOk: dockerAvailable() }).length) {
-    throw new HttpError(422, "no runs match the experiment and the selectors", { problems: [] });
-  }
+  const inputs = runInputs(b);
+  const text = fs.readFileSync(f.abs, "utf8");
+  const revision = validationRevision(text, inputs);
+  const c = await check(text, f.abs, inputs, true);
+  const gate = { revision, problems: c.problems, errors: c.errors, warnings: c.warnings };
+  if (typeof b.revision !== "string" || !b.revision) throw new HttpError(409, "revision is required: validate the saved file with the same selectors and options first", { ...gate, stale: true });
+  if (b.revision !== revision) throw new HttpError(409, `${f.rel} or the run options changed since that validation; validate again`, { ...gate, stale: true });
+  if (c.errors) throw new HttpError(409, `${f.rel} has ${c.errors} error${c.errors === 1 ? "" : "s"}`, { ...gate, stale: false });
+  const exp = c.v.experiment!;
 
   const args = [path.join(TOOL_DIR, "src", "cli.ts"), "run", f.abs];
-  for (const [k, list] of Object.entries(sel)) for (const v of list) args.push(`--${k}=${v}`);
-  if (b.parallel !== undefined) args.push(`--parallel=${b.parallel}`);
-  if (includeDisabled) args.push("--include-disabled");
+  for (const [k, list] of Object.entries(inputs.selectors)) for (const v of list) args.push(`--${k}=${v}`);
+  if (inputs.parallel !== null) args.push(`--parallel=${inputs.parallel}`);
+  if (inputs.includeDisabled) args.push("--include-disabled");
 
   const parent = path.join(runsRoot(), exp.name);
   fs.mkdirSync(parent, { recursive: true });
   const since = timestamp(new Date(Date.now() - 2000));
   const log = path.join(parent, `.launch-${randomBytes(6).toString("hex")}.log`);
   const fd = fs.openSync(log, "a");
-  const child = spawn(process.execPath, args, { cwd: repoRoot(), detached: true, stdio: ["ignore", fd, fd] });
+  const child = spawn(process.execPath, args, { cwd: repoRoot(), env: { ...process.env, BENCH_ROOT: repoRoot() }, detached: true, stdio: ["ignore", fd, fd] });
   fs.closeSync(fd);
   child.unref();
   const ended: { code?: number | null } = {};
@@ -560,6 +581,7 @@ function cancel(b: Obj) {
 type Handler = (req: Request, url: URL, params: string[]) => unknown;
 
 const ROUTES: [method: string, pattern: RegExp, handle: Handler][] = [
+  ["GET", /^\/api\/root$/, () => root()],
   ["GET", /^\/api\/results$/, () => results()],
   ["GET", /^\/api\/results\/([^/]+)\/([^/]+)$/, (_r, _u, [e, t]) => report(e, t)],
   ["GET", /^\/api\/results\/([^/]+)\/([^/]+)\/runs\/(.+)$/, (_r, _u, [e, t, k]) => run(e, t, k)],

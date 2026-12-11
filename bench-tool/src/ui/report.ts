@@ -1,4 +1,4 @@
-// What the UI's pages show, computed from experiment-runs/: result rows, the experiment-run
+// What the UI's pages show, computed from the root's results folder: result rows, the experiment-run
 // report with its criterion cells, a single run, live progress, a benchmark's history, and
 // estimates from past runs. Shapes: docs/design/ui-api.md.
 import { spawnSync } from "node:child_process";

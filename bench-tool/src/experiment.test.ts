@@ -2,8 +2,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Catalog } from "./catalog";
-import { checkAgainstCatalog, expandMatrix, parseExperiment } from "./experiment";
+import type { Catalog, Problems } from "./catalog";
+import { type HarnessData, type ValidateOptions, checkAgainstCatalog, expandMatrix, parseExperiment, validateExperiment, validationRevision } from "./experiment";
 import type { Benchmark, Experiment, Selectors } from "./types";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bench-experiment-test-"));
@@ -26,6 +26,7 @@ function bench(id: string, extra: Partial<Benchmark> = {}): Benchmark {
 
 const catalog: Catalog = {
   root: "/nowhere",
+  image: null,
   errors: [],
   benchmarks: [
     bench("coding/easy/csv-bug", { tags: ["python"], image: "bench-sandbox:python" }),
@@ -261,5 +262,100 @@ tests:
   test("the same benchmark and subject label twice would share a results folder", () => {
     const { problems } = parseExperiment(`name: e\ndefaults: { subjects: [${QWEN}] }\ntests: [{ benchmark: coding/easy/csv-bug }, { benchmark: coding/easy/csv-bug, retries: 1 }]`, "x.yaml");
     expect(problems).toEqual(['tests[1]: runs coding/easy/csv-bug with subject "qwen" like tests[0]; give the subject another label']);
+  });
+});
+
+describe("the run gate", () => {
+  const harnessData: HarnessData = {
+    models: async (h) =>
+      h === "omp"
+        ? { harness: h, models: [{ id: "p/a", name: "a", provider: "p", context_window: null, thinking: ["low", "high"], images: null }], error: null, cached: false }
+        : { harness: h, models: [], error: "kiro-cli exited with code 1", cached: false },
+    agents: (h) => (h === "kiro" ? [{ id: "k1", name: "k1", description: null, source: "user", file: null, model: null, thinking: null }] : []),
+  };
+  const validate = (yaml: string, opts: ValidateOptions = {}, cat: Catalog = catalog) =>
+    validateExperiment(yaml, path.join(tmp, "gate.yaml"), cat, { dockerOk: false, harnessData, ...opts });
+  const codes = (p: Problems, severity: "error" | "warning") => p.items.filter((x) => x.severity === severity && x.code !== "harness-missing").map((x) => [x.code, x.path]);
+
+  test("models, thinking levels, and agents: errors for tests that run, warnings for the others", async () => {
+    const { problems } = await validate(`
+name: e
+defaults:
+  subjects:
+    - { label: good, harness: omp, model: p/a, thinking: high }
+    - { label: bad-model, harness: omp, model: p/zzz }
+    - { label: bad-thinking, harness: omp, model: p/a, thinking: medium }
+    - { label: kiro, harness: kiro, model: whatever, agent: k2 }
+  judges: [{ label: j, harness: omp, model: p/a }]
+tests:
+  - benchmark: coding/easy/csv-bug
+  - benchmark: coding/hard/refactor
+    enabled: false
+    subjects: [{ label: off, harness: omp, model: p/gone }]
+`);
+    expect(codes(problems, "error")).toEqual([
+      ["unknown-model", "tests[0].subjects[1].model"],
+      ["bad-thinking", "tests[0].subjects[2].thinking"],
+      ["unknown-agent", "tests[0].subjects[3].agent"],
+    ]);
+    // The kiro listing failed, so its model is a warning; the disabled test's model is too.
+    expect(codes(problems, "warning")).toEqual([
+      ["unknown-model", "tests[0].subjects[3].model"],
+      ["unknown-model", "tests[1].subjects[0].model"],
+      ["judge-on-host", "tests[0].judge_sandbox"],
+    ]);
+  });
+
+  test("a selection with no runs is an error", async () => {
+    const yaml = "name: e\ndefaults: { subjects: [{ label: c, harness: command, command: [echo] }] }\ntests: [{ benchmark: coding/easy/csv-bug }]\n";
+    const sel = { ...none, test: ["docs/*/*"] };
+    const v = await validate(yaml, { selectors: sel });
+    expect(v.selected).toEqual([]);
+    expect(codes(v.problems, "error")).toEqual([["no-runs", "tests"]]);
+    expect(v.problems.list).toEqual(["no runs to start: the selectors match none of its runs"]);
+    const off = await validate(yaml.replace("csv-bug }", "csv-bug, enabled: false }"));
+    expect(off.problems.list).toEqual(["no runs to start: every test has enabled: false"]);
+    expect((await validate(yaml.replace("csv-bug }", "csv-bug, enabled: false }"), { includeDisabled: true })).problems.empty).toBe(true);
+  });
+
+  test("a benchmark with a rubric and no judges is a warning", async () => {
+    const rubric = [{ id: "a", name: "A", weight: 1, description: null, guide: "" }];
+    const withRubric: Catalog = { ...catalog, benchmarks: catalog.benchmarks.map((b) => (b.id === "coding/easy/csv-bug" ? { ...b, rubric } : b)) };
+    const v = await validate("name: e\ndefaults: { subjects: [{ label: c, harness: command, command: [echo] }] }\ntests: [{ benchmark: coding/easy/csv-bug }]\n", {}, withRubric);
+    expect(v.problems.empty).toBe(true);
+    expect(codes(v.problems, "warning")).toEqual([["no-judges", "tests[0].judges"]]);
+  });
+
+  test("existing checks carry stable codes", async () => {
+    const { problems } = await validate(`
+name: e
+colour: red
+defaults:
+  subjects: [${QWEN}, ${QWEN}]
+  scoring: { checks: 0, judge: 0 }
+tests:
+  - benchmark: coding/easy/nope
+`);
+    expect(problems.items.map((p) => [p.code, p.severity])).toEqual([
+      ["unknown-key", "error"],
+      ["scoring-zero", "error"],
+      ["duplicate-label", "error"],
+    ]);
+    const roles = await validate(`name: e\ndefaults: { subjects: [{ label: c, harness: command, command: [echo] }] }\ntests:\n  - benchmark: workflows/medium/wrr\n  - benchmark: coding/easy/nope\n`);
+    expect(codes(roles.problems, "error")).toEqual([
+      ["role-mismatch", "tests[0].roles.reviewer"],
+      ["unknown-benchmark", "tests[1].benchmark"],
+    ]);
+  });
+
+  test("the revision changes with the text, the selectors, and the options, not with selector order", () => {
+    const base = validationRevision("name: e\n", { selectors: { ...none, test: ["a", "b"] } });
+    expect(validationRevision("name: e\n", { selectors: { ...none, test: ["b", "a"] } })).toBe(base);
+    for (const other of [
+      validationRevision("name: f\n", { selectors: { ...none, test: ["a", "b"] } }),
+      validationRevision("name: e\n", { selectors: { ...none, test: ["a"] } }),
+      validationRevision("name: e\n", { selectors: { ...none, test: ["a", "b"] }, includeDisabled: true }),
+      validationRevision("name: e\n", { selectors: { ...none, test: ["a", "b"] }, parallel: 2 }),
+    ]) expect(other).not.toBe(base);
   });
 });

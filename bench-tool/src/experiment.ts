@@ -1,9 +1,11 @@
 // Loads and checks experiment files, resolves the defaults into each test, and expands the run
 // matrix: test × subject × repeat, with roles filling the later steps of a benchmark.
-import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { type Catalog, Fields, type Obj, Problems, benchmarkSelected, isObj, parseYamlMapping } from "./catalog";
-import { DEFAULT_IMAGE, ID_RE, UserError, repoRoot } from "./config";
+import { DEFAULT_IMAGE, ID_RE } from "./config";
+import { type AgentEntry, type ModelList, listAgents, listModels } from "./discover";
+import { repoRoot } from "./root";
 import { HARNESS_BINARY, type ResolvedAgent, resolveAgent } from "./harness";
 import { DOCKER_HARNESSES, dockerAvailable, imageExists, probeContainer } from "./sandbox";
 import { type Experiment, HARNESSES, type Harness, type RunPlan, type Sandbox, type Scoring, type Selectors, type Subject, type Test } from "./types";
@@ -52,7 +54,7 @@ export function parseSubject(item: unknown, where: string, problems: Problems, b
   f.only(SUBJECT_KEYS);
   const harness = f.str("harness", true) as Harness | undefined;
   if (harness !== undefined && !HARNESSES.includes(harness)) {
-    f.fail("harness", `"${harness}" must be one of ${HARNESSES.join(", ")}`);
+    f.fail("harness", `"${harness}" must be one of ${HARNESSES.join(", ")}`, "unknown-harness");
     return undefined;
   }
   const model = f.str("model") ?? null;
@@ -74,7 +76,7 @@ export function parseSubject(item: unknown, where: string, problems: Problems, b
     try {
       agent = resolveAgent(harness, agentValue, { bases, model, thinking });
     } catch (e) {
-      f.fail("agent", (e as Error).message);
+      f.fail("agent", (e as Error).message, "unknown-agent");
     }
   }
   const effModel = model ?? agent?.model ?? null;
@@ -147,7 +149,7 @@ function parseSettings(obj: Obj, where: string, problems: Problems, bases: strin
     s.only(["checks", "judge"]);
     const checks = s.num("checks", { min: 0 }) ?? 0;
     const judge = s.num("judge", { min: 0 }) ?? 0;
-    if (checks + judge <= 0) f.fail("scoring", "checks and judge weights must not both be 0");
+    if (checks + judge <= 0) f.fail("scoring", "checks and judge weights must not both be 0", "scoring-zero");
     out.scoring = { checks, judge };
   }
   out.env = f.env("env");
@@ -158,7 +160,7 @@ function parseSettings(obj: Obj, where: string, problems: Problems, bases: strin
 function uniqueLabels(list: Subject[], where: string, problems: Problems): void {
   const seen = new Set<string>();
   for (const s of list) {
-    if (seen.has(s.label)) problems.add(where, `label "${s.label}" is used twice; give each one its own label`);
+    if (seen.has(s.label)) problems.add(where, `label "${s.label}" is used twice; give each one its own label`, where, "duplicate-label");
     seen.add(s.label);
   }
 }
@@ -167,13 +169,13 @@ function uniqueLabels(list: Subject[], where: string, problems: Problems): void 
 function mergeTest(index: number, bmId: string, enabled: boolean, repeats: number, d: Settings, t: Settings, problems: Problems): Test {
   const where = `tests[${index}]`;
   const subjects = t.subjects ?? d.subjects ?? [];
-  if (subjects.length === 0 && !t.subjects && !d.subjects) problems.add(where, "has no subjects; set defaults.subjects or tests[].subjects");
+  if (subjects.length === 0 && !t.subjects && !d.subjects) problems.add(where, "has no subjects; set defaults.subjects or tests[].subjects", where, "no-subjects");
   const roles: Record<string, Subject[]> = {};
   for (const [role, list] of Object.entries(t.roles ?? d.roles ?? {})) {
     roles[role] = list.flatMap((e) => {
       if (!("ref" in e)) return [e];
       const hit = subjects.find((s) => s.label === e.ref);
-      if (!hit) problems.add(e.where, `no subject labelled "${e.ref}" in this test's subjects`);
+      if (!hit) problems.add(e.where, `no subject labelled "${e.ref}" in this test's subjects`, e.where, "unknown-label");
       return hit ? [hit] : [];
     });
     uniqueLabels(roles[role], `${where}.roles.${role}`, problems);
@@ -235,25 +237,13 @@ export function parseExperiment(text: string, file: string, problems = new Probl
     for (const s of t.subjects) {
       const key = `${t.benchmark}\u0000${s.label}`;
       const prev = seen.get(key);
-      if (prev !== undefined) problems.add(`tests[${t.index}]`, `runs ${t.benchmark} with subject "${s.label}" like tests[${prev}]; give the subject another label`);
+      // Twice within one test is reported by uniqueLabels.
+      if (prev !== undefined && prev !== t.index) problems.add(`tests[${t.index}]`, `runs ${t.benchmark} with subject "${s.label}" like tests[${prev}]; give the subject another label`, `tests[${t.index}]`, "duplicate-label");
       else seen.set(key, t.index);
     }
   }
   if (!problems.empty) return { experiment: null, problems: problems.list };
   return { experiment: { name, description: f.str("description") ?? "", parallel, file: path.resolve(file), tests }, problems: [] };
-}
-
-/** Loads an experiment file; throws a UserError listing every problem. */
-export function loadExperiment(file: string): Experiment {
-  let text: string;
-  try {
-    text = fs.readFileSync(file, "utf8");
-  } catch {
-    throw new UserError(`cannot read experiment file ${file}`);
-  }
-  const { experiment, problems } = parseExperiment(text, file);
-  if (!experiment) throw new UserError(`${file}:\n${problems.map((p) => `  ${p}`).join("\n")}`);
-  return experiment;
 }
 
 /**
@@ -267,28 +257,29 @@ export function checkAgainstCatalog(exp: Experiment, catalog: Catalog, problems 
     const bm = catalog.benchmarks.find((b) => b.id === t.benchmark);
     if (!bm) {
       const bad = catalog.errors.find((e) => e.id === t.benchmark);
-      problems.add(where, bad ? `the benchmark is not valid:\n    ${bad.problems.join("\n    ")}` : "no such benchmark", `${at}.benchmark`);
+      if (bad) problems.add(where, `the benchmark is not valid:\n    ${bad.problems.join("\n    ")}`, `${at}.benchmark`, "invalid-benchmark");
+      else problems.add(where, "no such benchmark", `${at}.benchmark`, "unknown-benchmark");
       continue;
     }
     const first = bm.steps[0].role;
     const later = [...new Set(bm.steps.map((s) => s.role).filter((r) => r !== first))];
     for (const role of Object.keys(t.roles)) {
-      if (role === first) problems.add(where, `roles.${role}: "${role}" is the first step's role, which the subjects fill`, `${at}.roles.${role}`);
-      else if (!later.includes(role)) problems.add(where, `roles.${role}: the benchmark has no such role (${later.length ? `its later roles: ${later.join(", ")}` : "it has one role"})`, `${at}.roles.${role}`);
+      if (role === first) problems.add(where, `roles.${role}: "${role}" is the first step's role, which the subjects fill`, `${at}.roles.${role}`, "role-mismatch");
+      else if (!later.includes(role)) problems.add(where, `roles.${role}: the benchmark has no such role (${later.length ? `its later roles: ${later.join(", ")}` : "it has one role"})`, `${at}.roles.${role}`, "role-mismatch");
     }
-    for (const role of later) if (!t.roles[role]?.length) problems.add(where, `role "${role}" needs a subject in roles`, `${at}.roles.${role}`);
+    for (const role of later) if (!t.roles[role]?.length) problems.add(where, `role "${role}" needs a subject in roles`, `${at}.roles.${role}`, "role-mismatch");
     if (t.sandbox === "docker") {
       const players = [
         ...t.subjects.map((s, k) => ({ s, path: `${at}.subjects[${k}].harness` })),
         ...Object.entries(t.roles).flatMap(([role, list]) => list.map((s, k) => ({ s, path: `${at}.roles.${role}[${k}].harness` }))),
       ];
       for (const { s, path: p } of players) {
-        if (!DOCKER_HARNESSES.includes(s.harness)) problems.add(where, `subject "${s.label}": sandbox docker supports harness ${DOCKER_HARNESSES.join(" and ")}, not ${s.harness}`, p);
+        if (!DOCKER_HARNESSES.includes(s.harness)) problems.add(where, `subject "${s.label}": sandbox docker supports harness ${DOCKER_HARNESSES.join(" and ")}, not ${s.harness}`, p, "docker-harness");
       }
     }
     if (t.judge_sandbox === "docker") {
       t.judges.forEach((j, k) => {
-        if (!DOCKER_HARNESSES.includes(j.harness)) problems.add(where, `judge "${j.label}": judge_sandbox docker supports harness ${DOCKER_HARNESSES.join(" and ")}, not ${j.harness}`, `${at}.judges[${k}].harness`);
+        if (!DOCKER_HARNESSES.includes(j.harness)) problems.add(where, `judge "${j.label}": judge_sandbox docker supports harness ${DOCKER_HARNESSES.join(" and ")}, not ${j.harness}`, `${at}.judges[${k}].harness`, "docker-harness");
       });
     }
   }
@@ -303,11 +294,11 @@ export function preflight(plans: RunPlan[], problems = new Problems()): string[]
   const docker = plans.filter((p) => p.sandbox === "docker" || p.judge_sandbox === "docker");
   if (docker.length && !dockerAvailable()) {
     const p = docker[0];
-    problems.add("", "Docker is needed (sandbox or judge_sandbox docker) but `docker info` fails", `tests[${p.test.index}].${p.sandbox === "docker" ? "sandbox" : "judge_sandbox"}`);
+    problems.add("", "Docker is needed (sandbox or judge_sandbox docker) but `docker info` fails", `tests[${p.test.index}].${p.sandbox === "docker" ? "sandbox" : "judge_sandbox"}`, "docker-down");
   } else if (docker.length) {
     for (const img of new Set(docker.map((p) => p.image))) {
       const p = docker.find((x) => x.image === img)!;
-      if (!imageExists(img)) problems.add("", `Docker image ${img} is missing${img.startsWith("bench-sandbox:") ? "; run `bench sandbox build`" : ""}`, `tests[${p.test.index}].image`);
+      if (!imageExists(img)) problems.add("", `Docker image ${img} is missing${img.startsWith("bench-sandbox:") ? "; run `bench sandbox build`" : ""}`, `tests[${p.test.index}].image`, "image-missing");
     }
   }
   // Each harness once, with the place of its first player.
@@ -325,7 +316,7 @@ export function preflight(plans: RunPlan[], problems = new Problems()): string[]
     t.judges.forEach((j, k) => add(j.harness, `tests[${t.index}].judges[${k}].harness`));
   }
   for (const [h, p] of harnesses) {
-    if (h !== "command" && !Bun.which(HARNESS_BINARY[h])) problems.add("", `harness ${h}: ${HARNESS_BINARY[h]} is not on PATH`, p);
+    if (h !== "command" && !Bun.which(HARNESS_BINARY[h])) problems.add("", `harness ${h}: ${HARNESS_BINARY[h]} is not on PATH`, p, "harness-missing");
   }
   return problems.list;
 }
@@ -380,7 +371,7 @@ export async function preflightWithProbes(plans: RunPlan[], problems = new Probl
     if (!r) return;
     const { s, image, who, path: at, field } = probes[i];
     const fallback = r.host_works ? `, or set ${field}: none to run it on this machine` : "";
-    problems.add("", `${who} (${s.harness}${s.model ? `, ${s.model}` : ""}) cannot run in the Docker sandbox (${image}): ${r.reason}. Fix: ${r.fix}${fallback}`, at);
+    problems.add("", `${who} (${s.harness}${s.model ? `, ${s.model}` : ""}) cannot run in the Docker sandbox (${image}): ${r.reason}. Fix: ${r.fix}${fallback}`, at, "model-unreachable-in-sandbox");
   });
   return problems.list;
 }
@@ -422,7 +413,7 @@ export function expandMatrix(exp: Experiment, catalog: Catalog, sel: Selectors, 
             subjects: st.role === first ? [subject] : (t.roles[st.role] ?? []).map((s) => withEnv(s, t.env)),
           })),
           sandbox: t.sandbox,
-          image: t.image ?? bm.image ?? DEFAULT_IMAGE,
+          image: t.image ?? bm.image ?? catalog.image ?? DEFAULT_IMAGE,
           judge_sandbox: judgeSandbox(t, opts.dockerOk),
           timeout_sec: Math.round(bm.timeout_sec * t.timeout_multiplier),
         });
@@ -430,4 +421,146 @@ export function expandMatrix(exp: Experiment, catalog: Catalog, sel: Selectors, 
     }
   }
   return plans;
+}
+
+const NO_SELECTORS: Selectors = { area: [], level: [], test: [], subject: [], tag: [] };
+/** Harnesses whose model listing is complete; claude and codex accept models bench does not list. */
+const LISTED_MODELS: readonly Harness[] = ["omp", "kiro"];
+
+/** Where the harness data comes from; tests pass stubs. */
+export interface HarnessData {
+  models: (h: Harness) => Promise<ModelList>;
+  agents: (h: Harness) => AgentEntry[];
+}
+
+export interface ValidateOptions {
+  selectors?: Selectors;
+  includeDisabled?: boolean;
+  /** Also run the Docker model probes (seconds). */
+  probe?: boolean;
+  dockerOk?: boolean;
+  harnessData?: HarnessData;
+}
+
+export interface Validated {
+  experiment: Experiment | null;
+  /** Every run of the matrix, disabled tests included, without selectors. */
+  plans: RunPlan[];
+  /** The runs that `bench run` would start with these selectors and options. */
+  selected: RunPlan[];
+  problems: Problems;
+}
+
+interface Place {
+  path: string;
+  test: number;
+  who: string;
+}
+
+/**
+ * Each subject, role player, and judge once (a default subject is one object across tests), with
+ * every place it plays.
+ */
+function players(exp: Experiment): Map<Subject, Place[]> {
+  const out = new Map<Subject, Place[]>();
+  const add = (s: Subject, place: Place) => out.set(s, [...(out.get(s) ?? []), place]);
+  for (const t of exp.tests) {
+    const at = `tests[${t.index}]`;
+    t.subjects.forEach((s, k) => add(s, { path: `${at}.subjects[${k}]`, test: t.index, who: `subject "${s.label}"` }));
+    for (const [role, list] of Object.entries(t.roles)) list.forEach((s, k) => add(s, { path: `${at}.roles.${role}[${k}]`, test: t.index, who: `${role} "${s.label}"` }));
+    t.judges.forEach((s, k) => add(s, { path: `${at}.judges[${k}]`, test: t.index, who: `judge "${s.label}"` }));
+  }
+  return out;
+}
+
+/**
+ * Models, thinking levels, and agents against what each harness offers. A player of a test that
+ * would run gets errors; one that plays only in tests that would not run gets warnings. A model
+ * listing that fails turns its model checks into warnings.
+ */
+export async function checkPlayers(exp: Experiment, running: Set<number>, problems: Problems, data: HarnessData = { models: listModels, agents: listAgents }): Promise<void> {
+  const lists = new Map<Harness, Promise<ModelList>>();
+  const modelsOf = (h: Harness) => {
+    if (!lists.has(h)) lists.set(h, data.models(h));
+    return lists.get(h)!;
+  };
+  for (const [s, places] of players(exp)) {
+    if (s.harness === "command") continue;
+    const place = places.find((p) => running.has(p.test)) ?? places[0];
+    const report = running.has(place.test) ? problems.add.bind(problems) : problems.warn.bind(problems);
+    const list = await modelsOf(s.harness);
+    const failed = list.error !== null && list.models.length === 0;
+    const model = s.model ? list.models.find((m) => m.id === s.model) : undefined;
+    if (s.model && LISTED_MODELS.includes(s.harness)) {
+      if (failed) problems.warn(place.path, `${place.who}: could not check model "${s.model}": ${list.error}`, `${place.path}.model`, "unknown-model");
+      else if (!model) report(place.path, `${place.who}: ${s.harness} does not list model "${s.model}"; \`bench models ${s.harness}\` lists them`, `${place.path}.model`, "unknown-model");
+    }
+    if (s.thinking && !(s.harness === "omp" && s.thinking === "off")) {
+      // A listed model's own levels; claude and codex give every model the same levels.
+      const levels = model ? model.thinking : LISTED_MODELS.includes(s.harness) ? null : [...new Set(list.models.flatMap((m) => m.thinking ?? []))];
+      if (levels?.length && !levels.includes(s.thinking)) {
+        report(place.path, `${place.who}: thinking "${s.thinking}" is not offered by ${s.model ?? s.harness} (${levels.join(", ")})`, `${place.path}.thinking`, "bad-thinking");
+      }
+    }
+    // omp agents and agent files resolve while parsing; named agents of the others are checked here.
+    const agent = s.agent;
+    if (agent && s.harness !== "omp" && !(s.harness === "claude" && agent.source)) {
+      if (!data.agents(s.harness).some((a) => a.id === agent.name)) {
+        report(place.path, `${place.who}: ${s.harness} has no agent "${agent.name}" installed; \`bench agents ${s.harness}\` lists them`, `${place.path}.agent`, "unknown-agent");
+      }
+    }
+  }
+}
+
+/**
+ * Every check `bench check`, `bench run`, and the UI's validate and launch make, in one place:
+ * the file, the benchmarks, the harnesses' models and agents, the selection, and the environment.
+ * Errors block a run; warnings do not.
+ */
+export async function validateExperiment(text: string, file: string, catalog: Catalog, opts: ValidateOptions = {}): Promise<Validated> {
+  const problems = new Problems();
+  const { experiment } = parseExperiment(text, file, problems);
+  if (!experiment) return { experiment: null, plans: [], selected: [], problems };
+  checkAgainstCatalog(experiment, catalog, problems);
+  const dockerOk = opts.dockerOk ?? dockerAvailable();
+  const sel = opts.selectors ?? NO_SELECTORS;
+  const includeDisabled = opts.includeDisabled === true;
+  const plans = expandMatrix(experiment, catalog, NO_SELECTORS, { includeDisabled: true, dockerOk });
+  const selected = expandMatrix(experiment, catalog, sel, { includeDisabled, dockerOk });
+  const running = new Set(selected.map((p) => p.test.index));
+  await checkPlayers(experiment, running, problems, opts.harnessData);
+  for (const t of experiment.tests) {
+    const bm = catalog.benchmarks.find((b) => b.id === t.benchmark);
+    if (bm && bm.rubric.length && t.judges.length === 0) {
+      problems.warn(`tests[${t.index}] (${t.benchmark})`, "has a rubric but no judges, so it gets no judge score", `tests[${t.index}].judges`, "no-judges");
+    }
+  }
+  if (selected.length === 0) {
+    const anySelector = Object.values(sel).some((l) => l.length);
+    const why = !anySelector && !includeDisabled && experiment.tests.every((t) => !t.enabled) ? "every test has enabled: false" : "the selectors match none of its runs";
+    problems.add("", `no runs to start: ${why}`, "tests", "no-runs");
+  } else if (opts.probe) await preflightWithProbes(selected, problems);
+  else preflight(selected, problems);
+  const hostJudged = new Map<string, number>();
+  for (const p of selected) if (p.test.judges.length && p.judge_sandbox === "none" && p.test.judge_sandbox === null) hostJudged.set(p.benchmark.id, p.test.index);
+  for (const [id, index] of hostJudged) {
+    problems.warn(
+      `tests[${index}] (${id})`,
+      "its judges run on this machine (Docker is unavailable or cannot run their harness): their prompt is blind, but a judge with shell tools could read the results folder",
+      `tests[${index}].judge_sandbox`,
+      "judge-on-host",
+    );
+  }
+  return { experiment, plans, selected, problems };
+}
+
+/**
+ * The revision of one validation: a hash of the experiment text, the selectors, and the run
+ * options. A launch must carry the revision of a validation of the same inputs.
+ */
+export function validationRevision(text: string, opts: { selectors?: Selectors; includeDisabled?: boolean; parallel?: number | null }): string {
+  const sel = opts.selectors ?? NO_SELECTORS;
+  const selectors = Object.fromEntries((Object.keys(NO_SELECTORS) as (keyof Selectors)[]).map((k) => [k, [...new Set(sel[k])].sort()]));
+  const input = JSON.stringify({ text, selectors, include_disabled: opts.includeDisabled === true, parallel: opts.parallel ?? null });
+  return createHash("sha256").update(input).digest("hex").slice(0, 20);
 }

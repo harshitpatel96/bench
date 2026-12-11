@@ -148,6 +148,17 @@ async function kiroModels(): Promise<ModelInfo[]> {
   return (doc.models ?? []).map((m) => model(String(m.model_id), String(m.model_name ?? m.model_id), { thinking: KIRO_EFFORT }));
 }
 
+/** omp's own default model (`modelRoles.default` in ~/.omp/agent/config.yml), or null. The model the user already runs omp with. */
+export function ompDefaultModel(): string | null {
+  try {
+    const doc = Bun.YAML.parse(fs.readFileSync(path.join(path.dirname(ompAgentsDir()), "config.yml"), "utf8")) as { modelRoles?: { default?: unknown } } | null;
+    const v = doc?.modelRoles?.default;
+    return typeof v === "string" && v.trim() ? v.trim().replace(/:[a-z]+$/, "") : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The models a harness offers, from its own listing where it has one. Cached for 10 minutes. */
 export async function listModels(harness: Harness): Promise<ModelList> {
   if (harness === "command") return { harness, models: [], error: null, cached: false };

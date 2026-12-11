@@ -1,0 +1,4 @@
+# The benchmarks root. bench finds it from any folder inside it, or from the folder above it.
+name: benchmarks
+results: experiment-runs   # experiment results, git-ignored
+experiments: experiments   # experiment files

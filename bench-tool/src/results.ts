@@ -1,8 +1,9 @@
-// Writes and reads experiment-runs/<experiment>/<YYYYMMDD-HHMMSS>/: the resolved experiment,
+// Writes and reads <results>/<experiment>/<YYYYMMDD-HHMMSS>/ (results: from bench.yaml): the resolved experiment,
 // summary.json, and runs/<benchmark>/<subject>/r<n>/run.json.
 import fs from "node:fs";
 import path from "node:path";
-import { UserError, runsRoot } from "./config";
+import { UserError } from "./config";
+import { runsRoot } from "./root";
 import type { Criterion, Experiment, RunPlan, RunRecord, RunStatus, Selectors, Subject, Test } from "./types";
 
 export function timestamp(d: Date): string {
@@ -10,7 +11,7 @@ export function timestamp(d: Date): string {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-/** Makes experiment-runs/<experiment>/<timestamp>/. A taken second moves on to the next free one. */
+/** Makes <results>/<experiment>/<timestamp>/. A taken second moves on to the next free one. */
 export function createResultsDir(experiment: string, now = new Date()): { dir: string; stamp: string } {
   const parent = path.join(runsRoot(), experiment);
   fs.mkdirSync(parent, { recursive: true });

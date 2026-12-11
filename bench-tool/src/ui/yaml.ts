@@ -1,6 +1,6 @@
 // The YAML side of the experiment sheet: a writer that turns the sheet's document into an
 // experiment file, and a locator that finds the line of a path such as `tests[2].benchmark`.
-import { type Obj, isObj } from "../catalog";
+import { type Obj, type Problem, isObj } from "../catalog";
 
 const WIDTH = 100;
 const TOP_ORDER = ["name", "description", "parallel", "repeats", "defaults", "tests"];
@@ -454,4 +454,22 @@ export function lineLocator(text: string): (path: string) => number | null {
     }
     return line;
   };
+}
+
+export interface LocatedProblem {
+  path: string;
+  message: string;
+  line: number | null;
+  severity: Problem["severity"];
+  code: string;
+}
+
+/** Each problem with the line of its path; a test's value that comes from `defaults` has the line of the default. */
+export function locateProblems(text: string, items: Problem[]): LocatedProblem[] {
+  const locate = lineLocator(text);
+  return items.map((p) => {
+    const inherited = /^tests\[\d+\]\.(.+)$/.exec(p.path);
+    const line = locate(p.path) ?? (inherited ? locate(`defaults.${inherited[1]}`) : null);
+    return { path: p.path, message: p.message, line, severity: p.severity, code: p.code };
+  });
 }

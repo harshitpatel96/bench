@@ -166,3 +166,50 @@ test("saving an experiment: create refuses to overwrite, invalid YAML is refused
   expect((await put({ path: "experiments/new.yaml", text: "name: new\nparalel: 1\n" })).status).toBe(200);
   expect(fs.readFileSync(path.join(root, "experiments", "new.yaml"), "utf8")).toBe("name: new\nparalel: 1\n");
 });
+
+test("the root: its name, folder, results and experiments folders, and README", async () => {
+  expect(await jsonOf<unknown>(await call("/api/root"))).toEqual({ name: "root", path: root, results: "experiment-runs", experiments: "experiments", readme: null });
+});
+
+describe("the run gate", () => {
+  const text = "name: gate\ndefaults:\n  subjects: [{ label: c, harness: command, command: [echo] }]\ntests:\n  - benchmark: coding/easy/x\n";
+  interface Validation {
+    problems: { path: string; message: string; line: number | null; severity: string; code: string }[];
+    errors: number;
+    warnings: number;
+    revision: string;
+  }
+  const validate = async (body: Record<string, unknown>) => jsonOf<Validation>(await call("/api/experiments/validate", { method: "POST", bench: true, body: { text, ...body } }));
+  const launch = (body: Record<string, unknown>) => call("/api/launch", { method: "POST", bench: true, body: { path: "experiments/gate.yaml", ...body } });
+
+  test("validate reports each problem's severity, code, and line, the counts, and a revision of its inputs", async () => {
+    const v = await validate({});
+    expect(v.problems).toContainEqual({ path: "tests[0].benchmark", message: "no such benchmark", line: 5, severity: "error", code: "unknown-benchmark" });
+    expect(v.errors).toBe(v.problems.filter((p) => p.severity === "error").length);
+    expect(v.warnings).toBe(v.problems.filter((p) => p.severity === "warning").length);
+    expect((await validate({})).revision).toBe(v.revision);
+    expect((await validate({ selectors: { subject: ["c"] } })).revision).not.toBe(v.revision);
+    expect((await validate({ parallel: 2 })).revision).not.toBe(v.revision);
+  });
+
+  test("launch refuses (409) without a revision, with a stale one, and with errors", async () => {
+    write(path.join(root, "experiments", "gate.yaml"), text);
+    const { revision } = await validate({});
+    const missing = await launch({});
+    expect(missing.status).toBe(409);
+    expect(await jsonOf<{ stale: boolean; revision: string }>(missing)).toMatchObject({ stale: true, revision });
+    expect((await launch({ revision: "0000" })).status).toBe(409);
+    // A revision from other selectors is stale for these.
+    expect((await launch({ revision: (await validate({ selectors: { subject: ["c"] } })).revision })).status).toBe(409);
+    const bad = await launch({ revision });
+    expect(bad.status).toBe(409);
+    const body = await jsonOf<{ stale: boolean; errors: number; problems: { code: string }[] }>(bad);
+    expect(body.stale).toBe(false);
+    expect(body.errors).toBeGreaterThan(0);
+    expect(body.problems.map((p) => p.code)).toContain("unknown-benchmark");
+    // The file changed after the validation: stale again.
+    write(path.join(root, "experiments", "gate.yaml"), `${text}# edited\n`);
+    expect(await jsonOf<{ stale: boolean }>(await launch({ revision }))).toMatchObject({ stale: true });
+    expect(fs.existsSync(path.join(root, "experiment-runs", "gate"))).toBe(false);
+  });
+});

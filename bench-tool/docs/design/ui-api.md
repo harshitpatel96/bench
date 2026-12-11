@@ -1,6 +1,8 @@
 # bench UI: architecture and API contract
 
-The UI is the approved design in [final-mockups/](final-mockups/) (screens, navigation, interaction rules in its README), built for real over `experiment-runs/`, `experiments/`, and the benchmark catalog. This file is the contract between the server and the web pages.
+The UI is the approved design in [final-mockups/](final-mockups/) (screens, navigation, interaction rules in its README), built for real over one benchmarks root: its results folder, its experiments folder, and its benchmark catalog. This file is the contract between the server and the web pages.
+
+The root is found once when `bench ui` starts, as for every command: `$BENCH_ROOT`, else the nearest folder at or above the working folder with `bench.yaml` (or with `benchmarks/bench.yaml`), else the parent of bench-tool. `bench.yaml` names the results and experiments folders (in this repo `experiment-runs/` and `experiments/`); below, `<results>/` and `<experiments>/` stand for them. Restart `bench ui` after editing `bench.yaml`.
 
 ## Shape
 
@@ -26,12 +28,16 @@ Matrix cells and drill-down links go to the single run. Where a cell holds sever
 
 - Bind `127.0.0.1` by default. Reject requests whose `Host` name is not `localhost`, `127.0.0.1`, or `[::1]` (blocks DNS rebinding). Any port is accepted, because port forwarders such as Tern and Herdr shift a taken local port.
 - Every non-GET request needs the header `X-Bench: 1` (blocks cross-site form posts). No login: do not expose the port.
-- Every path parameter is resolved and checked to stay inside its root (`experiment-runs/`, `experiments/`, the benchmark folder). No symlink escapes.
+- Every path parameter is resolved and checked to stay inside its root (`<results>/`, `<experiments>/`, the benchmark folder). No symlink escapes.
 - The server never returns anything from the scratch work folders, the agent prompt text (`agent_prompt`), or env values of subjects; env keys only.
 
 ## Endpoints
 
 All responses are JSON unless noted; errors are `{ "error": string }` with 4xx/5xx. Types refer to `src/types.ts` and `src/results.ts`.
+
+### Root
+
+`GET /api/root` → `{ name: string; path: string; results: string; experiments: string; readme: { title: string; sections: { heading: string; html: string }[] } | null }`. `name` is `bench.yaml`'s name (default: the folder name). `path` is the absolute root folder. `results` and `experiments` are folder names inside it. `readme` is the root's README.md split and rendered like a benchmark's, or null without one.
 
 ### Results
 
@@ -157,25 +163,62 @@ The markdown renderer is small and safe: headings, paragraphs, lists, bold/itali
 
 ### Experiments
 
-`GET /api/experiments` → `{ file: string /* experiments/x.yaml */; name: string | null; description: string | null; tests: number; mtime: string; last_run: string | null; problems: number }[]`.
+`GET /api/experiments` → `{ file: string /* <experiments>/x.yaml */; name: string | null; description: string | null; tests: number; mtime: string; last_run: string | null; problems: number /* errors */; warnings: number }[]`.
 
-`GET /api/experiments/file?path=experiments/x.yaml` → `{ path, text }`.
+`GET /api/experiments/file?path=<experiments>/x.yaml` → `{ path, text }`. Every experiment `path` in the API starts with the root's experiments folder name, as `GET /api/root` gives it.
 
-`POST /api/experiments/validate` body `{ text: string }` →
+`POST /api/experiments/validate` body `{ text: string; selectors?: Selectors; include_disabled?: boolean; parallel?: number }` →
 
 ```ts
 { doc: object | null;          // the raw YAML document as plain JSON, for the sheet view: what the file says, not the resolved values
   experiment: object | null;   // resolved (defaults applied), for showing inherited values
-  problems: { path: string; message: string; line: number | null }[]; // path like "tests[2].benchmark", "defaults.subjects[0].model"; line is 1-based in text
-  plan: { runs: number; per_test: { index: number; benchmark: string; enabled: boolean; runs: number }[] } | null;
+  problems: Problem[];
+  errors: number;              // problems with severity "error"; any error blocks a launch
+  warnings: number;            // problems with severity "warning"; they never block
+  revision: string;            // hash of (text, selectors, include_disabled, parallel); pass it to POST /api/launch
+  plan: { runs: number; per_test: { index: number; benchmark: string; enabled: boolean; runs: number }[] } | null; // the runs these selectors and include_disabled select
   estimate: { cost_usd: number | null;         // subject_cost_usd + judge_cost_usd
               subject_cost_usd: number | null; // the subjects' spend; null when no past run reported one
               judge_cost_usd: number | null;   // the judges' spend on those runs; null when no past run reported one
-              wall_ms: number | null; basis: number } | null; // from past runs of the same benchmark × subject label; basis = how many past runs it used
+              wall_ms: number | null; basis: number } | null; // over plan's runs, at the body's parallel (else the file's); basis = how many past runs it used
+}
+interface Selectors { area?: string[]; level?: string[]; test?: string[]; subject?: string[]; tag?: string[] }
+interface Problem {
+  path: string;                // like "tests[2].benchmark", "defaults.subjects[0].model"
+  message: string;
+  line: number | null;         // 1-based in text
+  severity: "error" | "warning";
+  code: string;                // stable; see below
 }
 ```
 
-Problems include the catalog checks (unknown benchmark, sandbox not supported by a harness, Docker down for `sandbox: docker`, a harness CLI not on PATH). `line` comes from a locator that walks the YAML text by indentation and key names; when a path cannot be found, `line` is null. An unknown key's `path` is the key's own path (`paralel`, `defaults.sandboxx`); invalid YAML has path `""`. A path under `tests[i]` whose value the test inherits from `defaults` gets the line of the `defaults` value.
+The server is the only authority on whether an experiment can run: `bench check`, `bench run`, validate, and launch all call the same `validateExperiment` (src/experiment.ts). `line` comes from a locator that walks the YAML text by indentation and key names; when a path cannot be found, `line` is null. An unknown key's `path` is the key's own path (`paralel`, `defaults.sandboxx`); invalid YAML has path `""`. A path under `tests[i]` whose value the test inherits from `defaults` gets the line of the `defaults` value. A subject that several tests inherit from `defaults` is reported once.
+
+| code | severity | when |
+|---|---|---|
+| `bad-yaml` | error | the text is not a YAML mapping |
+| `unknown-key` | error | a key the file format does not have |
+| `invalid` | error | any other bad value: type, range, id format, missing field |
+| `unknown-harness` | error | `harness` is not omp, claude, codex, kiro, or command |
+| `unknown-benchmark` / `invalid-benchmark` | error | no such benchmark / the benchmark folder has problems |
+| `unknown-model` | error | omp or kiro does not list the model (`bench models`); a warning when that listing fails. claude and codex accept models bench does not list, so they are not checked |
+| `bad-thinking` | error | the model does not offer that thinking level (claude and codex: the harness's levels; omp also accepts `off`) |
+| `unknown-agent` | error | the agent is not installed for its harness (`bench agents`), or the agent file cannot be read |
+| `role-mismatch` | error | a later role of the benchmark has no subject, or `roles` names an unknown role or the first step's role |
+| `unknown-label` | error | `roles` names a `{ label }` that is not a subject of the test |
+| `duplicate-label` | error | two subjects, judges, or role players of one test share a label, or two tests run one benchmark with one label |
+| `no-subjects` | error | a test without subjects |
+| `scoring-zero` | error | `scoring` weights sum to 0 |
+| `docker-harness` | error | `sandbox: docker` or `judge_sandbox: docker` with a harness Docker cannot run |
+| `no-runs` | error | the selectors and include_disabled select no run |
+| `docker-down` | error | a selected run needs Docker and `docker info` fails |
+| `image-missing` | error | a selected run's sandbox image is not on this machine |
+| `harness-missing` | error | a selected run's harness CLI is not on PATH |
+| `model-unreachable-in-sandbox` | error | the Docker probe: the harness in the sandbox image cannot reach the model |
+| `no-judges` | warning | the benchmark has a rubric but the test has no judges |
+| `judge-on-host` | warning | judges run on this machine, so they are not blind to the results folder |
+
+Model, thinking, and agent problems are errors for a player in a test that would run and warnings for one that plays only in tests that would not (disabled or not selected). The environment checks (Docker, images, harness CLIs, probes) cover the selected runs only.
 
 `POST /api/experiments/render` body `{ doc: object }` → `{ text: string }`: YAML from the sheet's document. Key order: name, description, parallel, repeats, defaults (subjects, judges, then the rest), tests. Flow style `{ … }` for subjects and judges that fit in 100 columns. Comments in the previous text are not kept; the sheet says so.
 
@@ -183,7 +226,14 @@ Problems include the catalog checks (unknown benchmark, sandbox not supported by
 
 ### Launch
 
-`POST /api/launch` body `{ path: "experiments/x.yaml", selectors: { area?: string[]; level?: string[]; test?: string[]; subject?: string[]; tag?: string[] }, parallel?: number, include_disabled?: boolean }` → `{ ref, pid }`. Starts `bench run` detached with stdout/stderr to `experiment-runs/<exp>/<ts>/bench.log`. The run writes its `pid` into `summary.json`. Refuses when validation has problems: 422 with `{ error, problems }` (problems as in validate).
+`POST /api/launch` body `{ path: "<experiments>/x.yaml", revision: string, selectors?: Selectors, parallel?: number, include_disabled?: boolean }` → `{ ref, pid }`. Starts `bench run` detached, in the root with `BENCH_ROOT` set to it, with stdout/stderr to `<results>/<exp>/<ts>/bench.log`. The run writes its `pid` into `summary.json`.
+
+The gate: the server reads the saved file, validates it again with the body's selectors and options, and computes their revision. It refuses with 409 `{ error, stale, revision, problems, errors, warnings }` (`revision` is the fresh one, `problems` the fresh validation's) when:
+
+- `revision` is missing, or differs from the fresh one (`stale: true`): the file, the selectors, or the options changed since the client validated. Save, validate the saved text with the same inputs, then launch with that revision.
+- the fresh validation has errors (`stale: false`), even when the revision matches.
+
+Warnings never block. The client never decides on its own that a launch is allowed; `bench run` re-validates as well.
 
 `POST /api/launch/cancel` body `{ ref }` → `{ ok: true }`: SIGINT to the run's pid (the CLI already cancels cleanly on SIGINT).
 
