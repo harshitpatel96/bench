@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isObj } from "../catalog";
 import { JUDGE_TIMEOUT_SEC } from "../config";
-import { type Mean, type ResultEntry, type Summary, type SummaryRun, loadRunRecord, mean } from "../results";
+import { type Mean, type ResultDir, type ResultEntry, type Summary, type SummaryRun, loadRunRecord, loadSummary, mean } from "../results";
 import type { Benchmark, Harness, RunRecord, RunStatus, Scoring, Subject } from "../types";
 
 export type ResultStatus = Summary["status"] | "interrupted";
@@ -178,7 +178,7 @@ export function isBenchRun(pid: number): boolean {
 }
 
 /** The summary's status, or `interrupted` when it says running but its `bench run` process is gone. */
-export function resultStatus(s: Summary, alive: (pid: number) => boolean = isBenchRun): ResultStatus {
+export function resultStatus(s: Pick<Summary, "status" | "pid">, alive: (pid: number) => boolean = isBenchRun): ResultStatus {
   if (s.status !== "running") return s.status;
   return typeof s.pid === "number" && !alive(s.pid) ? "interrupted" : "running";
 }
@@ -222,6 +222,76 @@ export function subjectInfoOf(tests: ResolvedTest[], records: Iterable<RunRecord
   }
   for (const rec of records) out[rec.subject] ??= subjectInfo(rec.subject_info);
   return out;
+}
+
+/** One results folder's list row as of its summary.json's mtime and size; status, wall time, and prev are computed per request. */
+interface CachedRow {
+  mtime: number;
+  size: number;
+  row: ResultRow;
+  summary: Pick<Summary, "status" | "pid">;
+}
+
+const rowCache = new Map<string, CachedRow>();
+
+/** The run.json files of a summary's started runs, read without filling the run.json cache. */
+function freshRecords(dir: string, runs: SummaryRun[]): Map<string, RunRecord> {
+  const out = new Map<string, RunRecord>();
+  for (const r of runs) {
+    const rec = r.status === "queued" ? null : loadRunRecord(dir, r.key);
+    if (rec) out.set(r.key, rec);
+  }
+  return out;
+}
+
+/**
+ * The list rows of `dirs` (as resultDirs gives them, newest first). Each folder's row is read
+ * from its summary.json, run.json files, and experiment.yaml once, then kept while summary.json
+ * keeps its mtime and size; bench run rewrites summary.json whenever a run starts or finishes.
+ * Rows of folders under `resultsRoot` that are gone are dropped. A repeat list reads only the
+ * folder entries and one stat per folder.
+ */
+export function resultRows(dirs: ResultDir[], resultsRoot: string, alive: (pid: number) => boolean = isBenchRun, now = Date.now()): ResultRow[] {
+  const seen = new Set<string>();
+  const rows: ResultRow[] = [];
+  for (const d of dirs) {
+    const file = path.join(d.dir, "summary.json");
+    const st = fs.statSync(file, { throwIfNoEntry: false });
+    if (!st) continue;
+    seen.add(file);
+    let hit = rowCache.get(file);
+    if (!hit || hit.mtime !== st.mtimeMs || hit.size !== st.size) {
+      let s: Summary;
+      try {
+        s = loadSummary(d.dir);
+      } catch {
+        // A summary that cannot be read is left out of the list.
+        rowCache.delete(file);
+        continue;
+      }
+      const records = freshRecords(d.dir, s.runs);
+      const row = resultRow({ ...d, summary: s }, [], resultStatus(s, () => true), subjectInfoOf(loadResolvedTests(d.dir), records.values()), records, now);
+      hit = { mtime: st.mtimeMs, size: st.size, row, summary: { status: s.status, pid: s.pid } };
+      rowCache.set(file, hit);
+    }
+    const status = resultStatus(hit.summary, alive);
+    const r = hit.row;
+    rows.push({ ...r, status, wall_ms: r.finished_at ? r.wall_ms : status === "running" ? now - Date.parse(r.started_at) : null, prev: null });
+  }
+  const prefix = resultsRoot + path.sep;
+  for (const file of rowCache.keys()) if (file.startsWith(prefix) && !seen.has(file)) rowCache.delete(file);
+  // Oldest first: the row seen last of the same experiment is its prev.
+  const last = new Map<string, ResultRow>();
+  for (const row of [...rows].reverse()) {
+    row.prev = last.get(row.experiment)?.ref ?? null;
+    last.set(row.experiment, row);
+  }
+  return rows;
+}
+
+/** How many list rows are cached; for tests. */
+export function cachedRowCount(): number {
+  return rowCache.size;
 }
 
 export function resultRow(

@@ -1,13 +1,16 @@
 // The client router and page lifecycle: one page module per screen, timers that stop when the
 // page is left, the theme switcher, and the screenshot hooks of the mockups (?goto=<id>, ?demo=tooltip).
+// "/" is the Projects page; every other screen lives under /p/<id>/ (project.js holds the id).
 import { ApiError } from "./api.js";
 import { defTip } from "./glossary.js";
-import { getRoot } from "./root.js";
+import { getProjects, getRoot } from "./root.js";
 import { esc, resetColors } from "./format.js";
 import { tabs } from "./parts.js";
-import { activeTheme, loadTheme, setTheme, t, themeChoices } from "./theme.js";
+import { inHref, projectId, setProject } from "./project.js";
+import { activeTheme, loadTheme, setTheme, t, tf, themeChoices } from "./theme.js";
 import { hideTooltip, installTooltip, pinTooltip } from "./tooltip.js";
 
+/** Screens inside a project, matched against the address after /p/<id>. */
 const ROUTES = [
   { re: /^\/$/, page: "home", nav: "home" },
   { re: /^\/e\/([^/]+)\/([^/]+)\/r\/(.+)$/, page: "run", nav: "home", keys: ["exp", "ts", "key"] },
@@ -16,18 +19,33 @@ const ROUTES = [
   { re: /^\/b\/([^/]+)\/([^/]+)\/([^/]+)\/?$/, page: "benchmark", nav: "home", keys: ["area", "level", "id"] },
   { re: /^\/run\/?$/, page: "runner", nav: "run" },
 ];
+/** Where the switcher keeps you: the same screen type when every project has it, else the project's home. */
+const SWITCH_TO = { home: "/", compare: "/compare", runner: "/run" };
 
 const main = document.getElementById("main");
 let current = null; // { cleanups: [], guard: () => string|null }
 let seq = 0;
+let shown = null; // the route on screen
 
+/** The route of an address: the Projects page at "/", a project screen under /p/<id>/, else null. Sets the project. */
 function match(pathname) {
+  if (pathname === "/") {
+    setProject(null);
+    return { page: "projects", nav: "projects", params: {} };
+  }
+  const pm = /^\/p\/([^/]+)(\/.*)?$/.exec(pathname);
+  setProject(pm ? decodeURIComponent(pm[1]) : null);
+  if (!pm) return null;
+  const rest = pm[2] ?? "/";
   for (const r of ROUTES) {
-    const m = r.re.exec(pathname);
+    const m = r.re.exec(rest);
     if (m) return { ...r, params: Object.fromEntries((r.keys ?? []).map((k, i) => [k, decodeURIComponent(m[i + 1])])) };
   }
   return null;
 }
+
+/** Back from an error: the project's home inside a project, else the Projects page. */
+const backLink = () => (projectId() ? `<a href="${esc(inHref("/"))}">${esc(t("phrase.backProject", "Back to the project"))}</a>` : `<a href="/">${esc(t("phrase.backProjects", "Back to the projects"))}</a>`);
 
 function leave() {
   if (!current) return;
@@ -48,7 +66,7 @@ function patch(html) {
 
 function showError(e) {
   const msg = e instanceof ApiError ? `${e.message}` : `${e?.message ?? e}`;
-  main.innerHTML = `<div class="kicker">Error</div><h1>That page could not be drawn</h1><div class="errbox"><b>✗</b> ${esc(msg)}</div><p class="small"><a href="/">Back to the experiments</a></p>`;
+  main.innerHTML = `<div class="kicker">Error</div><h1>That page could not be drawn</h1><div class="errbox"><b>✗</b> ${esc(msg)}</div><p class="small">${backLink()}</p>`;
   if (!(e instanceof ApiError)) console.error(e);
 }
 
@@ -64,6 +82,7 @@ function afterRender(url) {
 async function route(push) {
   const url = new URL(location.href);
   const r = match(url.pathname);
+  shown = r;
   leave();
   hideTooltip();
   resetColors();
@@ -71,10 +90,10 @@ async function route(push) {
   const my = ++seq;
   const state = { cleanups: [], guard: null, redraw: null };
   current = state;
-  for (const a of document.querySelectorAll(".masthead nav a")) a.classList.toggle("active", r?.nav === a.dataset.nav);
+  applyShell();
   if (!r) {
     document.title = "bench — not found";
-    main.innerHTML = `<div class="kicker">Not found</div><h1>No page at ${esc(url.pathname)}</h1><p class="small" style="margin-top:12px"><a href="/">Back to the experiments</a></p>`;
+    main.innerHTML = `<div class="kicker">Not found</div><h1>No page at ${esc(url.pathname)}</h1><p class="small" style="margin-top:12px">${backLink()}</p>`;
     return;
   }
   if (!push) main.innerHTML = '<div class="loading">Loading…</div>';
@@ -112,6 +131,14 @@ async function route(push) {
     error: showError,
   };
   try {
+    // A project screen needs a listed project whose folder is ok; else say so, without asking its API.
+    const id = projectId();
+    if (id) {
+      const { projects } = await getProjects();
+      if (current !== state) return;
+      const p = projects.find((x) => x.id === id);
+      if (!p || p.status !== "ok") return notProject(id, p);
+    }
     // Pages load on first visit (the route picks the module), so the shell stays small without a build step.
     const mod = await import(`./pages/${r.page}.js`);
     if (current !== state) return;
@@ -120,6 +147,15 @@ async function route(push) {
   } catch (e) {
     if (current === state) showError(e);
   }
+}
+
+/** The page for an id not on the list, or a listed project whose folder is missing or invalid. */
+function notProject(id, p) {
+  document.title = `bench — ${id}`;
+  const title = p ? tf("phrase.projectBroken", "Project “{id}” is {status}", { id: p.name, status: t(`projects.status.${p.status}`, p.status) }) : tf("phrase.noProject", "No project “{id}”", { id });
+  const msg = p ? `${esc(p.problem)}<br><span class="mono small">${esc(p.path)}</span>` : esc(t("phrase.noProjectWhy", "This id is not on the project list. It may have been removed, or the address is mistyped."));
+  const fix = p ? esc(t("phrase.projectFix", "Restore the folder (or its bench.yaml), or remove the project from the list on the Projects page.")) : "";
+  main.innerHTML = `<div class="kicker">${esc(t("projects.kicker", "bench"))}</div><h1>${esc(title)}</h1><div class="errbox"><b>✗</b> ${msg}</div>${fix ? `<p class="small">${fix}</p>` : ""}<p class="small"><a href="/">${esc(t("phrase.backProjects", "Back to the projects"))}</a></p>`;
 }
 
 /** Client navigation to a same-origin path. */
@@ -182,21 +218,61 @@ function applyWords() {
   pick.closest(".themer").hidden = themeChoices().length < 2;
 }
 
-/** The project root in the masthead (its name; the path on hover) and the results folder in the footer. */
-async function applyRoot() {
-  const r = await getRoot();
-  if (!r) return;
-  const el = document.getElementById("root");
-  el.textContent = r.name;
-  el.className = "root has-def";
-  el.setAttribute("data-tip", `${defTip("root", t("masthead.root", "Project root"))}<br><span class="mono small">${esc(r.path)}</span>`);
-  document.getElementById("foot-root").textContent = `bench — ${r.name}/${r.results}/`;
+/**
+ * The masthead for the route on screen. In a project: its nav links (prefixed), the root badge (the
+ * name; the path on hover), the project switcher, and the results folder in the footer. On the
+ * Projects page: only the Projects link.
+ */
+function applyShell() {
+  const id = projectId();
+  for (const a of document.querySelectorAll(".masthead nav a")) {
+    a.classList.toggle("active", shown?.nav === a.dataset.nav);
+    if (a.dataset.to) {
+      a.hidden = !id;
+      a.setAttribute("href", inHref(a.dataset.to));
+    }
+  }
+  const badge = document.getElementById("root");
+  const pick = document.getElementById("proj-pick");
+  const foot = document.getElementById("foot-root");
+  if (!id) {
+    badge.textContent = "";
+    badge.removeAttribute("data-tip");
+    pick.closest(".projpick").hidden = true;
+    foot.textContent = "bench — projects";
+    return;
+  }
+  badge.textContent = "";
+  foot.textContent = "bench";
+  getProjects().then(({ projects }) => {
+    if (projectId() !== id) return;
+    pick.innerHTML = projects.map((p) => `<option value="${esc(p.id)}"${p.id === id ? " selected" : ""}>${esc(p.name)}</option>`).join("");
+    pick.closest(".projpick").hidden = projects.length < 2;
+    // Only a project whose folder is ok has a root to read.
+    if (projects.find((p) => p.id === id)?.status !== "ok") return;
+    getRoot().then((r) => {
+      if (projectId() !== id || !r) return;
+      badge.textContent = r.name;
+      badge.className = "root has-def";
+      badge.setAttribute("data-tip", `${defTip("root", t("masthead.root", "Project root"))}<br><span class="mono small">${esc(r.path)}</span>`);
+      foot.textContent = `bench — ${r.name}/${r.results}/`;
+    });
+  }, () => {
+    pick.closest(".projpick").hidden = true;
+  });
 }
+
+document.getElementById("proj-pick").addEventListener("change", (e) => {
+  const to = SWITCH_TO[shown?.page] ?? "/";
+  navigate(`/p/${encodeURIComponent(e.target.value)}${to}`);
+  // A navigation the page's guard refused leaves the old project on screen.
+  if (e.target.value !== projectId()) e.target.value = projectId();
+});
 
 document.getElementById("theme-pick").addEventListener("change", async (e) => {
   await setTheme(e.target.value);
   applyWords();
-  applyRoot();
+  applyShell();
   hideTooltip();
   resetColors();
   if (current?.redraw) current.redraw();
@@ -206,5 +282,4 @@ document.getElementById("theme-pick").addEventListener("change", async (e) => {
 installTooltip();
 await loadTheme();
 applyWords();
-applyRoot();
 route(false);

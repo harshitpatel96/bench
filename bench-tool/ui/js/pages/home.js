@@ -6,6 +6,7 @@ import { costStat, details, empty, eta, fig, header, progress, statline } from "
 import { defTh } from "../glossary.js";
 import { getRoot } from "../root.js";
 import { slot, t, tf } from "../theme.js";
+import { base } from "../project.js";
 
 const DAY = 86_400_000;
 const SETTLED = ["done", "cancelled"];
@@ -35,15 +36,15 @@ function firstSteps({ root, exps, bms }) {
   const results = `${root?.results ?? "experiment-runs"}/`;
   const exp = exps[0] ?? null;
   const bm = bms[0] ?? null;
-  const open = exp ? html`<a href="/run?file=${encodeURIComponent(exp.file)}">${exp.name ?? exp.file}</a>` : null;
+  const open = exp ? html`<a href="${base()}/run?file=${encodeURIComponent(exp.file)}">${exp.name ?? exp.file}</a>` : null;
   const readme = root?.readme;
   const steps = html`<ol class="steps">
-<li><b class="h">${exp ? html`Open ${open} in Run` : html`<a href="/run">Start an experiment in Run</a>`}</b>${exp ? html`<span class="mono small">${exp.file}</span> · ${exp.description || "the example experiment"} · ${count(exp.tests, "test")}. ` : "There is no experiment file yet; Run starts one from a template. "}Its sheet shows the subjects, the judges, and the tests; the source tab shows the YAML.</li>
-<li><b class="h">Check it</b>Run checks the file and your selection on the server as you edit: errors show on their field and their YAML line, and Run stays off until there are none. Warnings do not hold the run. From a shell, <span class="mono">bench validate</span> proves the benchmarks${bm ? html`, such as <a class="bm" href="/b/${bm.id}">${bm.id}</a>` : ""}, against their reference solutions.</li>
+<li><b class="h">${exp ? html`Open ${open} in Run` : html`<a href="${base()}/run">Start an experiment in Run</a>`}</b>${exp ? html`<span class="mono small">${exp.file}</span> · ${exp.description || "the example experiment"} · ${count(exp.tests, "test")}. ` : "There is no experiment file yet; Run starts one from a template. "}Its sheet shows the subjects, the judges, and the tests; the source tab shows the YAML.</li>
+<li><b class="h">Check it</b>Run checks the file and your selection on the server as you edit: errors show on their field and their YAML line, and Run stays off until there are none. Warnings do not hold the run. From a shell, <span class="mono">bench validate</span> proves the benchmarks${bm ? html`, such as <a class="bm" href="${base()}/b/${bm.id}">${bm.id}</a>` : ""}, against their reference solutions.</li>
 <li><b class="h">Run it</b>Press Run in the Execute rail${exp ? html`, or <span class="mono">bench run ${exp.file}</span> in a shell` : ""}. Progress shows on the Run page; this page fills with the scores once the first run writes <span class="mono">${results}summary.json</span>.</li>
 </ol>`;
   const name = root?.name ?? "this project";
-  return html`${header({ kicker: t("home.kicker", "Experiments"), title: tf("home.startTitle", "Get started in {root}", { root: name }), meta: root ? html`<span class="mono">${root.path}</span> · ${count(exps.length, "experiment file")} · ${count(bms.length, "benchmark")} · nothing run yet` : null, takeaway: exp ? html`Nothing has run yet: <a href="/run?file=${encodeURIComponent(exp.file)}">open the example experiment and run it →</a>` : html`Nothing has run yet: <a href="/run">compose an experiment and run it →</a>` })}
+  return html`${header({ kicker: t("home.kicker", "Experiments"), title: tf("home.startTitle", "Get started in {root}", { root: name }), meta: root ? html`<span class="mono">${root.path}</span> · ${count(exps.length, "experiment file")} · ${count(bms.length, "benchmark")} · nothing run yet` : null, takeaway: exp ? html`Nothing has run yet: <a href="${base()}/run?file=${encodeURIComponent(exp.file)}">open the example experiment and run it →</a>` : html`Nothing has run yet: <a href="${base()}/run">compose an experiment and run it →</a>` })}
 <div class="grid" style="margin-top:26px">
 ${fig({ title: t("home.next", "What to do next"), span: readme ? 6 : 12, body: steps })}
 ${readme ? fig({ title: readme.title || "README.md", sub: html`<span class="mono">${name}/README.md</span>`, span: 6, body: html`<div class="what">${readme.sections.map((s) => html`<div class="blk" style="grid-column:span 2">${s.heading ? html`<span class="k">${s.heading}</span>` : ""}${raw(s.html)}</div>`)}</div>` }) : ""}
@@ -127,11 +128,11 @@ function page(rows, featured, info) {
         ? "Every subject is flat within a point across these runs."
         : html`<b>${top.label}</b> moved most: a ${num(top.swing)}-point swing over ${count(season.length, "run")}, ${signed(top.net)} from first to last.`;
     figs = html`<div class="grid">
-${fig({ no: 1, title: tf("home.fig1", "{exp}, {date} — final score by subject", { exp: featured.experiment, date: shortDate(featured.timestamp) }), sub: html`${t("home.fig1.sub", "Bar = latest run")}${prev ? html` · ${tf("exp.fig1.tick", "black tick = {date} run", { date: shortDate(prev.timestamp) })}` : ""} · ${t("phrase.hoverBar", "hover a bar for the model")}`, span: 7, body: lb, cap: html`${best ? html`<b>${best.label} ${num(best.score)}</b> ${subjects.length > 1 ? t("phrase.topsBoard", "tops the board") : t("phrase.onlySubject", "is the only subject")}${featured.status === "running" ? ` ${t("phrase.soFar", "so far")}` : ""}. ` : ""}<a href="/e/${featured.ref}">${t("home.openRun", "Open the run →")}</a>` })}
+${fig({ no: 1, title: tf("home.fig1", "{exp}, {date} — final score by subject", { exp: featured.experiment, date: shortDate(featured.timestamp) }), sub: html`${t("home.fig1.sub", "Bar = latest run")}${prev ? html` · ${tf("exp.fig1.tick", "black tick = {date} run", { date: shortDate(prev.timestamp) })}` : ""} · ${t("phrase.hoverBar", "hover a bar for the model")}`, span: 7, body: lb, cap: html`${best ? html`<b>${best.label} ${num(best.score)}</b> ${subjects.length > 1 ? t("phrase.topsBoard", "tops the board") : t("phrase.onlySubject", "is the only subject")}${featured.status === "running" ? ` ${t("phrase.soFar", "so far")}` : ""}. ` : ""}<a href="${base()}/e/${featured.ref}">${t("home.openRun", "Open the run →")}</a>` })}
 ${fig({ no: 2, title: t("home.fig2", "The season — mean score across runs"), sub: html`${featured.experiment}, ${count(season.length, "run")}, per subject · ${t("phrase.hoverPoint", "hover a point for the model")}`, span: 5, body: slope(cols, series, { width: 470, height: 272 }), cap: seasonCap })}
 </div>`;
   } else {
-    figs = empty(html`No run has a score yet${lv ? html` — <a href="/e/${lv.ref}">watch the live run →</a>` : ""}.`);
+    figs = empty(html`No run has a score yet${lv ? html` — <a href="${base()}/e/${lv.ref}">watch the live run →</a>` : ""}.`);
   }
 
   return html`${header({ kicker, title: t("home.title", "Latest results"), takeaway })}${stats}${figs}
@@ -151,7 +152,7 @@ function record(rows) {
     else score = html`<span class="small">${r.status === "cancelled" ? t("status.cancelled", "cancelled") : t("phrase.noScoreShort", "no score")}</span>${failed}`;
     const wall = r.status === "running" ? html`began ${hhmm(r.started_at)}` : duration(r.wall_ms);
     const d = stampDate(r.timestamp);
-    return html`<tr><td style="white-space:nowrap"><a href="/e/${r.ref}"><b>${r.experiment}</b></a><span class="small" title="${d ? d.toString() : ""}"> /${r.timestamp}</span></td>
+    return html`<tr><td style="white-space:nowrap"><a href="${base()}/e/${r.ref}"><b>${r.experiment}</b></a><span class="small" title="${d ? d.toString() : ""}"> /${r.timestamp}</span></td>
 <td class="small">${r.benchmarks} bm × ${r.subjects.length} subj × ${r.repeats}</td>
 <td>${score}</td>
 <td style="white-space:nowrap">${best ? html`${swatch(best.label, r.subject_info?.[best.label], `best of this run: ${num(best.score)}`)}${best.label} <b>${num(best.score)}</b>` : "—"}</td>

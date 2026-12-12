@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { TOOL_DIR, UserError } from "../config";
+import { readProjects } from "../projects";
 import { HttpError, handleApi, json, realInside } from "./api";
 
 const MIME: Record<string, string> = {
@@ -27,9 +28,10 @@ const MIME: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-function fileResponse(file: string): Response {
+function fileResponse(file: string, status = 200): Response {
   const ext = path.extname(file).toLowerCase();
   return new Response(Bun.file(file), {
+    status,
     headers: {
       "content-type": MIME[ext] ?? "application/octet-stream",
       // The app has no build step and no hashed names: html, js, and css revalidate on every load.
@@ -43,7 +45,11 @@ function notFound(message: string, status = 404): Response {
   return new Response(`${message}\n`, { status, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
 }
 
-/** A file of ui/ by its URL path; index.html for a path without an extension (a client route). */
+/**
+ * A file of ui/ by its URL path, at its own address only. `/` (the Projects page) and every
+ * `/p/<id>/...` page get index.html; an id that is not listed gets it with status 404, so the
+ * app can say so. Any other path that is not a file is a 404.
+ */
 function serveStatic(uiDir: string, pathname: string): Response {
   let rel: string;
   try {
@@ -54,18 +60,21 @@ function serveStatic(uiDir: string, pathname: string): Response {
   if (rel.includes("\0") || rel.includes("\\")) return notFound("bad path", 400);
   rel = path.posix.normalize(rel).replace(/^\/+/, "");
   if (rel.split("/").some((p) => p.startsWith("."))) return notFound(`not found: /${rel}`);
-  if (rel) {
-    let file: string | null = null;
-    try {
-      file = realInside(uiDir, path.join(uiDir, rel));
-    } catch (e) {
-      if (!(e instanceof HttpError) || e.status !== 404) return notFound("the path leaves ui/", 403);
-    }
-    if (file && fs.statSync(file).isFile()) return fileResponse(file);
-    if (path.posix.extname(rel)) return notFound(`not found: /${rel}`);
+  const page = /^p\/([^/]+)(?:\/|$)/.exec(rel);
+  if (rel === "" || page) {
+    const index = path.join(uiDir, "index.html");
+    if (!fs.existsSync(index)) return notFound(`${index} is missing`);
+    const known = !page || readProjects().some((p) => p.id === page[1]);
+    return fileResponse(index, known ? 200 : 404);
   }
-  const index = path.join(uiDir, "index.html");
-  return fs.existsSync(index) ? fileResponse(index) : notFound(`${index} is missing`);
+  let file: string | null = null;
+  try {
+    file = realInside(uiDir, path.join(uiDir, rel));
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status !== 404) return notFound("the path leaves ui/", 403);
+  }
+  if (file && fs.statSync(file).isFile()) return fileResponse(file);
+  return notFound(`not found: /${rel}`);
 }
 
 /** The request handler, apart from the socket, so that tests can call it with a Request. */

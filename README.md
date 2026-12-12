@@ -124,4 +124,6 @@ bench show <run>                                        # scores and charts in t
 bench compare <run> <run> ...
 ```
 
-Results go to `experiment-runs/<experiment>/<timestamp>/` (the `results` folder of `bench.yaml`). Add `--json` to any read command for output that an agent can parse or chart. `bench ui` shows the same results in a browser and can edit and start experiments.
+Results go to `experiment-runs/<experiment>/<timestamp>/` (the `results` folder of `bench.yaml`). Add `--json` to any read command for output that an agent can parse or chart.
+
+One bench UI serves every project on this machine at http://127.0.0.1:7420/: a Projects page, and each project's runs, benchmarks, and experiment editor under `/p/<id>/`. Run `bench ui` to open it (it starts the `bench service` when that is installed, else it serves in the terminal). `bench init` lists a new root there; `bench projects add` lists an existing one, such as this repo. See [bench-tool/README.md](bench-tool/README.md#web-ui).

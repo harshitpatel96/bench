@@ -252,6 +252,13 @@ pre.code .add{color:var(--pos)}pre.code .del{color:var(--accent)}pre.code .hunk{
 .bt td.warnc,.bt td.warnc .mono{color:var(--warn)}
 .masthead .root{font:11px var(--font-mono);color:var(--muted);border:1px solid var(--link-rule);padding:1px 7px;border-radius:var(--radius)}
 .masthead .root:empty{display:none}
+.masthead .projpick select{font:11px var(--font-mono);color:var(--ink);background:transparent;border:none;border-bottom:1px solid var(--link-rule);padding:0 2px 1px;cursor:pointer;max-width:220px}
+.masthead .projpick select option{color:var(--ink);background:var(--card)}
+.masthead nav a[hidden]{display:none}
+.bt.projects .path{display:inline-block;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.filelist{margin:6px 0 10px;padding-left:20px;columns:2;column-gap:28px}
+.check{display:inline-flex;gap:8px;align-items:center;cursor:pointer}
+#addprev{min-height:22px}
 .steps{counter-reset:st;margin:6px 0 0;padding:0;list-style:none}
 .steps li{counter-increment:st;position:relative;padding:0 0 18px 40px}
 .steps li::before{content:counter(st);position:absolute;left:0;top:-2px;width:26px;height:26px;border-radius:50%;border:2px solid var(--accent);color:var(--accent);font:700 13px/22px var(--font-sans);text-align:center}

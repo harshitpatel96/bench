@@ -5,9 +5,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { benchmarkSelected, copyTree, loadCatalog, matchesAny } from "./catalog";
 import { UserError, workRoot } from "./config";
-import { listAgents, listHarnesses, listModels, ompDefaultModel } from "./discover";
+import { listAgents, listHarnesses, listModels } from "./discover";
 import { type Validated, validateExperiment } from "./experiment";
-import { MODEL_PLACEHOLDER, initDir, initRoot } from "./init";
+import { MODEL_PLACEHOLDER, defaultInitName, exampleModel, initDir, initRoot } from "./init";
+import { addProject, expandHome, listedAt, projectStatus, projectsFile, readProjects, removeProject, rootAt } from "./projects";
 import {
   type Summary,
   buildSummary,
@@ -20,12 +21,15 @@ import {
   writeJson,
   writeResolvedExperiment,
 } from "./results";
+import { type RootConfig, readRootConfig, rootConfig } from "./root";
 import { newRecord, runQueue } from "./runner";
 import { type Place, buildImages, dockerAvailable } from "./sandbox";
+import { SERVICE_ACTIONS, SERVICE_PORT, type ServiceAction, runService, serviceInstalled } from "./service";
 import { type Benchmark, HARNESSES, type Harness, type RunPlan, type RunRecord, type RunStatus, type Selectors } from "./types";
 import { bar, barChart, bold, dim, fmtDelta, fmtDuration, fmtScore, header, heatMap, plural, runsNote, section, table } from "./tui";
 import { startUiServer } from "./ui/server";
 import { type LocatedProblem, locateProblems } from "./ui/yaml";
+import { NOT_LISTED_HINT, probeUi, uiAddress, waitForUi } from "./uiclient";
 import { captureDiff, installHidden, prepareWorkFolder, runChecks } from "./workspace";
 
 class UsageError extends UserError {}
@@ -42,8 +46,12 @@ const USAGE = `usage:
   bench harnesses [--json]
   bench models <harness> [--json]
   bench agents <harness> [--json]
-  bench ui [--port 7420] [--host 127.0.0.1] [--open]
+  bench ui [--port 7420] [--host 127.0.0.1] [--open] [--foreground]
   bench init [path] [--name N] [--force]
+  bench projects [list] [--json]
+  bench projects add [path] [--name N]
+  bench projects remove <id>
+  bench service install|uninstall|start|stop|restart|status|logs
 
 selectors (AND across kinds, OR within one; repeat a flag for several):
   --area <area>  --level <level>  --test <benchmark-id or glob>  --subject <label>  --tag <tag>
@@ -51,7 +59,7 @@ selectors (AND across kinds, OR within one; repeat a flag for several):
 <run> is a results folder, <experiment>/<timestamp>, or <experiment> for its latest run.`;
 
 const VALUE_FLAGS = ["area", "level", "test", "subject", "tag", "parallel", "by", "port", "host", "name"];
-const BOOL_FLAGS = ["dry-run", "include-disabled", "json", "help", "open", "force"];
+const BOOL_FLAGS = ["dry-run", "include-disabled", "json", "help", "open", "force", "foreground"];
 const SELECTOR_FLAGS = ["area", "level", "test", "subject", "tag"];
 
 interface Args {
@@ -563,36 +571,86 @@ function cmdAgents(args: Args): number {
   return 0;
 }
 
+/** This process's root with its real path, or null when its bench.yaml cannot be read. */
+function currentRoot(): RootConfig | null {
+  try {
+    const c = rootConfig();
+    return { ...c, dir: fs.realpathSync(c.dir) };
+  } catch {
+    return null;
+  }
+}
+
+function openBrowser(url: string): void {
+  try {
+    Bun.spawn([process.platform === "darwin" ? "open" : "xdg-open", url], { stdio: ["ignore", "ignore", "ignore"] }).unref();
+  } catch {
+    console.error(`bench: could not open a browser; visit ${url}`);
+  }
+}
+
+/**
+ * 1. A bench UI already answers on the port: print its address (this project's page when the
+ *    root is listed, else the Projects page and the add hint).
+ * 2. Else, when the service is installed and the port is its port: start it, wait, then 1.
+ * 3. Else, or with --foreground, serve in the foreground.
+ */
 async function cmdUi(args: Args): Promise<number> {
   if (args.positional.length) throw new UsageError("bench ui takes no arguments");
-  const port = Number(args.values.port?.at(-1) ?? 7420);
+  const port = Number(args.values.port?.at(-1) ?? SERVICE_PORT);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError("--port takes a port number");
-  const url = startUiServer({ port, host: args.values.host?.at(-1) ?? "127.0.0.1" });
-  console.log(`bench ui: ${url}  (Ctrl-C stops the UI; runs started from it keep going)`);
-  if (args.bools.open) {
-    try {
-      Bun.spawn([process.platform === "darwin" ? "open" : "xdg-open", url], { stdio: ["ignore", "ignore", "ignore"] }).unref();
-    } catch {
-      console.error(`bench: could not open a browser; visit ${url}`);
+  if (!args.bools.foreground) {
+    let health = await probeUi(port);
+    if (!health && port === SERVICE_PORT && (process.platform === "linux" || process.platform === "darwin") && serviceInstalled()) {
+      console.log("bench ui: starting the bench UI service");
+      runService("start");
+      health = await waitForUi(port);
+      if (!health) throw new UserError(`the bench UI service did not answer on port ${port}; see "bench service status" and "bench service logs"`);
+    }
+    if (health) {
+      const { url, hint } = uiAddress(`http://127.0.0.1:${port}/`, currentRoot(), readProjects());
+      console.log(`bench ui: ${url}  (bench UI ${health.version} already running)`);
+      if (hint) console.error(hint);
+      if (args.bools.open) openBrowser(url);
+      return 0;
     }
   }
+  const base = startUiServer({ port, host: args.values.host?.at(-1) ?? "127.0.0.1" });
+  const { url, hint } = uiAddress(base, currentRoot(), readProjects());
+  console.log(`bench ui: ${url}  (Ctrl-C stops the UI; runs started from it keep going)`);
+  if (hint) console.error(hint);
+  if (args.bools.open) openBrowser(url);
   return new Promise<number>(() => {});
+}
+
+/** `--name`, else on a terminal the answer to a prompt that shows the default, else the default. */
+function projectName(args: Args, fallback: string): string {
+  const given = args.values.name?.at(-1);
+  if (given !== undefined) return given;
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return fallback;
+  return prompt(`Project name [${fallback}]:`)?.trim() || fallback;
 }
 
 async function cmdInit(args: Args): Promise<number> {
   if (args.positional.length > 1) throw new UsageError("bench init takes at most one path");
   const dir = initDir(args.positional[0] ?? ".");
-  const name = args.values.name?.at(-1) ?? path.basename(path.basename(dir) === "benchmarks" ? path.dirname(dir) : dir);
-  const omp = await listModels("omp");
-  // The model omp already runs with by default, when omp lists it; else one that reports thinking levels; else the first listed.
-  const preferred = ompDefaultModel();
-  const model = (omp.models.find((m) => m.id === preferred) ?? omp.models.find((m) => m.thinking?.length) ?? omp.models[0])?.id ?? MODEL_PLACEHOLDER;
+  const name = projectName(args, defaultInitName(dir));
+  const model = await exampleModel();
   const r = initRoot(dir, { name, model, force: args.bools.force === true });
   const rel = path.relative(process.cwd(), dir) || ".";
   console.log(`${bold(name)}: benchmarks root at ${dir}`);
   for (const f of r.written) console.log(`  + ${f}`);
   for (const f of r.kept) console.log(dim(`  = ${f} (exists, kept)`));
-  console.log(`
+  let listed: string;
+  try {
+    const { project } = addProject(dir, name);
+    listed = `listed in the bench UI as "${project.id}": http://127.0.0.1:${SERVICE_PORT}/p/${project.id}/`;
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    listed = `not listed in the bench UI: ${e.message}`;
+  }
+  console.log(`${listed}
+
 next steps:
   cd ${rel}
   ${model === MODEL_PLACEHOLDER ? "set both `model:` lines in experiments/example.yaml (see `bench models omp`)" : `check the model in experiments/example.yaml (${model}); \`bench models omp\` lists the others`}
@@ -601,6 +659,64 @@ next steps:
   bench run experiments/example.yaml
   bench ui`);
   return 0;
+}
+
+function cmdProjects(args: Args): number {
+  const [sub = "list", ...rest] = args.positional;
+  if (sub === "list") {
+    if (rest.length) throw new UsageError("bench projects list takes no arguments");
+    const rows = readProjects().map((p) => ({ ...p, ...projectStatus(p) }));
+    if (args.bools.json) printJson({ config: projectsFile(), projects: rows });
+    else if (!rows.length) console.log(`no projects in ${projectsFile()}; run "bench projects add" in a benchmarks root`);
+    else console.log(table(["id", "name", "path", "status"], rows.map((r) => [r.id, r.name, r.path, r.problem ? `${r.status}: ${r.problem.split("\n")[0]}` : r.status])));
+    return 0;
+  }
+  if (sub === "add") {
+    if (rest.length > 1) throw new UsageError("bench projects add takes at most one path");
+    let root: string | null;
+    let from: string;
+    if (rest[0] !== undefined) {
+      from = path.resolve(expandHome(rest[0]));
+      if (!fs.existsSync(from)) throw new UserError(`${from} does not exist`);
+      root = rootAt(from);
+    } else {
+      const c = rootConfig();
+      from = process.env.BENCH_ROOT ? c.dir : process.cwd();
+      root = c.file && c.found !== "fallback" ? fs.realpathSync(c.dir) : null;
+    }
+    if (!root) throw new UserError(`there is no bench.yaml at or above ${from}; run "bench init" to make a benchmarks root`);
+    const listed = listedAt(root);
+    const { project, added } = listed ? { project: listed, added: false } : addProject(root, projectName(args, readRootConfig(root).name));
+    console.log(`${added ? "added" : "already listed:"} "${project.id}" ${project.name} (${project.path})  http://127.0.0.1:${SERVICE_PORT}/p/${project.id}/`);
+    return 0;
+  }
+  if (sub === "remove") {
+    if (rest.length !== 1) throw new UsageError("bench projects remove takes one project id");
+    const p = removeProject(rest[0]);
+    console.log(`removed "${p.id}" from the bench UI; its files in ${p.path} are untouched`);
+    return 0;
+  }
+  throw new UsageError(`unknown projects command "${sub}" (list, add, remove)`);
+}
+
+function cmdService(args: Args): number {
+  const [action, ...rest] = args.positional;
+  if (!SERVICE_ACTIONS.includes(action as ServiceAction) || rest.length) throw new UsageError(`bench service takes one of ${SERVICE_ACTIONS.join(", ")}`);
+  return runService(action as ServiceAction);
+}
+
+/**
+ * On a terminal, one stderr line when this command works in a root (not the bench-tool fallback)
+ * that the bench UI does not list. A bench.yaml or projects.json that cannot be read is left to
+ * the command itself to report.
+ */
+function notListedHint(): void {
+  try {
+    const c = rootConfig();
+    if (c.file && c.found !== "fallback" && !listedAt(c.dir)) console.error(NOT_LISTED_HINT);
+  } catch {
+    // Reported by the command, or not needed by it.
+  }
 }
 
 const COMMANDS: Record<string, { flags: string[]; run: (a: Args) => number | Promise<number> }> = {
@@ -615,8 +731,10 @@ const COMMANDS: Record<string, { flags: string[]; run: (a: Args) => number | Pro
   harnesses: { flags: ["json"], run: cmdHarnesses },
   models: { flags: ["json"], run: cmdModels },
   agents: { flags: ["json"], run: cmdAgents },
-  ui: { flags: ["port", "host", "open"], run: cmdUi },
+  ui: { flags: ["port", "host", "open", "foreground"], run: cmdUi },
   init: { flags: ["name", "force"], run: cmdInit },
+  projects: { flags: ["name", "json"], run: cmdProjects },
+  service: { flags: [], run: cmdService },
 };
 
 async function main(argv: string[]): Promise<number> {
@@ -632,6 +750,7 @@ async function main(argv: string[]): Promise<number> {
     console.log(USAGE);
     return 0;
   }
+  if (!["init", "projects", "service", "ui"].includes(cmd) && !args.bools.json && process.stderr.isTTY) notListedHint();
   return spec.run(args);
 }
 

@@ -1,4 +1,5 @@
 // Numbers, dates, durations, escaping, the html`` template, and subject colours.
+import { base } from "./project.js";
 import { t, themeTokens } from "./theme.js";
 
 class Raw {
@@ -134,10 +135,10 @@ export function count(n, key, one = key, many = `${one}s`) {
 }
 
 /** Benchmark id → client route. */
-export const bmHref = (id) => `/b/${id}`;
+export const bmHref = (id) => `${base()}/b/${id}`;
 /** Benchmark id → its last path part. */
 export const bmName = (id) => String(id).split("/").pop();
-export const runHref = (ref, key) => `/e/${ref}/r/${key}`;
+export const runHref = (ref, key) => `${base()}/e/${ref}/r/${key}`;
 
 // Subject colours: the theme's --subject-1..8, by label in first-seen order on the page.
 let seen = new Map();

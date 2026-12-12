@@ -25,6 +25,12 @@ const DEFS = {
   runs30: () => t("def.runs30", "Experiment runs started in the last 30 days, live ones included."),
   agentRuns30: () => t("def.agentRuns30", "Runs (benchmark × subject × repeat) in the experiment runs started in the last 30 days."),
   spend30: () => t("def.spend30", "Total spend of the experiment runs started in the last 30 days: subjects plus judges."),
+  // Projects page.
+  projects: () => t("def.projects", "Benchmark roots on this machine's project list. Missing or invalid ones are counted too."),
+  projectsLive: () => t("def.projectsLive", "Experiment runs going now, across every project."),
+  projectExpRuns30: () => t("def.projectExpRuns30", "Experiment runs started in the last 30 days across every project, live ones included. The small figure counts their runs (benchmark × subject × repeat)."),
+  projectSpend30: () => t("def.projectSpend30", "Spend of the experiment runs started in the last 30 days, across every project: subjects plus judges."),
+  projectLatest: () => t("def.projectLatest", "The project's newest experiment run, its best subject, and that subject's final score."),
   expMean: () => t("def.expMean", "The mean of the subjects' final scores in the latest finished run of this experiment. The small figure is the change from the run before it."),
   meanScore: () => t("def.meanScore", "The mean of the subjects' final scores in the experiment run, each subject counted once."),
   bestRun: () => t("def.bestRun", "The subject with the highest final score in the experiment run."),

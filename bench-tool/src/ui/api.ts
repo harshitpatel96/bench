@@ -8,8 +8,10 @@ import { type Catalog, type Obj, isObj, loadCatalog } from "../catalog";
 import { ID_RE, TOOL_DIR } from "../config";
 import { listAgents, listHarnesses, listModels } from "../discover";
 import { type Validated, validateExperiment, validationRevision } from "../experiment";
-import { experimentsRoot, isArea, repoRoot, rootConfig, runsRoot } from "../root";
-import { type ResultEntry, fillDescriptions, listResults, loadSummary, timestamp } from "../results";
+import { defaultInitName, exampleModel, initDir, initRoot, initWouldWrite } from "../init";
+import { type Project, addProblems, addProject, expandHome, projectId, projectStatus, projectsFile, readProjects, removeProject, rootAt } from "../projects";
+import { type ResultEntry, fillDescriptions, listResults, loadSummary, resultDirs, timestamp } from "../results";
+import { experimentsRoot, isArea, readRootConfig, repoRoot, rootConfig, runsRoot, withRoot } from "../root";
 import { type Benchmark, type Experiment, HARNESSES, type Harness, type Selectors } from "../types";
 import { firstSentence, readmeSections, splitReadme } from "./markdown";
 import {
@@ -25,12 +27,11 @@ import {
   readRecord,
   readRecords,
   refOf,
-  resultRow,
+  resultRows,
   resultStatus,
   runDetail,
   runReport,
   subjectInfo,
-  subjectInfoOf,
 } from "./report";
 import { type LocatedProblem, locateProblems, renderExperiment } from "./yaml";
 
@@ -87,9 +88,9 @@ async function body(req: Request): Promise<Obj> {
   return v;
 }
 
-// ---- Catalog, cached while no benchmark folder or file changes ----
+// ---- Catalog, cached per root while no benchmark folder or file and no bench.yaml setting changes ----
 
-let catalogCache: { sig: string; at: number; catalog: Catalog } | null = null;
+const catalogCache = new Map<string, { sig: string; at: number; catalog: Catalog }>();
 
 function dirNames(dir: string): string[] {
   try {
@@ -102,12 +103,13 @@ function dirNames(dir: string): string[] {
   }
 }
 
-/** mtimes of the area, level, and benchmark folders, the files in each benchmark folder, and its prompts/. */
+/** bench.yaml's settings, then the mtimes of the area, level, and benchmark folders, the files in each benchmark folder, and its prompts/. */
 function catalogSignature(root: string): string {
-  const parts: string[] = [];
+  const cfg = rootConfig();
+  const parts: string[] = [JSON.stringify([cfg.results, cfg.experiments, cfg.image])];
   const stamp = (p: string) => parts.push(`${p}:${fs.statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? 0}`);
   stamp(root);
-  for (const area of dirNames(root).filter((a) => isArea(a, rootConfig()))) {
+  for (const area of dirNames(root).filter((a) => isArea(a, cfg))) {
     stamp(path.join(root, area));
     for (const level of dirNames(path.join(root, area))) {
       stamp(path.join(root, area, level));
@@ -123,11 +125,13 @@ function catalogSignature(root: string): string {
 
 function catalog(): Catalog {
   const now = Date.now();
-  if (catalogCache && now - catalogCache.at < 2000) return catalogCache.catalog;
-  const sig = catalogSignature(repoRoot());
-  if (catalogCache?.sig === sig) catalogCache.at = now;
-  else catalogCache = { sig, at: now, catalog: loadCatalog() };
-  return catalogCache.catalog;
+  const root = repoRoot();
+  const hit = catalogCache.get(root);
+  if (hit && now - hit.at < 2000) return hit.catalog;
+  const sig = catalogSignature(root);
+  if (hit?.sig === sig) hit.at = now;
+  else catalogCache.set(root, { sig, at: now, catalog: loadCatalog() });
+  return catalogCache.get(root)!.catalog;
 }
 
 // ---- Results ----
@@ -140,11 +144,7 @@ function entryOf(exp: string, ts: string): ResultEntry {
 }
 
 function results() {
-  const entries = listResults();
-  return entries.map((e) => {
-    const records = readRecords(e.dir, e.summary.runs);
-    return resultRow(e, entries, resultStatus(e.summary), subjectInfoOf(loadResolvedTests(e.dir), records.values()), records);
-  });
+  return resultRows(resultDirs(), runsRoot());
 }
 
 function report(exp: string, ts: string) {
@@ -231,9 +231,11 @@ function runFile(exp: string, ts: string, url: URL): Response {
   return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 }
 
+/** Every run of the experiment runs that are running; only their summaries are read. */
 function live() {
   const bms = new Map(catalog().benchmarks.map((b) => [b.id, b]));
-  return { runs: listResults().filter((e) => resultStatus(e.summary) === "running").flatMap((e) => liveRuns(e, bms)) };
+  const running = new Set(resultRows(resultDirs(), runsRoot()).filter((r) => r.status === "running").map((r) => r.ref));
+  return { runs: resultDirs().filter((d) => running.has(`${d.experiment}/${d.timestamp}`)).flatMap((d) => liveRuns({ ...d, summary: loadSummary(d.dir) }, bms)) };
 }
 
 // ---- Root ----
@@ -576,11 +578,118 @@ function cancel(b: Obj) {
   return { ok: true };
 }
 
+// ---- Projects: the central UI's list ----
+
+const VERSION: string = JSON.parse(fs.readFileSync(path.join(TOOL_DIR, "package.json"), "utf8")).version;
+const DAY_MS = 86_400_000;
+
+function health() {
+  return { ok: true, service: "bench-ui", version: VERSION };
+}
+
+/** One project's card: counts, the latest experiment run, live runs, and the last 30 days, from its own folders. */
+function projectSummary(p: Project, now = Date.now()) {
+  const { status, problem } = projectStatus(p);
+  if (status !== "ok") return { ...p, status, problem };
+  return withRoot(readRootConfig(p.path, "walk"), () => {
+    const rows = resultRows(resultDirs(), runsRoot());
+    const latest = rows[0];
+    const best = latest?.subjects.filter((m) => m.score !== null).sort((a, b) => b.score! - a.score!)[0];
+    const recent = rows.filter((r) => now - Date.parse(r.started_at) <= 30 * DAY_MS);
+    const costs = recent.map((r) => r.cost_usd).filter((c): c is number => c !== null);
+    const dir = experimentsRoot();
+    return {
+      ...p,
+      status,
+      problem: null,
+      benchmarks: catalog().benchmarks.length,
+      experiments: fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$/.test(n)).length : 0,
+      latest_run: latest ? { ref: latest.ref, timestamp: latest.timestamp, best_subject: best?.label ?? null, score: best?.score ?? null } : null,
+      live_runs: rows.filter((r) => r.status === "running").length,
+      last_30_days: { experiment_runs: recent.length, runs: recent.reduce((n, r) => n + r.runs, 0), cost_usd: costs.length ? costs.reduce((a, b) => a + b, 0) : null },
+    };
+  });
+}
+
+function projects() {
+  return { config: projectsFile(), projects: readProjects().map((p) => projectSummary(p)) };
+}
+
+/** What adding `input` would do; preview answers it, add acts on it. */
+function planAdd(input: unknown, name: unknown) {
+  if (typeof input !== "string" || !input.trim()) throw new HttpError(400, "path must be a non-empty string");
+  if (name !== undefined && name !== null && typeof name !== "string") throw new HttpError(400, "name must be a string");
+  const given = typeof name === "string" && name.trim() ? name.trim() : null;
+  const expanded = expandHome(input.trim());
+  const abs = path.resolve(expanded);
+  const list = readProjects();
+  const ids = list.map((p) => p.id);
+  const base = { input, path: abs, root: null as string | null, listed: null as Project | null, create: false, init_dir: null as string | null, files: [] as string[] };
+  if (!path.isAbsolute(expanded)) return { ...base, name: given ?? "", id: projectId(given ?? "", ids), problems: [`${input} is not an absolute path`] };
+  const root = fs.existsSync(abs) ? rootAt(abs) : null;
+  if (root) {
+    const listed = list.find((p) => p.path === root) ?? null;
+    const problems = listed ? [] : addProblems(root, list);
+    let fallback = path.basename(root);
+    try {
+      fallback = readRootConfig(root).name;
+    } catch (e) {
+      problems.push((e as Error).message);
+    }
+    const shown = listed?.name ?? given ?? fallback;
+    return { ...base, root, listed, name: shown, id: listed?.id ?? projectId(shown, ids), problems };
+  }
+  const dir = initDir(abs);
+  const shown = given ?? defaultInitName(dir);
+  return { ...base, create: true, init_dir: dir, files: initWouldWrite(dir), name: shown, id: projectId(shown, ids), problems: addProblems(dir, list, { planned: true }) };
+}
+
+/** Adds an existing root, or with `create: true` runs init where there is none, then adds it. The same guards as `bench projects add`. */
+async function addProjectEndpoint(b: Obj) {
+  const plan = planAdd(b.path, b.name);
+  if (plan.problems.length) throw new HttpError(400, `cannot add ${plan.path}: ${plan.problems.join("; ")}`, { problems: plan.problems });
+  if (plan.listed) return { project: plan.listed, added: false, created: false, files: [] };
+  if (plan.root) return { ...addProject(plan.root, plan.name), created: false, files: [] };
+  if (b.create !== true) {
+    throw new HttpError(400, `there is no bench.yaml at or above ${plan.path}; send create: true to run bench init in ${plan.init_dir}`, { problems: [] });
+  }
+  const init = initRoot(plan.init_dir!, { name: plan.name, model: await exampleModel() });
+  return { ...addProject(plan.init_dir!, plan.name), created: true, files: init.written };
+}
+
+function removeProjectEndpoint(b: Obj) {
+  if (typeof b.id !== "string") throw new HttpError(400, "id must be a string");
+  projectOf(b.id);
+  return { removed: removeProject(b.id) };
+}
+
+/** The listed project with `id`; 404 with the ids when there is none. */
+function projectOf(id: string): Project {
+  const list = readProjects();
+  const hit = list.find((p) => p.id === id);
+  if (!hit) throw new HttpError(404, `no project "${id}"`, { ids: list.map((p) => p.id) });
+  return hit;
+}
+
 // ---- Routing ----
 
 type Handler = (req: Request, url: URL, params: string[]) => unknown;
+type Route = [method: string, pattern: RegExp, handle: Handler];
 
-const ROUTES: [method: string, pattern: RegExp, handle: Handler][] = [
+/** The machine-wide endpoints. */
+const GLOBAL_ROUTES: Route[] = [
+  ["GET", /^\/api\/health$/, () => health()],
+  ["GET", /^\/api\/projects$/, () => projects()],
+  ["POST", /^\/api\/projects\/preview$/, async (r) => {
+    const b = await body(r);
+    return planAdd(b.path, b.name);
+  }],
+  ["POST", /^\/api\/projects\/add$/, async (r) => addProjectEndpoint(await body(r))],
+  ["POST", /^\/api\/projects\/remove$/, async (r) => removeProjectEndpoint(await body(r))],
+];
+
+/** The endpoints of one project, served under /api/p/<id>/ for that project's root; patterns are without the prefix. */
+const PROJECT_ROUTES: Route[] = [
   ["GET", /^\/api\/root$/, () => root()],
   ["GET", /^\/api\/results$/, () => results()],
   ["GET", /^\/api\/results\/([^/]+)\/([^/]+)$/, (_r, _u, [e, t]) => report(e, t)],
@@ -601,11 +710,25 @@ const ROUTES: [method: string, pattern: RegExp, handle: Handler][] = [
   ["POST", /^\/api\/launch\/cancel$/, async (r) => cancel(await body(r))],
 ];
 
-export async function handleApi(req: Request, url: URL): Promise<Response> {
-  const routes = ROUTES.filter(([, re]) => re.test(url.pathname));
-  if (!routes.length) throw new HttpError(404, `no endpoint ${url.pathname}`);
-  const route = routes.find(([m]) => m === req.method || (req.method === "HEAD" && m === "GET"));
-  if (!route) throw new HttpError(405, `${req.method} is not allowed on ${url.pathname}`);
-  const out = await route[2](req, url, route[1].exec(url.pathname)!.slice(1));
+async function dispatch(routes: Route[], req: Request, url: URL, pathname: string, shown = pathname): Promise<Response> {
+  const matching = routes.filter(([, re]) => re.test(pathname));
+  if (!matching.length) throw new HttpError(404, `no endpoint ${shown}`);
+  const route = matching.find(([m]) => m === req.method || (req.method === "HEAD" && m === "GET"));
+  if (!route) throw new HttpError(405, `${req.method} is not allowed on ${shown}`);
+  const out = await route[2](req, url, route[1].exec(pathname)!.slice(1));
   return out instanceof Response ? out : json(out);
+}
+
+/**
+ * The API: the machine-wide endpoints, and each project's under /api/p/<id>/. A project request
+ * reads that project's bench.yaml again and runs with it as the root (withRoot), so every
+ * module that asks rootConfig() sees that project.
+ */
+export async function handleApi(req: Request, url: URL): Promise<Response> {
+  const scoped = /^\/api\/p\/([^/]+)(\/.*)?$/.exec(url.pathname);
+  if (!scoped) return dispatch(GLOBAL_ROUTES, req, url, url.pathname);
+  const p = projectOf(segment(scoped[1]));
+  const { status, problem } = projectStatus(p);
+  if (status !== "ok") throw new HttpError(409, `project "${p.id}" is ${status}: ${problem}`, { status, problem });
+  return withRoot(readRootConfig(p.path, "walk"), () => dispatch(PROJECT_ROUTES, req, url, `/api${scoped[2] ?? ""}`, url.pathname));
 }

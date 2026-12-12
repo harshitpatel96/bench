@@ -6,6 +6,7 @@ import { bmHref, bmName, color, count, duration, esc, html, isNum, isoLocal, mon
 import { costStat, critDef, critLabel, critTip, details, empty, fig, header, pane, rubricDefs, statline, tabbar } from "../parts.js";
 import { defTh } from "../glossary.js";
 import { slot, t } from "../theme.js";
+import { apiBase, base } from "../project.js";
 
 const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 
@@ -242,7 +243,7 @@ function page(ref, d) {
     title: html`${t("run.fig3", "Checks — weighted pass share")} → ${num(rec.checks_score, 0)}/100`,
     span: 6,
     body: rec.checks.length
-      ? html`<table class="bt"><thead><tr><th>Check</th><th>Result</th><th class="num">Time</th><th>Output</th></tr></thead><tbody>${rec.checks.map((c, i) => html`<tr><td><b>${c.id}</b> <span class="small">w${c.weight}</span>${checkDef(c.id) ? html`<br><span class="small mono" title="${checkDef(c.id).run}">${checkDef(c.id).run.split("\n")[0]}${checkDef(c.id).run.trim().includes("\n") ? " …" : ""}</span>` : ""}</td><td class="nowrap">${c.passed ? html`<span class="ok">✓ pass</span>` : html`<span class="bad">✗ fail</span>`}${!c.passed && isNum(c.exit_code) ? html` <span class="small">exit ${c.exit_code}</span>` : ""}</td><td class="num small">${(c.duration_ms / 1000).toFixed(1)}s</td><td class="small" style="white-space:normal">${logSummary(logs[i])}${logs[i] ? html` · <a href="/api/results/${ref}/file?key=${encodeURIComponent(rec.key)}&name=${encodeURIComponent(`checks/${c.id}.log`)}" target="_blank">log</a>` : ""}</td></tr>`)}</tbody></table>`
+      ? html`<table class="bt"><thead><tr><th>Check</th><th>Result</th><th class="num">Time</th><th>Output</th></tr></thead><tbody>${rec.checks.map((c, i) => html`<tr><td><b>${c.id}</b> <span class="small">w${c.weight}</span>${checkDef(c.id) ? html`<br><span class="small mono" title="${checkDef(c.id).run}">${checkDef(c.id).run.split("\n")[0]}${checkDef(c.id).run.trim().includes("\n") ? " …" : ""}</span>` : ""}</td><td class="nowrap">${c.passed ? html`<span class="ok">✓ pass</span>` : html`<span class="bad">✗ fail</span>`}${!c.passed && isNum(c.exit_code) ? html` <span class="small">exit ${c.exit_code}</span>` : ""}</td><td class="num small">${(c.duration_ms / 1000).toFixed(1)}s</td><td class="small" style="white-space:normal">${logSummary(logs[i])}${logs[i] ? html` · <a href="${apiBase()}/results/${ref}/file?key=${encodeURIComponent(rec.key)}&name=${encodeURIComponent(`checks/${c.id}.log`)}" target="_blank">log</a>` : ""}</td></tr>`)}</tbody></table>`
       : empty(running ? "Checks run after the agent finishes." : failed ? "No checks ran: the agent did not finish." : "This benchmark has no checks."),
     cap: rec.checks.some((c) => !c.passed) ? html`Failing: ${rec.checks.filter((c) => !c.passed).map((c, i) => html`${i ? ", " : ""}<b>${c.id}</b> (weight ${c.weight})`)}.` : rec.checks.length ? "Every check passes." : "",
   });
@@ -273,7 +274,7 @@ function page(ref, d) {
     ...(final ? [{ id: "p4", label: "Final message" }] : []),
     { id: "p5", label: `Files · ${rec.files.length}` },
   ];
-  const fileList = html`<table class="bt"><thead><tr><th>File</th><th class="num">Bytes</th></tr></thead><tbody>${rec.files.map((f) => html`<tr><td class="mono"><a href="/api/results/${ref}/file?key=${encodeURIComponent(rec.key)}&name=${encodeURIComponent(f.name)}" target="_blank">${f.name}</a></td><td class="num small">${f.bytes.toLocaleString()}</td></tr>`)}</tbody></table>`;
+  const fileList = html`<table class="bt"><thead><tr><th>File</th><th class="num">Bytes</th></tr></thead><tbody>${rec.files.map((f) => html`<tr><td class="mono"><a href="${apiBase()}/results/${ref}/file?key=${encodeURIComponent(rec.key)}&name=${encodeURIComponent(f.name)}" target="_blank">${f.name}</a></td><td class="num small">${f.bytes.toLocaleString()}</td></tr>`)}</tbody></table>`;
   const work = html`<div class="fig" style="margin-top:34px"><div class="figtitle"><span class="fno">§</span>${t("run.work", "The work itself")}</div>
 ${tabbar("m", tabItems, "p1", "tabs")}
 ${pane("m", "p1", "p1", html`${transcriptView(transcript, prompt)}<div class="small" style="margin-top:10px">Full text in <span class="mono">transcript.md</span>; raw turns in <span class="mono">raw.jsonl</span>.</div>`)}
@@ -287,7 +288,7 @@ ${pane("m", "p5", "p1", fileList)}
     ? details("steps", `Steps — ${rec.steps.length} subject invocations`, html`<table class="bt"><thead><tr><th>Step</th><th>Role</th><th>Subject</th><th class="num">Exit</th>${defTh("stepDuration", "Duration", "num")}${defTh("stepCost", "Cost", "num")}</tr></thead><tbody>${rec.steps.map((s) => html`<tr><td>${s.step}</td><td>${s.role}</td><td>${swatch(s.label, rep.subject_info?.[s.label])}${s.label} <span class="small">${[s.harness, s.model].filter(Boolean).join(" · ")}</span></td><td class="num">${s.timed_out ? html`<span class="bad">timeout</span>` : s.exit_code ?? "—"}</td><td class="num">${duration(s.duration_ms)}</td><td class="num">${money(s.cost_usd)}</td></tr>`)}</tbody></table>`)
     : "";
 
-  return html`${header({ kicker: html`${t("run.kicker", "Single run")} · <a href="/e/${ref}">${ref}</a>`, title, meta, takeaway })}${stats}
+  return html`${header({ kicker: html`${t("run.kicker", "Single run")} · <a href="${base()}/e/${ref}">${ref}</a>`, title, meta, takeaway })}${stats}
 <div class="grid">${fig1}${fig2}${fig3}${fig4}</div>
 ${work}${steps}`;
 }

@@ -9,6 +9,7 @@ import { costSplit, costStat, empty, fig, header, statline } from "../parts.js";
 import { defLabel, defTh } from "../glossary.js";
 import { getRoot } from "../root.js";
 import { t, tf } from "../theme.js";
+import { base, inHref } from "../project.js";
 
 const NEW_TEMPLATE = `name: new-experiment
 description: ""
@@ -87,7 +88,7 @@ async function picker(main, ctx) {
 <div class="grid" style="margin-top:26px">
 ${fig({ title: t("runner.files", "Experiment files"), span: 8, body: list.length ? html`<table class="bt"><thead><tr><th>File</th><th>Description</th><th class="num">Tests</th>${defTh("fileProblems", "Problems")}<th>Last run</th><th class="num">Changed</th></tr></thead><tbody>${list.map((x) => {
     const last = x.last_run ? rows.find((r) => r.ref === x.last_run) : null;
-    return html`<tr><td class="nowrap"><a href="/run?file=${encodeURIComponent(x.file)}"><b>${x.name ?? x.file}</b></a><br><span class="small mono">${x.file}</span></td><td class="small" style="white-space:normal">${x.description ?? ""}</td><td class="num">${x.tests}</td><td class="nowrap">${x.problems || x.warnings ? counts(x.problems, x.warnings ?? 0) : html`<span class="ok">✓</span>`}</td><td class="small">${x.last_run ? html`<a href="/e/${x.last_run}">${stampLabel(x.last_run.split("/")[1])}</a>${last?.status === "running" ? html` <span class="live"></span>live` : ""}` : "—"}</td><td class="num small">${shortDate(isoStamp(x.mtime))}</td></tr>`;
+    return html`<tr><td class="nowrap"><a href="${base()}/run?file=${encodeURIComponent(x.file)}"><b>${x.name ?? x.file}</b></a><br><span class="small mono">${x.file}</span></td><td class="small" style="white-space:normal">${x.description ?? ""}</td><td class="num">${x.tests}</td><td class="nowrap">${x.problems || x.warnings ? counts(x.problems, x.warnings ?? 0) : html`<span class="ok">✓</span>`}</td><td class="small">${x.last_run ? html`<a href="${base()}/e/${x.last_run}">${stampLabel(x.last_run.split("/")[1])}</a>${last?.status === "running" ? html` <span class="live"></span>live` : ""}` : "—"}</td><td class="num small">${shortDate(isoStamp(x.mtime))}</td></tr>`;
   })}</tbody></table>` : empty(`${dir} has no .yaml files.`) })}
 ${fig({ title: t("runner.start", "Start another"), span: 4, body: html`<div class="field" style="margin-top:10px"><span class="k">New</span><button class="btn ghost" data-act="new">New experiment from a template</button></div>
 <div class="field"><span class="k">Paste YAML</span><textarea data-act-input="paste" placeholder="name: my-experiment&#10;defaults: …">${pasted}</textarea></div>
@@ -97,7 +98,7 @@ ${fig({ title: t("runner.start", "Start another"), span: 4, body: html`<div clas
   draw();
   const openText = (text) => {
     sessionStorage.setItem("bench.draft", text);
-    ctx.navigate("/run?file=__new__");
+    ctx.navigate(inHref("/run?file=__new__"));
   };
   const onClick = (e) => {
     const act = e.target.closest?.("[data-act]")?.dataset.act;
@@ -545,7 +546,7 @@ async function editor(main, ctx, file) {
       if (S.path === null) {
         S.path = target;
         sessionStorage.removeItem("bench.draft");
-        history.replaceState(null, "", `/run?file=${encodeURIComponent(target)}`);
+        history.replaceState(null, "", inHref(`/run?file=${encodeURIComponent(target)}`));
       }
       flash(`Saved ${target}${problemCount(S.v) ? `, with ${problemCount(S.v)}` : ""}.`);
     } catch (err) {
@@ -1128,15 +1129,15 @@ function liveFig(S) {
   })));
   const done = live?.done || (rep && !rep.live);
   return fig({
-    title: html`${t("runner.live", "Live")} — <a href="/e/${S.liveRef}">${S.liveRef.split("/")[1]}</a>`,
+    title: html`${t("runner.live", "Live")} — <a href="${base()}/e/${S.liveRef}">${S.liveRef.split("/")[1]}</a>`,
     style: "margin-top:30px",
     tools: !done ? html`<button class="btn ghost" data-act="cancel-run" style="margin-left:auto;padding:4px 12px;font-size:10.5px">Cancel</button>` : "",
     sub: html`${p.finished} of ${p.total}${isNum(spent) ? html` · spent ${money(spent)}${costSplit(rep.subject_cost_usd, rep.judge_cost_usd) ? ` (${costSplit(rep.subject_cost_usd, rep.judge_cost_usd)})` : ""}` : ""}${isNum(etaMs) && !done ? html` · eta ${duration(etaMs)}` : ""}${rep?.parallel ? ` · parallel ${rep.parallel}` : ""}${done ? html` · <b>${rep?.status ?? "finished"}</b>` : " · hover a red ring"}`,
     body: html`${runs.length ? grid : empty("Waiting for the run's first summary…")}
-<table class="bt" style="margin-top:14px"><thead><tr><th>Active now</th>${defTh("liveElapsed", "Elapsed", "num")}</tr></thead><tbody>${active.length ? active.map((r) => html`<tr><td><span class="live"></span><a class="bm" href="${bmHref(r.benchmark)}">${r.benchmark.split("/").pop()}</a> · ${swatch(r.subject, info(r.subject))}<a href="/e/${S.liveRef}/r/${r.key}">${r.subject} · r${r.repeat}</a>${r.step ? html` <span class="small">${r.step}</span>` : ""}</td><td class="num small">${clock(r.elapsed_ms)}</td></tr>`) : html`<tr><td colspan="2" class="small">nothing running</td></tr>`}</tbody></table>
+<table class="bt" style="margin-top:14px"><thead><tr><th>Active now</th>${defTh("liveElapsed", "Elapsed", "num")}</tr></thead><tbody>${active.length ? active.map((r) => html`<tr><td><span class="live"></span><a class="bm" href="${bmHref(r.benchmark)}">${r.benchmark.split("/").pop()}</a> · ${swatch(r.subject, info(r.subject))}<a href="${base()}/e/${S.liveRef}/r/${r.key}">${r.subject} · r${r.repeat}</a>${r.step ? html` <span class="small">${r.step}</span>` : ""}</td><td class="num small">${clock(r.elapsed_ms)}</td></tr>`) : html`<tr><td colspan="2" class="small">nothing running</td></tr>`}</tbody></table>
 <table class="bt" style="margin-top:16px"><thead><tr><th>Lately finished</th>${defTh("liveScore", "Score", "num")}</tr></thead><tbody>${recent.length ? recent.map(({ r }) => {
       const s = scoreOf.get(r.key);
-      return html`<tr><td style="white-space:nowrap"><a class="bm" href="${bmHref(r.benchmark)}">${r.benchmark.split("/").pop()}</a> · ${swatch(r.subject, info(r.subject))}<a href="/e/${S.liveRef}/r/${r.key}">${r.subject} · r${r.repeat}</a></td><td class="num">${r.status === "done" ? html`<b>${num(s?.score)}</b>` : html`<span class="bad">✗ ${t(`status.${r.status}`, r.status)}</span>`}</td></tr>`;
+      return html`<tr><td style="white-space:nowrap"><a class="bm" href="${bmHref(r.benchmark)}">${r.benchmark.split("/").pop()}</a> · ${swatch(r.subject, info(r.subject))}<a href="${base()}/e/${S.liveRef}/r/${r.key}">${r.subject} · r${r.repeat}</a></td><td class="num">${r.status === "done" ? html`<b>${num(s?.score)}</b>` : html`<span class="bad">✗ ${t(`status.${r.status}`, r.status)}</span>`}</td></tr>`;
     }) : html`<tr><td colspan="2" class="small">none yet</td></tr>`}</tbody></table>`,
   });
 }

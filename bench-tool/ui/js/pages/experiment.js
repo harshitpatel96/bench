@@ -6,6 +6,7 @@ import { bmHref, bmName, color, count, duration, esc, html, isNum, levelMark, le
 import { SCORING_TEXT, costStat, critDef, critLabel, criterionMean, criterionRows, details, empty, fig, halfRange, header, indexReport, pane, progress, rubricDefs, statline, tabbar, weightLabel } from "../parts.js";
 import { defTh } from "../glossary.js";
 import { slot, t, tf } from "../theme.js";
+import { base } from "../project.js";
 
 export async function render(main, ctx) {
   const ref = `${ctx.params.exp}/${ctx.params.ts}`;
@@ -69,7 +70,7 @@ function page(rep, rows) {
     : html`${count(rep.runs.length, "run")} · ${count(bms.length, "benchmark")} · ${count(labels.length, "subject")} · ${count(ix.repeats, "repeat")}`;
   const state = live ? html`<span class="live"></span><b>${t("status.live", "live")}</b> — ${prog.finished} of ${prog.total}` : status === "interrupted" ? html`<span class="bad">${t("status.interrupted", "interrupted")}</span> at ${prog.finished} of ${prog.total}` : status === "cancelled" ? html`<span class="bad">${t("status.cancelled", "cancelled")}</span>` : null;
   // Each item stays on one line; the meta line wraps between items.
-  const metaItems = [state, rep.ref, html`<b>${shape}</b>`, count(failures, "failure"), panel, rep.scoring ? html`${t("word.scoring", "scoring")} ${SCORING_TEXT(rep.scoring)}` : null, rep.prev ? html`<a href="/compare?runs=${rep.prev},${rep.ref}">${t("exp.compareLink", "compare with earlier runs →")}</a>` : null].filter((x) => x !== null);
+  const metaItems = [state, rep.ref, html`<b>${shape}</b>`, count(failures, "failure"), panel, rep.scoring ? html`${t("word.scoring", "scoring")} ${SCORING_TEXT(rep.scoring)}` : null, rep.prev ? html`<a href="${base()}/compare?runs=${rep.prev},${rep.ref}">${t("exp.compareLink", "compare with earlier runs →")}</a>` : null].filter((x) => x !== null);
   const meta = html`${metaItems.map((x, i) => html`${i ? " · " : ""}<span class="mi">${x}</span>`)}`;
   const bits = [];
   if (best && second) bits.push(html`<b>${best.label}</b> ${t("phrase.leadsBy", "leads by")} <b>${num(best.score - second.score)}</b> ${t("phrase.over", "over")} ${second.label}`);

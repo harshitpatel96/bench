@@ -7,6 +7,7 @@ import { bmHref, bmName, color, count, esc, html, isNum, num, runHref, shortDate
 import { critDef, critLabel, criterionRows, details, empty, fig, header, indexReport, progress, rubricDefs, statline } from "../parts.js";
 import { defLabel, defTh } from "../glossary.js";
 import { t, tf } from "../theme.js";
+import { base, inHref } from "../project.js";
 
 const REGRESSION = -3;
 
@@ -32,7 +33,7 @@ ${rows.length ? html`<table class="bt picker" style="margin-top:22px"><thead><tr
       return html`<tr><td><input type="checkbox" data-ref="${r.ref}"${chosen.has(r.ref) ? " checked" : ""}${!chosen.has(r.ref) && n >= 4 ? " disabled" : ""}></td><td class="nowrap"><b>${r.experiment}</b><span class="small"> /${r.timestamp}</span></td><td class="small">${stampLabel(r.timestamp)}</td><td class="small">${r.benchmarks} bm × ${r.subjects.length} subj × ${r.repeats}</td><td class="num">${num(r.mean)}</td><td class="small">${r.subjects.map((s, i) => html`${i ? " · " : ""}${s.label}`)}</td><td class="small">${r.status === "running" ? html`<span class="live"></span>live ${p.finished}/${p.total}` : r.status}</td></tr>`;
     })}</tbody></table>
 <div class="savebar"><span class="small">${n > 4 ? "Four runs at most." : ""}</span><button class="btn" id="go"${n < 2 || n > 4 ? " disabled" : ""}>Compare ${n || ""} run${n === 1 ? "" : "s"}</button></div>`
-      : empty(html`No experiment runs yet. <a href="/run">Run one →</a>`)}`);
+      : empty(html`No experiment runs yet. <a href="${base()}/run">Run one →</a>`)}`);
   };
   draw();
   const onChange = (e) => {
@@ -45,7 +46,7 @@ ${rows.length ? html`<table class="bt picker" style="margin-top:22px"><thead><tr
   const onClick = (e) => {
     if (!e.target.closest?.("#go")) return;
     const ordered = rows.filter((r) => chosen.has(r.ref)).reverse().map((r) => r.ref);
-    ctx.navigate(`/compare?runs=${ordered.join(",")}`);
+    ctx.navigate(inHref(`/compare?runs=${ordered.join(",")}`));
   };
   main.addEventListener("change", onChange);
   main.addEventListener("click", onClick);
@@ -93,7 +94,7 @@ function page(reports) {
   const regSubjects = [...new Set(regressions.map((c) => c.l))];
 
   // Header.
-  const meta = html`${reports.map((r, i) => html`<a href="/e/${r.ref}"><b>${tags[i]}</b></a> ${sameExp ? "" : html`${r.experiment} `}${when(r)}${r.live ? html` <span class="live"></span>live` : ""} · `)}deltas read ${tags[L]} − ${tags[B]}${n < 4 ? html` · <a href="/compare?pick=1&runs=${reports.map((r) => r.ref).join(",")}">+ add run</a> (up to four)` : ""} · <a href="/compare?pick=1&runs=${reports.map((r) => r.ref).join(",")}">change runs</a>`;
+  const meta = html`${reports.map((r, i) => html`<a href="${base()}/e/${r.ref}"><b>${tags[i]}</b></a> ${sameExp ? "" : html`${r.experiment} `}${when(r)}${r.live ? html` <span class="live"></span>live` : ""} · `)}deltas read ${tags[L]} − ${tags[B]}${n < 4 ? html` · <a href="${base()}/compare?pick=1&runs=${reports.map((r) => r.ref).join(",")}">+ add run</a> (up to four)` : ""} · <a href="${base()}/compare?pick=1&runs=${reports.map((r) => r.ref).join(",")}">change runs</a>`;
   const bits = [];
   const up = deltas[0];
   const down = deltas.at(-1);

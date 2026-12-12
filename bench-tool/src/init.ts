@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { TOOL_DIR, UserError } from "./config";
+import { listModels, ompDefaultModel } from "./discover";
 import { ROOT_FILE } from "./root";
 
 /** The model placeholder when `bench models omp` lists nothing. */
@@ -256,6 +257,43 @@ if __name__ == "__main__":
 `,
 };
 
+/** Every file init writes, by path inside the root, bench.yaml first. */
+function initFiles(dir: string, opts: { name: string; model: string }): Record<string, string> {
+  return {
+    [ROOT_FILE]: `# The benchmarks root. bench finds it from any folder inside it, or from the folder above it.
+name: ${JSON.stringify(opts.name)}   # shown in the UI
+results: results                     # experiment results, git-ignored
+experiments: experiments             # experiment files
+# image: bench-sandbox:base          # default Docker image for docker sandboxes
+`,
+    "README.md": rootReadme(opts.name, dir),
+    ".gitignore": "results/*\n!results/.gitkeep\n",
+    "results/.gitkeep": "",
+    "experiments/example.yaml": exampleExperiment(opts.model),
+    ...Object.fromEntries(Object.entries(SAMPLE).map(([rel, text]) => [`example/easy/hello-fix/${rel}`, text])),
+  };
+}
+
+/** The files init would create in `dir`: every one that does not exist yet. */
+export function initWouldWrite(dir: string): string[] {
+  return Object.keys(initFiles(dir, { name: "", model: "" })).filter((rel) => !fs.existsSync(path.join(dir, rel)));
+}
+
+/** The name init gives a root at `dir`: its folder name, or the project's for `<project>/benchmarks/`. */
+export function defaultInitName(dir: string): string {
+  return path.basename(path.basename(dir) === "benchmarks" ? path.dirname(dir) : dir);
+}
+
+/**
+ * The example experiment's model: the one omp already runs with by default, when omp lists it;
+ * else one that reports thinking levels (likely current); else the first listed; else the placeholder.
+ */
+export async function exampleModel(): Promise<string> {
+  const omp = await listModels("omp");
+  const preferred = ompDefaultModel();
+  return (omp.models.find((m) => m.id === preferred) ?? omp.models.find((m) => m.thinking?.length) ?? omp.models[0])?.id ?? MODEL_PLACEHOLDER;
+}
+
 /**
  * Writes a new root at `dir`. Refuses when `dir` already has a bench.yaml, unless `force`, which
  * rewrites bench.yaml only. Every other file is written only when it is missing.
@@ -263,25 +301,10 @@ if __name__ == "__main__":
 export function initRoot(dir: string, opts: { name: string; model: string; force?: boolean }): InitResult {
   const rootFile = path.join(dir, ROOT_FILE);
   if (fs.existsSync(rootFile) && !opts.force) throw new UserError(`${rootFile} exists; pass --force to rewrite it (bench init keeps every other file that exists)`);
-  const files: Record<string, string> = {
-    "README.md": rootReadme(opts.name, dir),
-    ".gitignore": "results/*\n!results/.gitkeep\n",
-    "results/.gitkeep": "",
-    "experiments/example.yaml": exampleExperiment(opts.model),
-    ...Object.fromEntries(Object.entries(SAMPLE).map(([rel, text]) => [`example/easy/hello-fix/${rel}`, text])),
-  };
   const result: InitResult = { dir, written: [], kept: [] };
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(rootFile, `# The benchmarks root. bench finds it from any folder inside it, or from the folder above it.
-name: ${JSON.stringify(opts.name)}   # shown in the UI
-results: results                     # experiment results, git-ignored
-experiments: experiments             # experiment files
-# image: bench-sandbox:base          # default Docker image for docker sandboxes
-`);
-  result.written.push(ROOT_FILE);
-  for (const [rel, text] of Object.entries(files)) {
+  for (const [rel, text] of Object.entries(initFiles(dir, opts))) {
     const file = path.join(dir, rel);
-    if (fs.existsSync(file)) {
+    if (rel !== ROOT_FILE && fs.existsSync(file)) {
       result.kept.push(rel);
       continue;
     }

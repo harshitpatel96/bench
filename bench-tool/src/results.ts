@@ -224,25 +224,35 @@ export interface ResultEntry {
   summary: Summary;
 }
 
-/** Past experiment runs, newest first. */
-export function listResults(experiment?: string): ResultEntry[] {
+/** One results folder, found from the folder entries alone. */
+export type ResultDir = Omit<ResultEntry, "summary">;
+
+/** The results folders that hold a summary.json, newest first, without reading any summary. */
+export function resultDirs(experiment?: string): ResultDir[] {
   const root = runsRoot();
   const names = experiment ? [experiment] : fs.existsSync(root) ? fs.readdirSync(root) : [];
-  const out: ResultEntry[] = [];
+  const out: ResultDir[] = [];
   for (const exp of names) {
     const dir = path.join(root, exp);
     if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
     for (const stamp of fs.readdirSync(dir)) {
       const run = path.join(dir, stamp);
-      if (!fs.existsSync(path.join(run, "summary.json"))) continue;
-      try {
-        out.push({ experiment: exp, timestamp: stamp, dir: run, summary: loadSummary(run) });
-      } catch {
-        // A summary that cannot be read is left out of the list.
-      }
+      if (fs.existsSync(path.join(run, "summary.json"))) out.push({ experiment: exp, timestamp: stamp, dir: run });
     }
   }
   return out.sort((a, b) => b.timestamp.localeCompare(a.timestamp) || a.experiment.localeCompare(b.experiment));
+}
+
+/** Past experiment runs, newest first. */
+export function listResults(experiment?: string): ResultEntry[] {
+  return resultDirs(experiment).flatMap((d) => {
+    try {
+      return [{ ...d, summary: loadSummary(d.dir) }];
+    } catch {
+      // A summary that cannot be read is left out of the list.
+      return [];
+    }
+  });
 }
 
 /** `<run>`: a results folder, `<experiment>/<timestamp>`, or `<experiment>` for its latest run. */

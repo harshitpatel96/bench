@@ -7,6 +7,7 @@ import { color, count, esc, html, isNum, levelMark, levelName, mean, num, raw, r
 import { critDef, critLabel, criterionRows, details, empty, fig, guideParts, header, rubricDefs, statline, weightLabel } from "../parts.js";
 import { defTh } from "../glossary.js";
 import { t } from "../theme.js";
+import { base } from "../project.js";
 
 export async function render(main, ctx) {
   const id = `${ctx.params.area}/${ctx.params.level}/${ctx.params.id}`;
@@ -143,7 +144,7 @@ ${others.map((s) => html`<div class="figtitle" style="margin-top:22px">${s.headi
     title: t("bm.fig2", "Score per subject across experiment runs"),
     sub: html`${exps.join(", ") || "no"} ${count(history.length, "run")} · final score on this benchmark · ${t("phrase.hoverPoint", "hover a point for the model")}`,
     span: 7,
-    body: history.length ? slope(cols, series, { width: 620, height: 320 }) : empty(html`No experiment run has run this benchmark yet. <a href="/run">Add it to an experiment →</a>`),
+    body: history.length ? slope(cols, series, { width: 620, height: 320 }) : empty(html`No experiment run has run this benchmark yet. <a href="${base()}/run">Add it to an experiment →</a>`),
     cap: moves[0] && Math.abs(moves[0].d) >= 1 ? html`<b>${moves[0].l}</b> moved most in the last run: ${signed(moves[0].d)}.` : history.length > 1 ? "Every subject is within a point of its previous run." : "",
   });
 
@@ -174,7 +175,7 @@ ${others.map((s) => html`<div class="figtitle" style="margin-top:22px">${s.headi
   });
 
   const prompts = (bm.prompts ?? []).map((p) => html`<div class="turn"><span class="who user">${p.file.split("/").pop()}</span><div class="body">${p.text.trim()}</div></div>`);
-  const meta = html`<span class="mono">${bm.id}</span> · <b>${bm.title}</b>${bm.tags?.length ? html` · tags ${bm.tags.join(" · ")}` : ""}${bm.steps?.length > 1 ? html` · ${count(bm.steps.length, "step")}: ${bm.steps.map((s) => s.role).join(" → ")}` : ""}${latest ? html` · <a href="/e/${latest.ref}">in ${latest.ref.split("/")[0]} →</a>` : ""}`;
+  const meta = html`<span class="mono">${bm.id}</span> · <b>${bm.title}</b>${bm.tags?.length ? html` · tags ${bm.tags.join(" · ")}` : ""}${bm.steps?.length > 1 ? html` · ${count(bm.steps.length, "step")}: ${bm.steps.map((s) => s.role).join(" → ")}` : ""}${latest ? html` · <a href="${base()}/e/${latest.ref}">in ${latest.ref.split("/")[0]} →</a>` : ""}`;
   return html`${header({ kicker: html`${t("bm.kicker", "Benchmark")} · ${bm.area} / ${levelName(bm.level)}`, title: html`${levelMark(bm.level)}${bm.id.split("/").pop()}`, meta, takeaway })}${stats}
 <div class="grid">${what}${setup}${rubric}${fig2}${fig3}</div>
 ${details("prompt", html`${t("bm.prompt", "The prompt, as the agent sees it")}${prompts.length > 1 ? ` · ${prompts.length} steps` : ""}`, prompts.length ? prompts : empty("No prompt files."))}

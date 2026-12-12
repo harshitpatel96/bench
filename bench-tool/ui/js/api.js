@@ -1,4 +1,6 @@
-// fetch wrappers for /api/. Writes carry X-Bench: 1. Errors throw ApiError with the server's message.
+// fetch wrappers for /api/. A project's endpoints go under /api/p/<id>/ (apiBase), the project list
+// under /api/projects. Writes carry X-Bench: 1. Errors throw ApiError with the server's message.
+import { apiBase } from "./project.js";
 
 export class ApiError extends Error {
   constructor(status, message, body) {
@@ -26,23 +28,29 @@ const q = encodeURIComponent;
 const parts = (ref) => ref.split("/").map(q).join("/");
 
 export const api = {
-  results: () => call("GET", "/api/results"),
-  report: (ref) => call("GET", `/api/results/${parts(ref)}`),
-  run: (ref, key) => call("GET", `/api/results/${parts(ref)}/runs/${parts(key)}`),
-  root: () => call("GET", "/api/root"),
-  file: (ref, key, name) => call("GET", `/api/results/${parts(ref)}/file?key=${q(key)}&name=${q(name)}`),
-  live: () => call("GET", "/api/live"),
-  benchmarks: () => call("GET", "/api/benchmarks"),
-  benchmark: (id) => call("GET", `/api/benchmarks/${parts(id)}`),
-  harnesses: () => call("GET", "/api/harnesses"),
-  models: (h) => call("GET", `/api/models/${q(h)}`),
-  agents: (h) => call("GET", `/api/agents/${q(h)}`),
-  experiments: () => call("GET", "/api/experiments"),
-  experimentFile: (path) => call("GET", `/api/experiments/file?path=${q(path)}`),
-  render: (doc) => call("POST", "/api/experiments/render", { doc }),
+  projects: () => call("GET", "/api/projects"),
+  /** body: { path } → what Add would do: root found or not, default name, files init would create, problems. */
+  projectPreview: (body) => call("POST", "/api/projects/preview", body),
+  /** body: { path, name, create } → the added project. */
+  projectAdd: (body) => call("POST", "/api/projects/add", body),
+  projectRemove: (id) => call("POST", "/api/projects/remove", { id }),
+  results: () => call("GET", `${apiBase()}/results`),
+  report: (ref) => call("GET", `${apiBase()}/results/${parts(ref)}`),
+  run: (ref, key) => call("GET", `${apiBase()}/results/${parts(ref)}/runs/${parts(key)}`),
+  root: () => call("GET", `${apiBase()}/root`),
+  file: (ref, key, name) => call("GET", `${apiBase()}/results/${parts(ref)}/file?key=${q(key)}&name=${q(name)}`),
+  live: () => call("GET", `${apiBase()}/live`),
+  benchmarks: () => call("GET", `${apiBase()}/benchmarks`),
+  benchmark: (id) => call("GET", `${apiBase()}/benchmarks/${parts(id)}`),
+  harnesses: () => call("GET", `${apiBase()}/harnesses`),
+  models: (h) => call("GET", `${apiBase()}/models/${q(h)}`),
+  agents: (h) => call("GET", `${apiBase()}/agents/${q(h)}`),
+  experiments: () => call("GET", `${apiBase()}/experiments`),
+  experimentFile: (path) => call("GET", `${apiBase()}/experiments/file?path=${q(path)}`),
+  render: (doc) => call("POST", `${apiBase()}/experiments/render`, { doc }),
   /** body: { text, selectors?, include_disabled?, parallel? } → validation with errors, warnings, and revision. */
-  validate: (body) => call("POST", "/api/experiments/validate", body),
-  save: (path, text, create = false) => call("PUT", "/api/experiments/file", { path, text, ...(create ? { create: true } : {}) }),
-  launch: (body) => call("POST", "/api/launch", body),
-  cancel: (ref) => call("POST", "/api/launch/cancel", { ref }),
+  validate: (body) => call("POST", `${apiBase()}/experiments/validate`, body),
+  save: (path, text, create = false) => call("PUT", `${apiBase()}/experiments/file`, { path, text, ...(create ? { create: true } : {}) }),
+  launch: (body) => call("POST", `${apiBase()}/launch`, body),
+  cancel: (ref) => call("POST", `${apiBase()}/launch/cancel`, { ref }),
 };

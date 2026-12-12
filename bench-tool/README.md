@@ -46,7 +46,7 @@ Every command and `bench ui` find the root the same way:
 - `experiments/example.yaml`: one omp subject and one judge, `sandbox: none`, `parallel: 0`, and every other field as a comment. The model is a model that `bench models omp` lists, marked to replace, or `REPLACE-ME` when omp lists none.
 - `example/easy/hello-fix/`: a complete sample benchmark (README, benchmark.yaml, rubric.md with Measures lines, prompt, code with a small Python bug and a visible test, a hidden test, the reference fix, judge notes). It passes `bench validate` with python3 alone.
 
-It refuses a folder that already has `bench.yaml` unless `--force`, which rewrites `bench.yaml` only. It never overwrites any other file that exists. It ends with the next steps.
+It refuses a folder that already has `bench.yaml` unless `--force`, which rewrites `bench.yaml` only. It never overwrites any other file that exists. Then it adds the root to the bench UI's project list (see [Web UI](#web-ui)) under the chosen name, which it also writes into `bench.yaml`; when a guard stops that (for example a folder outside the home folder), the root is made anyway and init says why it is not listed. It ends with the next steps.
 
 ## Experiment files
 
@@ -157,8 +157,12 @@ bench sandbox build                         # build the Docker images in docker/
 bench harnesses [--json]                    # each harness: installed or not, version
 bench models <harness> [--json]             # models the harness offers, with thinking levels
 bench agents <harness> [--json]             # agents installed for the harness, after a "none" base entry
-bench ui [--port 7420] [--host 127.0.0.1] [--open]   # the web UI over the root: results, experiments, and benchmarks
-bench init [path] [--name N] [--force]      # make a benchmarks root (see Benchmarks roots)
+bench ui [--port 7420] [--host 127.0.0.1] [--open] [--foreground]   # the central web UI (see Web UI)
+bench init [path] [--name N] [--force]      # make a benchmarks root and list it in the UI (see Benchmarks roots)
+bench projects [list] [--json]              # the projects the UI lists: id, name, path, status
+bench projects add [path] [--name N]        # list the root found from path (default: here)
+bench projects remove <id>                  # take a project off the list; never deletes files
+bench service install|uninstall|start|stop|restart|status|logs   # the UI as a user service
 ```
 
 Selectors narrow what runs. They combine with AND; repeating one kind is an OR:
@@ -197,15 +201,24 @@ validate: { start_must_fail: false }
 ## Web UI
 
 ```bash
-bench ui                  # http://127.0.0.1:7420/
-bench ui --port 7460 --open
+bench ui                  # http://127.0.0.1:7420/: this project's page, or the Projects page
+bench ui --open
+bench ui --foreground --port 7460   # always serve in this terminal
 ```
 
-`bench ui` starts one Bun process that serves the web app in `ui/` and a JSON API under `/api/` ([docs/design/ui-api.md](docs/design/ui-api.md)). It finds its root once, when it starts, and reads the root's results, experiments, and benchmarks on each request, so a run that `bench run` writes in a terminal shows up as it goes. Restart it after editing `bench.yaml`. Pages: the experiment runs, one experiment run with its criterion matrices, a comparison of 2 to 4 runs, a single run with its transcript and diff, a benchmark with its history, and the experiment editor.
+One `bench ui` server serves every project on the machine (design: [docs/design/central-ui.md](docs/design/central-ui.md); API: [docs/design/ui-api.md](docs/design/ui-api.md)). `/` is the Projects page; each project's screens are under `/p/<id>/`. The projects are the entries of `projects.json` in `$BENCH_CONFIG_DIR`, else `$XDG_CONFIG_HOME/bench/`, else `~/.config/bench/`. `bench init` and `bench projects add` add to it (with no `--name` on a terminal they ask for the name and show the default), the UI's Add project does the same, and `bench projects remove` and the UI's Remove take a project off it without touching its files. Another command run inside a root that is not listed prints one line on stderr (on a terminal, never with `--json`) saying so.
+
+`bench ui` first asks the port for `/api/health`. When a bench UI answers, it prints the address: this project's page when the current root is listed, else the Projects page and the `bench projects add` hint. Else, when the service is installed and the port is 7420, it starts the service and waits for it. Else it serves in the foreground. `--foreground` always serves in the foreground; the service runs it.
+
+The server reads the project's folders on each request: `bench.yaml` again (an edit shows at once), the results, the experiments, and the benchmarks, so a run that `bench run` writes in a terminal shows up as it goes. The one cache is each results folder's list row, kept while its `summary.json` keeps its mtime and size. Pages per project: the experiment runs, one experiment run with its criterion matrices, a comparison of 2 to 4 runs, a single run with its transcript and diff, a benchmark with its history, and the experiment editor.
 
 From the editor you can save an experiment file, check it (the same errors and warnings as `bench check`, for the selectors and options you pick), and start it. The server decides whether it may start: a launch must carry the revision of a validation of the saved file with the same selectors and options, and the server validates again and refuses on any error. A run started there is an ordinary `bench run`, detached from the UI: it keeps going when you stop `bench ui`, and its output goes to `bench.log` in its results folder. Cancel sends it SIGINT, as Ctrl-C does. A run whose `bench run` process is gone while its summary still says running shows as interrupted.
 
 There is no login. The server binds 127.0.0.1, answers only requests whose `Host` names `localhost`, `127.0.0.1`, or `[::1]` (any port, so a forwarder that shifts a taken local port still works), and wants the header `X-Bench: 1` on every write. Do not expose the port; reach it from another machine through a port forward. The UI never shows agent prompt files, raw harness output, or the values of `env` (only the names).
+
+### The service
+
+`bench service install` writes a systemd user unit (`~/.config/systemd/user/bench-ui.service`) on Linux or a launchd agent (`~/Library/LaunchAgents/dev.bench.ui.plist`, log in `~/Library/Logs/bench-ui.log`) on macOS and starts it. It runs `<bun> <cli.ts> ui --foreground --port 7420`, restarts on failure, and records the `PATH` and `HOME` of the shell that ran install, because services start with a bare PATH and runs launched from the UI need `omp`, `claude`, `codex`, `kiro`, and `docker`. Run install again after a PATH change. `start`, `stop`, `restart`, `status`, and `logs` (journalctl, or the log file) do what they say; `uninstall` stops it and removes the file. Runs are detached and outlive a restart. On Linux the service survives logout only with lingering on; `status` says when it is off (`loginctl enable-linger $USER`).
 
 ## A run, step by step
 
@@ -313,6 +326,9 @@ src/
   tui.ts          tables and bar charts for the terminal
   root.ts         finds the benchmarks root and reads bench.yaml
   init.ts         bench init: a new root with a sample benchmark
+  projects.ts     the central UI's project list (projects.json): ids, guards, status
+  service.ts      bench service: the systemd unit and launchd plist, and their commands
+  uiclient.ts     bench ui: find a running bench UI and the address of this project's page
   config.ts       paths and constants
   types.ts        shapes shared by the modules
   *.test.ts       bun test: parsing and validation edge cases

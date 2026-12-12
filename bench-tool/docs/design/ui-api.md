@@ -1,26 +1,27 @@
 # bench UI: architecture and API contract
 
-The UI is the approved design in [final-mockups/](final-mockups/) (screens, navigation, interaction rules in its README), built for real over one benchmarks root: its results folder, its experiments folder, and its benchmark catalog. This file is the contract between the server and the web pages.
+The UI is the approved design in [final-mockups/](final-mockups/) (screens, navigation, interaction rules in its README), built for real. One server serves every project on the machine ([central-ui.md](central-ui.md)): a Projects page, and each project's screens over its own benchmarks root (its results folder, its experiments folder, and its benchmark catalog). This file is the contract between the server and the web pages.
 
-The root is found once when `bench ui` starts, as for every command: `$BENCH_ROOT`, else the nearest folder at or above the working folder with `bench.yaml` (or with `benchmarks/bench.yaml`), else the parent of bench-tool. `bench.yaml` names the results and experiments folders (in this repo `experiment-runs/` and `experiments/`); below, `<results>/` and `<experiments>/` stand for them. Restart `bench ui` after editing `bench.yaml`.
+The projects are the entries of `projects.json` (see [central-ui.md](central-ui.md)), read on every request that needs them. Each request under `/api/p/<id>/` reads that project's `bench.yaml` again, so an edit shows without a restart. `bench.yaml` names the results and experiments folders (in the benchmarks repo `experiment-runs/` and `experiments/`); below, `<results>/` and `<experiments>/` stand for them.
 
 ## Shape
 
-- `bench ui [--port 7420] [--host 127.0.0.1] [--open]` starts one Bun process: a JSON API under `/api/` and the static web app. Zero runtime npm dependencies, like the rest of bench-tool.
-- The web app is plain HTML, CSS, and ES modules in `bench-tool/ui/`, no build step. The server serves the files of `ui/` at `/` (`/css/bench.css`, `/js/app.js`, `/js/pages/*.js`) with the MIME type of their extension, and `ui/index.html` for every other non-`/api/` path; a small client router renders the screen. A path with an extension that names no file is a 404.
-- Files are the source of truth. The server keeps no database; it reads `experiment-runs/` on each request (summaries are small) and the catalog with a short in-memory cache invalidated by mtime.
-- Runs started from the UI are ordinary `bench run` child processes, detached, so they survive a UI restart. Live progress comes from the files they write (`summary.json`, each `run.json`), polled.
+- `bench ui [--port 7420] [--host 127.0.0.1] [--open] [--foreground]` uses the bench UI that already answers on the port, else starts the installed service, else serves in the foreground (see [central-ui.md](central-ui.md)). One Bun process: a JSON API under `/api/` and the static web app. Zero runtime npm dependencies, like the rest of bench-tool.
+- The web app is plain HTML, CSS, and ES modules in `bench-tool/ui/`, no build step. The server serves the files of `ui/` at their own addresses (`/css/bench.css`, `/js/app.js`, `/js/pages/*.js`) with the MIME type of their extension, so the app must use absolute asset URLs. `/` and every `/p/<id>/...` path get `ui/index.html` (with status 404 when the id is not listed); a small client router renders the screen. Any other path that names no file is a 404, the old unprefixed routes included.
+- Files are the source of truth. The server keeps no database. It reads the project's folders on each request; the one cache is the list row of each `summary.json`, kept while the file's mtime and size stay the same and dropped when it is gone, so a repeat results list reads only the folder entries. The catalog has a short in-memory cache per root, invalidated by mtime and by bench.yaml's settings.
+- Runs started from the UI are ordinary `bench run` child processes, detached, in the project's root with `BENCH_ROOT` set to it, so they survive a UI restart. Live progress comes from the files they write (`summary.json`, each `run.json`), polled.
 
 ## Client routes
 
 | Route | Screen (mockup file) |
 |---|---|
-| `/` | Home (`experiments.html`) |
-| `/e/<experiment>/<timestamp>` | Experiment run (`experiment.html`); `#criteria` anchor |
-| `/compare?runs=<exp>/<ts>,<exp>/<ts>[,...]` | Compare 2–4 runs (`compare.html`); without `runs`, a picker |
-| `/e/<experiment>/<timestamp>/r/<run key>` | Single run (`run.html`); run key as in summary.json, e.g. `coding__easy__csv-import-bug/qwen/r1` |
-| `/b/<area>/<level>/<benchmark>` | Benchmark (`benchmark.html`); `#criteria` anchor |
-| `/run` and `/run?file=experiments/<name>.yaml` | Run / edit (`runner.html`, `runner-editor.html` states) |
+| `/` | Projects |
+| `/p/<id>/` | Home (`experiments.html`) |
+| `/p/<id>/e/<experiment>/<timestamp>` | Experiment run (`experiment.html`); `#criteria` anchor |
+| `/p/<id>/compare?runs=<exp>/<ts>,<exp>/<ts>[,...]` | Compare 2–4 runs (`compare.html`); without `runs`, a picker |
+| `/p/<id>/e/<experiment>/<timestamp>/r/<run key>` | Single run (`run.html`); run key as in summary.json, e.g. `coding__easy__csv-import-bug/qwen/r1` |
+| `/p/<id>/b/<area>/<level>/<benchmark>` | Benchmark (`benchmark.html`); `#criteria` anchor |
+| `/p/<id>/run` and `/p/<id>/run?file=experiments/<name>.yaml` | Run / edit (`runner.html`, `runner-editor.html` states) |
 
 Matrix cells and drill-down links go to the single run. Where a cell holds several runs (repeats), link to the first and show the others in the run page's header as `r1 r2 …` switches.
 
@@ -35,13 +36,50 @@ Matrix cells and drill-down links go to the single run. Where a cell holds sever
 
 All responses are JSON unless noted; errors are `{ "error": string }` with 4xx/5xx. Types refer to `src/types.ts` and `src/results.ts`.
 
+### Projects (machine-wide)
+
+```ts
+GET  /api/health           → { ok: true; service: "bench-ui"; version: string }
+GET  /api/projects         → { config: string /* projects.json */; projects: ProjectSummary[] }
+POST /api/projects/preview { path: string; name?: string } → AddPlan
+POST /api/projects/add     { path: string; name?: string; create?: boolean } → { project: Project; added: boolean; created: boolean; files: string[] }
+POST /api/projects/remove  { id: string } → { removed: Project }
+
+interface Project { id: string; name: string; path: string }  // path: the real root folder, with bench.yaml
+type ProjectSummary =
+  | Project & { status: "ok"; problem: null;
+      benchmarks: number; experiments: number;
+      latest_run: { ref: string; timestamp: string; best_subject: string | null; score: number | null } | null; // the newest experiment run, any status
+      live_runs: number;                                                  // experiment runs running now
+      last_30_days: { experiment_runs: number; runs: number; cost_usd: number | null } } // started in the last 30 days; cost: subjects + judges
+  | Project & { status: "missing" | "invalid"; problem: string };       // nothing else
+interface AddPlan {
+  input: string;              // the path as sent
+  path: string;               // absolute, ~ expanded
+  root: string | null;        // the root found at or above path (bench.yaml there, or in its benchmarks/ child)
+  listed: Project | null;     // that root is already listed: add returns it
+  name: string;               // the name sent, else the listed name, else bench.yaml's, else init's default
+  id: string;                 // the id add would give
+  create: boolean;            // no root: add with create: true runs init
+  init_dir: string | null;    // where init would write: path when it is missing, empty, or named benchmarks; else path/benchmarks
+  files: string[];            // what init would create there, relative to init_dir
+  problems: string[];         // guard failures; add refuses with 400 { error, problems } while there are any
+}
+```
+
+The guards, the same as `bench projects add`: the path is absolute after `~` expansion, exists (for init: its parent exists), is inside the home folder after realpath, and neither lies inside nor contains another listed project. Add without `create: true` where there is no root is a 400. Remove never deletes files; an unknown id is a 404 `{ error, ids }`.
+
+### One project's endpoints
+
+Every endpoint below is served under `/api/p/<id>/` for that project's root: `GET /api/p/<id>/results`, `POST /api/p/<id>/launch`, and so on; the paths below leave out the prefix. An unknown id is a 404 `{ error, ids }`; a project whose status is not ok is a 409 `{ error, status, problem }`. The unprefixed addresses are gone (404).
+
 ### Root
 
 `GET /api/root` → `{ name: string; path: string; results: string; experiments: string; readme: { title: string; sections: { heading: string; html: string }[] } | null }`. `name` is `bench.yaml`'s name (default: the folder name). `path` is the absolute root folder. `results` and `experiments` are folder names inside it. `readme` is the root's README.md split and rendered like a benchmark's, or null without one.
 
 ### Results
 
-`GET /api/results` → `ResultRow[]`, newest first:
+`GET /api/results` → `ResultRow[]`, newest first (served from the list-row cache):
 
 ```ts
 interface ResultRow {

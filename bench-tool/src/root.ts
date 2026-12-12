@@ -1,5 +1,6 @@
 // The benchmarks root: the folder that holds the areas, the experiments, and the results, and its
 // bench.yaml. Every command and `bench ui` work on one root, found once per working folder.
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import { Fields, Problems, parseYamlMapping } from "./catalog";
@@ -86,9 +87,23 @@ export function findRoot(cwd = process.cwd(), env: Record<string, string | undef
 }
 
 let cache: { key: string; config: RootConfig } | null = null;
+const requestRoot = new AsyncLocalStorage<RootConfig>();
 
-/** The root of this process: found from the working folder and $BENCH_ROOT, read once per pair. */
+/**
+ * Runs `fn` with `config` as the root of everything it calls, through awaits too: the central
+ * UI serves each `/api/p/<id>/` request for its own project this way.
+ */
+export function withRoot<T>(config: RootConfig, fn: () => T): T {
+  return requestRoot.run(config, fn);
+}
+
+/**
+ * The root of this request (see withRoot), else of this process: found from the working folder
+ * and $BENCH_ROOT, read once per pair.
+ */
 export function rootConfig(): RootConfig {
+  const scoped = requestRoot.getStore();
+  if (scoped) return scoped;
   const key = `${process.env.BENCH_ROOT ?? ""}\u0000${process.cwd()}`;
   if (cache?.key !== key) {
     const { dir, found } = findRoot();

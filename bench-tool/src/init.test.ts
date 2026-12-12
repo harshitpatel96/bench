@@ -10,8 +10,9 @@ afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const CLI = path.join(TOOL_DIR, "src", "cli.ts");
 
-function bench(args: string[], cwd: string) {
-  const env = { ...process.env };
+/** The CLI with a project list of its own; `extra` overrides the environment, such as HOME. */
+function bench(args: string[], cwd: string, extra: Record<string, string> = {}) {
+  const env: Record<string, string | undefined> = { ...process.env, BENCH_CONFIG_DIR: path.join(tmp, "config"), ...extra };
   delete env.BENCH_ROOT;
   const r = Bun.spawnSync([process.execPath, CLI, ...args], { cwd, env, stdout: "pipe", stderr: "pipe" });
   return { code: r.exitCode, out: `${r.stdout.toString()}${r.stderr.toString()}` };
@@ -67,4 +68,24 @@ describe("bench init", () => {
     expect(check.out).toContain("✓ experiments/example.yaml: 1 test, 1 run selected");
     expect(check.code).toBe(0);
   }, 120_000);
+
+  test("init lists the new root in the bench UI; projects lists and removes it, and add finds it from inside", () => {
+    const home = path.join(tmp, "home");
+    const env = { HOME: home };
+    fs.mkdirSync(path.join(home, "work"), { recursive: true });
+    const init = bench(["init", "work", "--name", "My Work"], home, env);
+    expect(init.code).toBe(0);
+    expect(init.out).toContain('listed in the bench UI as "my-work"');
+    const list = JSON.parse(bench(["projects", "--json"], home, env).out);
+    expect(list.projects).toEqual([{ id: "my-work", name: "My Work", path: path.join(home, "work"), status: "ok", problem: null }]);
+    expect(bench(["projects", "add"], path.join(home, "work", "example", "easy"), env).out).toContain('already listed: "my-work"');
+    const removed = bench(["projects", "remove", "my-work"], home, env);
+    expect(removed.out).toContain("its files in");
+    expect(fs.existsSync(path.join(home, "work", "bench.yaml"))).toBe(true);
+    expect(bench(["projects", "add", "work", "--name", "again"], home, env).out).toContain('added "again"');
+    // Outside the home folder, init still works and says why the root is not listed.
+    const outside = bench(["init", path.join(tmp, "outside")], tmp, env);
+    expect(outside.code).toBe(0);
+    expect(outside.out).toContain("not listed in the bench UI");
+  }, 60_000);
 });
