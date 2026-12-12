@@ -239,6 +239,10 @@ pre.code .add{color:var(--pos)}pre.code .del{color:var(--accent)}pre.code .hunk{
 .secproofs{margin:-2px 0 10px 11px}.secproofs .proof{display:block;margin-bottom:3px}
 .bt tr.rowerr td{box-shadow:inset 0 -1px 0 var(--neg)}.bt tr.rowerr td:first-child{box-shadow:inset 3px 0 0 var(--neg)}
 .bt tr.rowwarn td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+.field.role{border-left:3px solid var(--rule-soft);padding:6px 0 4px 12px;margin-bottom:12px}
+.field.role.err{border-left-color:var(--neg);background:var(--err-bg)}.field.role.err>.k{color:var(--neg)}
+.field.role.warn{border-left-color:var(--warn);background:var(--warn-bg)}
+.field.role .bt{margin-top:4px}
 .field.unshown{border:1px solid var(--neg);background:var(--err-bg);padding:8px 12px;margin-bottom:16px}
 .field.unshown.warn{border-color:var(--warn);background:var(--warn-bg)}
 .field.unshown .proof{display:inline;margin-top:0}

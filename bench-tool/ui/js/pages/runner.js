@@ -425,16 +425,36 @@ async function editor(main, ctx, file) {
       case "remove-subject": {
         const list = asList(getAt(d, a.list));
         list.splice(Number(a.i), 1);
+        // A role with no one left goes, and a roles mapping with no role left goes too (the defaults apply again).
+        const role = /^(.*\.roles)\.[^.[\]]+$/.exec(a.list);
+        if (role && !list.length) {
+          delAt(d, a.list);
+          if (!Object.keys(getAt(d, role[1]) ?? {}).length) delAt(d, role[1]);
+        } else setAt(d, a.list, list);
+        fromDoc(d, true);
+        break;
+      }
+      case "role-use": {
+        // { label: x } alone names a subject of the same test: that subject plays the role in every run.
+        const list = asList(getAt(d, a.list));
+        if (!list.some((s) => s && Object.keys(s).length === 1 && s.label === a.label)) list.push({ label: a.label });
         setAt(d, a.list, list);
         fromDoc(d, true);
         break;
       }
+      case "role-unset":
+        delAt(d, a.path);
+        if (!Object.keys(getAt(d, a.path.replace(/\.[^.]+$/, "")) ?? {}).length) delAt(d, a.path.replace(/\.[^.]+$/, ""));
+        fromDoc(d, true);
+        break;
       case "use-defaults":
         delAt(d, a.path);
         fromDoc(d, true);
         break;
       case "override-list": {
-        setAt(d, a.path, structuredClone(asList(getAt(d, a.from))));
+        // Subjects and judges are lists; roles is a mapping of role → list, copied whole.
+        const src = getAt(d, a.from);
+        setAt(d, a.path, structuredClone(src && typeof src === "object" && !Array.isArray(src) && a.path.endsWith(".roles") ? src : asList(src)));
         fromDoc(d, true);
         break;
       }
@@ -623,13 +643,30 @@ async function editor(main, ctx, file) {
       gotoLine(main, line);
       return;
     }
-    if (S.tab !== "sheet" || S.panel) {
+    // A test's roles are edited in its test editor: open it there. A problem of the test already open stays in it.
+    const tm = /^tests\[(\d+)\](\.roles\b)?/.exec(path);
+    const inEditor = tm && (tm[2] || (S.panel?.kind === "test" && S.panel.i === Number(tm[1])));
+    if (inEditor) {
+      if (S.tab !== "sheet" || S.panel?.kind !== "test" || S.panel.i !== Number(tm[1])) {
+        S.tab = "sheet";
+        S.panel = { kind: "test", i: Number(tm[1]) };
+        draw();
+      }
+    } else if (S.tab !== "sheet" || S.panel) {
       S.tab = "sheet";
       S.panel = null;
       draw();
     }
-    const anchor = placeOf(sheetAnchors(S.v.doc), sheetPath(S.v.doc, path)) ?? "";
-    const el = main.querySelector(`[data-anchor="${CSS.escape(anchor)}"]`);
+    // The nearest place on screen: in the test editor the deepest [data-anchor] on the path, in the sheet its placement.
+    const ks = path.split(/(?=[.[])/).filter(Boolean);
+    const deepest = () => {
+      for (let n = ks.length; n > 0; n--) {
+        const hit = main.querySelector(`[data-anchor="${CSS.escape(ks.slice(0, n).join(""))}"]`);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const el = inEditor ? deepest() : main.querySelector(`[data-anchor="${CSS.escape(placeOf(sheetAnchors(S.v.doc), sheetPath(S.v.doc, path)) ?? "")}"]`);
     if (!el) return;
     el.scrollIntoView({ block: "center" });
     el.querySelector("input,select")?.focus({ preventScroll: true });
@@ -871,7 +908,7 @@ function toggle(S, label, path, options, inherit, problems, unset = null) {
   return html`<div class="field${sevClass(ps)}" data-anchor="${path}"><span class="k">${label}${override ? html`<span class="dag">†</span>` : ""}</span><span class="toggle">${unset ? html`<button class="${val === undefined ? "on" : ""}" data-act="unset" data-path="${path}">${unset} (${inherit})</button> / ` : ""}${options.map((o, i) => html`${i ? " / " : ""}<button class="${val === o ? "on" : ""}" data-act="set" data-path="${path}" data-v="${o}">${o}</button>`)}${!unset && val === undefined ? html`<span class="inh">${inherit}</span>` : ""}</span>${proofs(ps)}</div>`;
 }
 
-function subjectRows(S, env, listPath, list, problems, { judge = false } = {}) {
+function subjectRows(S, env, listPath, list, problems, { judge = false, noun = judge ? "a judge" : "a subject" } = {}) {
   const ix = (i) => `${listPath}[${i}]`;
   return html`<table class="bt"><thead><tr><th>Label</th><th>Harness</th><th>Model</th><th>Agent</th><th>Thinking</th><th></th></tr></thead><tbody>${list.map((s, i) => {
     const ps = pick(problems, ix(i));
@@ -879,8 +916,12 @@ function subjectRows(S, env, listPath, list, problems, { judge = false } = {}) {
     const cell = (k, body) => html`<td class="${bad(k).length ? (sevClass(bad(k)) === " err" ? "neg" : "warnc") : ""}">${body}</td>`;
     const label = labelOf(s);
     const info = { harness: s?.harness, model: s?.model, agent: s?.agent && s.agent !== "none" ? { name: s.agent } : null, thinking: s?.thinking };
+    // `{ label: x }` alone names a subject of the same test (a role played by that subject in every run).
+    if (s && typeof s === "object" && Object.keys(s).length === 1 && typeof s.label === "string") {
+      return html`<tr data-anchor="${ix(i)}"><td style="white-space:nowrap"><b>${s.label}</b></td><td colspan="4" class="small${ps.length ? " neg" : ""}">the test's subject <b>${s.label}</b>, in every run</td><td class="nowrap"><button class="linkbtn quiet" data-act="remove-subject" data-list="${listPath}" data-i="${i}">remove</button></td></tr>${ps.length ? html`<tr><td></td><td colspan="5" style="border-bottom:1px solid var(--rule-soft)">${proofs(ps)}</td></tr>` : ""}`;
+    }
     return html`<tr data-anchor="${ix(i)}"><td style="white-space:nowrap">${judge ? "" : swatch(label, info)}<b>${label}</b>${s?.label ? "" : html` <span class="small muted">(default)</span>`}</td>${cell("harness", s?.harness ?? html`<span class="neg">—</span>`)}${cell("model", s?.model ? html`<span class="mono">${s.model}</span>` : html`<span class="zero">harness default</span>`)}${cell("agent", html`<span class="small">${s?.agent && s.agent !== "none" ? s.agent : "base agent (none)"}</span>`)}${cell("thinking", html`<span class="small">${s?.thinking ?? "—"}</span>`)}<td class="nowrap"><button class="linkbtn" data-act="edit-subject" data-list="${listPath}" data-i="${i}">edit</button> · <button class="linkbtn quiet" data-act="remove-subject" data-list="${listPath}" data-i="${i}">remove</button></td></tr>${ps.length ? html`<tr><td></td><td colspan="5" style="border-bottom:1px solid var(--rule-soft)">${proofs(ps)} <button class="linkbtn small" data-act="edit-subject" data-list="${listPath}" data-i="${i}">Open the editor.</button></td></tr>` : ""}`;
-  })}</tbody></table><div style="margin-top:8px"><button class="linkbtn" data-act="add-subject" data-list="${listPath}">+ add ${judge ? "a judge" : "a subject"}</button></div>`;
+  })}</tbody></table><div style="margin-top:8px"><button class="linkbtn" data-act="add-subject" data-list="${listPath}">+ add ${noun}</button></div>`;
 }
 
 /** The places the sheet renders problems at: its controls, its tables and their rows, and the tests section. */
@@ -1000,7 +1041,7 @@ function testEditor(S, env) {
       : html`<div class="small">Inherits ${count(asList(defaults[key]).length, judge ? "judge" : "subject")}: ${asList(defaults[key]).map(labelOf).join(", ") || "none"}. <button class="linkbtn" data-act="override-list" data-path="${p}.${key}" data-from="${from}">Give this test its own ${key}</button></div>`;
   };
   const bm = env.bmById.get(String(tst.benchmark));
-  return html`<div class="fig"><div class="figtitle">Test editor — ${p}</div><div class="figsub">${bm ? html`<a class="bm" href="${bmHref(bm.id)}">${bm.id}</a> · ${bm.title}` : html`<span class="neg">${tst.benchmark}</span> is not in the catalogue`} · empty fields inherit the defaults</div>
+  return html`<div class="fig" data-anchor="${p}"><div class="figtitle">Test editor — ${p}</div><div class="figsub">${bm ? html`<a class="bm" href="${bmHref(bm.id)}">${bm.id}</a> · ${bm.title}` : html`<span class="neg">${tst.benchmark}</span> is not in the catalogue`} · empty fields inherit the defaults</div>
 <div class="frow" style="margin-top:12px">${field(S, "Benchmark", `${p}.benchmark`, { span: 2, problems })}
 <div class="field"><span class="k">Enabled</span><span class="toggle"><button class="${tst.enabled !== false ? "on" : ""}" data-act="unset" data-path="${p}.enabled">yes</button> / <button class="${tst.enabled === false ? "on" : ""}" data-act="set" data-type="bool" data-path="${p}.enabled" data-v="false">no</button></span></div>
 ${field(S, "Repeats", `${p}.repeats`, { type: "number", inherit: d.repeats ?? ENGINE.repeats, problems })}</div>
@@ -1008,9 +1049,45 @@ ${field(S, "Repeats", `${p}.repeats`, { type: "number", inherit: d.repeats ?? EN
 <div class="frow">${field(S, "Image", `${p}.image`, { span: 2, inherit: defaults.image ?? bm?.sandbox_image ?? ENGINE.image, problems })}</div>
 <div class="figtitle" style="margin:14px 0 8px">Subjects</div>${list("subjects", false)}
 <div class="figtitle" style="margin:18px 0 8px">Judges</div>${list("judges", true)}
-${tst.roles ? html`<div class="figtitle" style="margin:18px 0 8px">Roles</div><div class="small">${Object.entries(tst.roles).map(([r, v]) => html`<b>${r}</b> ← ${asList(v).map(labelOf).join(", ")}<br>`)}Edit roles in the Source tab.</div>` : ""}
+${rolesSection(S, env, tst, p, bm, defaults, problems)}
 ${proofs(problems.filter((x) => x.path === p))}
 <div style="display:flex;gap:14px;margin-top:18px"><button class="btn" data-act="panel-close">Done</button></div></div>`;
+}
+
+/**
+ * The test's roles: for a benchmark with steps, who plays each role after the first. The first
+ * step's role is the subjects; a later role is played by its own subject (or list, one after the
+ * other) in every run. Problems at `<test>.roles.<role>` show on that role.
+ */
+function rolesSection(S, env, tst, p, bm, defaults, problems) {
+  const steps = (bm?.steps ?? []).map((s) => s.role);
+  const first = steps[0];
+  const later = [...new Set(steps.slice(1).filter((r) => r !== first))];
+  const own = "roles" in tst && tst.roles && typeof tst.roles === "object";
+  const roles = own ? tst.roles : defaults.roles && typeof defaults.roles === "object" ? defaults.roles : {};
+  const extra = own ? Object.keys(tst.roles).filter((r) => !later.includes(r)) : [];
+  if (!later.length && !extra.length && !under(problems, `${p}.roles`).length) return "";
+  const inherited = !own && Object.keys(roles).length > 0;
+  const subjects = asList(tst.subjects ?? defaults.subjects).map(labelOf);
+  const rolePath = (r) => `${p}.roles.${r}`;
+  const role = (r) => {
+    const list = asList(roles[r]);
+    const at = rolePath(r);
+    const ps = under(problems, at);
+    const mine = problems.filter((x) => x.path === at);
+    const users = list.filter((s) => s && Object.keys(s).length === 1 && typeof s.label === "string").map((s) => s.label);
+    const head = list.length ? html`${count(list.length, "subject")}${list.length > 1 ? " — one after the other" : ""}` : html`<span class="neg">${t("runner.roleNeeds", "needs a subject")}</span>`;
+    const body = inherited
+      ? html`<div class="small">${list.map(labelOf).join(", ")} <span class="zero">(from defaults.roles)</span></div>`
+      : html`${list.length ? subjectRows(S, env, at, list, problems, { noun: `a ${r}` }) : html`<div><button class="linkbtn" data-act="add-subject" data-list="${at}">+ add a ${r}</button></div>`}
+<div class="small" style="margin-top:6px">${subjects.filter((l) => !users.includes(l)).map((l, k) => html`${k ? " · " : ""}<button class="linkbtn" data-act="role-use" data-list="${at}" data-label="${l}">use ${l}</button>`)}${subjects.length ? html` <span class="zero">— the same subject in every run</span>` : ""}</div>`;
+    return html`<div class="field role${sevClass(ps)}" data-anchor="${at}"><span class="k">${r} <span style="text-transform:none;letter-spacing:0" class="small">— ${head}</span></span>${proofs(mine)}${body}</div>`;
+  };
+  const stray = (r) => html`<div class="field role${sevClass(under(problems, rolePath(r)))}" data-anchor="${rolePath(r)}"><span class="k">${r}</span>${proofs(under(problems, rolePath(r)))}<div class="small">${later.length ? `not a later role of this benchmark (its later roles: ${later.join(", ")})` : "this benchmark has one step, so it has no other roles"} · <button class="linkbtn" data-act="role-unset" data-path="${rolePath(r)}">remove ${r}</button></div></div>`;
+  return html`<div class="figtitle" style="margin:18px 0 6px" data-anchor="${p}.roles">Roles <span class="small" style="text-transform:none;letter-spacing:0">— steps: ${steps.join(" → ")}</span></div>
+<div class="small" style="margin-bottom:10px">${first ? tf("runner.rolesWhy", "{first} is played by the subjects; each later role needs its own subject, the same for every subject run, so only the {first} differs.", { first }) : ""}${inherited ? html` These come from <span class="mono">defaults.roles</span>. <button class="linkbtn" data-act="override-list" data-path="${p}.roles" data-from="defaults.roles">Give this test its own roles</button>` : own && defaults.roles ? html` This test's roles replace <span class="mono">defaults.roles</span>. <button class="linkbtn" data-act="use-defaults" data-path="${p}.roles">Use the defaults instead</button>` : ""}</div>
+${proofs(problems.filter((x) => x.path === `${p}.roles`))}
+${later.map(role)}${extra.map(stray)}`;
 }
 
 function subjectEditor(S, env) {

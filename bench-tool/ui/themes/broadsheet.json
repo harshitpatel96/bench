@@ -218,6 +218,8 @@
     "runner.pickTitle": "Pick an experiment",
     "runner.planned": "Planned",
     "runner.problems": "Problems",
+    "runner.roleNeeds": "needs a subject",
+    "runner.rolesWhy": "{first} is played by the subjects; each later role needs its own subject, the same for every subject run, so only the {first} differs.",
     "runner.sheet": "Sheet",
     "runner.source": "Source · YAML",
     "runner.start": "Start another",
