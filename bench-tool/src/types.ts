@@ -248,4 +248,6 @@ export interface RunRecord {
   /** Highest minus lowest judge score, with two or more judges. */
   judge_spread: number | null;
   score: number | null;
+  /** planHash of the run's plan: what a retry compares. Missing in runs written before bench recorded it. */
+  plan_hash?: string;
 }

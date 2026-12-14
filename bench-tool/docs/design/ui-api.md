@@ -100,6 +100,9 @@ interface ResultRow {
   })[];
   subject_info: Record<string, PublicSubject>; // as in RunReport
   prev: string | null;         // ref of the previous run of the same experiment
+  retryable: boolean;          // not running, and some run is not done: Retry applies
+  rerun_of: string | null;     // the experiment run this one reruns
+  retries: number;             // how many retries this experiment run has had
 }
 ```
 
@@ -107,6 +110,9 @@ interface ResultRow {
 
 ```ts
 interface RunReport extends Summary {          // Summary from results.ts (rubrics: benchmark id → { id, name, weight, description }[]), plus:
+  rerun_of: string | null;                     // the experiment run this one reruns
+  retries: { at: string; kept: number; rejudged: number; rerun: number; dropped: number; edited: boolean }[]; // each retry, oldest first; [] without one
+  retryable: boolean;                          // as in ResultRow
   status: ResultRow["status"];                 // "interrupted" when summary.json says running but its pid is gone
   ref: string; prev: string | null; wall_ms: number | null;
   cost_usd: number | null; subject_cost_usd: number | null; judge_cost_usd: number | null; // as in ResultRow
@@ -157,6 +163,8 @@ interface CriterionCell {
 
 `GET /api/results/<exp>/<ts>/file?key=<run key>&name=<relative path>` → the file as `text/plain; charset=utf-8` (cap 2 MB, then truncated with a marker). Only files under that run's folder.
 
+`GET /api/results/<exp>/<ts>/editable` → `{ text: string; selectors: Selectors /* every key */; include_disabled: boolean; parallel: number; source: string | null }`: the experiment run's `experiment.yaml` snapshot as an experiment document to edit, for Edit and retry and Edit and rerun ([retry-rerun.md](retry-rerun.md)). The tests that ran, with their subjects written out; a setting that every test has goes to `defaults` with its most common value, and a common `repeats` to the top. `source`, `selection`, and the computed `timeout_sec` are left out; the selection comes back as `selectors` and `include_disabled`. `source` is `<experiments>/x.yaml` while the file it ran from is still in the experiments folder, else null. Parsing `text` gives the same runs with the same plan hashes as the snapshot, so a retry of it unedited keeps every done run.
+
 ### Live
 
 `GET /api/live` → `{ runs: LiveRun[] }`: every run (queued, active, and finished, for the dot grid) of every experiment run whose status is running:
@@ -205,7 +213,7 @@ The markdown renderer is small and safe: headings, paragraphs, lists, bold/itali
 
 `GET /api/experiments/file?path=<experiments>/x.yaml` → `{ path, text }`. Every experiment `path` in the API starts with the root's experiments folder name, as `GET /api/root` gives it.
 
-`POST /api/experiments/validate` body `{ text: string; selectors?: Selectors; include_disabled?: boolean; parallel?: number }` →
+`POST /api/experiments/validate` body `{ text: string; selectors?: Selectors; include_disabled?: boolean; parallel?: number; from?: { ref: string /* <exp>/<ts> */; mode: "retry" | "rerun" } }` →
 
 ```ts
 { doc: object | null;          // the raw YAML document as plain JSON, for the sheet view: what the file says, not the resolved values
@@ -213,8 +221,9 @@ The markdown renderer is small and safe: headings, paragraphs, lists, bold/itali
   problems: Problem[];
   errors: number;              // problems with severity "error"; any error blocks a launch
   warnings: number;            // problems with severity "warning"; they never block
-  revision: string;            // hash of (text, selectors, include_disabled, parallel); pass it to POST /api/launch
-  plan: { runs: number; per_test: { index: number; benchmark: string; enabled: boolean; runs: number }[] } | null; // the runs these selectors and include_disabled select
+  revision: string;            // hash of (text, selectors, include_disabled, parallel, from); pass it to POST /api/launch
+  plan: { runs: number; per_test: { index: number; benchmark: string; enabled: boolean; runs: number }[];  // the runs these selectors and include_disabled select
+          kept: number; rejudged: number; again: number; dropped: number; total: number } | null;    // what launch would do; without from or for a rerun: again = total = runs
   estimate: { cost_usd: number | null;         // subject_cost_usd + judge_cost_usd
               subject_cost_usd: number | null; // the subjects' spend; null when no past run reported one
               judge_cost_usd: number | null;   // the judges' spend on those runs; null when no past run reported one
@@ -249,6 +258,9 @@ The server is the only authority on whether an experiment can run: `bench check`
 | `scoring-zero` | error | `scoring` weights sum to 0 |
 | `docker-harness` | error | `sandbox: docker` or `judge_sandbox: docker` with a harness Docker cannot run |
 | `no-runs` | error | the selectors and include_disabled select no run |
+| `from-running` | error | retry: that experiment run's `bench run` is still alive |
+| `from-renamed` | error | retry: the edit changed `name`; the results folder belongs to the name |
+| `nothing-to-retry` | error | retry: every run is done and unchanged (again + rejudged = 0) |
 | `docker-down` | error | a selected run needs Docker and `docker info` fails |
 | `image-missing` | error | a selected run's sandbox image is not on this machine |
 | `harness-missing` | error | a selected run's harness CLI is not on PATH |
@@ -264,9 +276,13 @@ Model, thinking, and agent problems are errors for a player in a test that would
 
 ### Launch
 
-`POST /api/launch` body `{ path: "<experiments>/x.yaml", revision: string, selectors?: Selectors, parallel?: number, include_disabled?: boolean }` → `{ ref, pid }`. Starts `bench run` detached, in the root with `BENCH_ROOT` set to it, with stdout/stderr to `<results>/<exp>/<ts>/bench.log`. The run writes its `pid` into `summary.json`.
+`POST /api/launch` body `{ path?: "<experiments>/x.yaml"; text?: string; save?: boolean; from?: { ref, mode }; revision: string; selectors?: Selectors; parallel?: number; include_disabled?: boolean }` → `{ ref, pid }`. Exactly one of `path` (a saved file) and `text` (an unsaved edit). Starts `bench run` detached, in the root with `BENCH_ROOT` set to it, with stdout/stderr to `<results>/<exp>/<ts>/bench.log`. The run writes its `pid` into `summary.json`.
 
-The gate: the server reads the saved file, validates it again with the body's selectors and options, and computes their revision. It refuses with 409 `{ error, stale, revision, problems, errors, warnings }` (`revision` is the fresh one, `problems` the fresh validation's) when:
+- `text`: written to `<results>/<exp>/.launch-<id>.yaml` for `bench run`, which parses it as the snapshot's source (`--source`), so relative agent paths resolve as before and the new snapshot still names the original file. The temporary file is removed once `bench run` has taken over. With `save: true` (only with `text` and `from`), the text is first saved over that source; refused when `editable` would give `source: null`.
+- `from: { mode: "retry" }`: `bench run --resume`, in the same folder; `ref` is that experiment run. The answer comes once its summary names the new pid; the earlier `bench.log` moves to `retries/<n>/bench.log`.
+- `from: { mode: "rerun" }`: `bench run --rerun`, a new folder whose summary has `rerun_of`.
+
+The gate: the server reads the saved file (or takes the text), validates it again with the body's selectors, options, and from, and computes their revision. It refuses with 409 `{ error, stale, revision, problems, errors, warnings }` (`revision` is the fresh one, `problems` the fresh validation's) when:
 
 - `revision` is missing, or differs from the fresh one (`stale: true`): the file, the selectors, or the options changed since the client validated. Save, validate the saved text with the same inputs, then launch with that revision.
 - the fresh validation has errors (`stale: false`), even when the revision matches.

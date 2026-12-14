@@ -5,11 +5,12 @@
 import { api } from "../api.js";
 import { dotGrid } from "../charts.js";
 import { bmHref, clock, color, count, duration, esc, html, isNum, levelRank, money, num, shortDate, stampLabel, swatch, tip } from "../format.js";
-import { costSplit, costStat, empty, fig, header, statline } from "../parts.js";
+import { costSplit, costStat, empty, fig, header, planText, statline } from "../parts.js";
 import { defLabel, defTh } from "../glossary.js";
 import { getRoot } from "../root.js";
 import { t, tf } from "../theme.js";
 import { base, inHref } from "../project.js";
+import { actionButtons, installActions } from "../retry.js";
 
 const NEW_TEMPLATE = `name: new-experiment
 description: ""
@@ -73,6 +74,12 @@ function editDistance(a, b) {
 const closest = (x, options) => options.map((o) => [o, editDistance(String(x), String(o))]).sort((p, q) => p[1] - q[1]).find(([, dist]) => dist <= Math.max(2, String(x).length / 3))?.[0] ?? null;
 
 export async function render(main, ctx) {
+  const from = ctx.query.get("from");
+  if (from) {
+    const mode = ctx.query.get("mode");
+    if (mode !== "retry" && mode !== "rerun") throw new Error(`mode must be retry or rerun, not "${mode}"`);
+    return editor(main, ctx, null, { ref: from, mode });
+  }
   const file = ctx.query.get("file");
   if (!file) return picker(main, ctx);
   return editor(main, ctx, file);
@@ -143,7 +150,12 @@ function isoStamp(iso) {
 }
 
 // ---- the editor ----
-async function editor(main, ctx, file) {
+/**
+ * The editor. With `from` ({ ref, mode }) it edits the snapshot of that experiment run for Edit and
+ * retry or Edit and rerun: the check and the launch carry `from`, Revert goes back to the snapshot,
+ * and the file in experiments/ changes only when "Also save these edits" is ticked.
+ */
+async function editor(main, ctx, file, from = null) {
   const isNew = file === "__new__";
   const S = {
     path: isNew ? null : file,
@@ -166,8 +178,25 @@ async function editor(main, ctx, file) {
     vKey: null,
     checking: false,
     expDir: "experiments",
+    from,
+    // From mode: the experiment file the run came from, and whether a launch also saves the edits to it.
+    source: null,
+    alsoSave: false,
   };
-  if (isNew) {
+  if (from) {
+    const e = await api.editable(from.ref);
+    S.text = e.text;
+    S.saved = e.text;
+    S.source = e.source;
+    const sel = e.selectors ?? {};
+    S.exec.area = sel.area?.[0] ?? "";
+    S.exec.levels = new Set(sel.level ?? []);
+    S.exec.test = (sel.test ?? []).join(",");
+    S.exec.subjects = new Set(sel.subject ?? []);
+    S.exec.tags = new Set(sel.tag ?? []);
+    S.exec.includeDisabled = !!e.include_disabled;
+    S.exec.parallel = e.parallel;
+  } else if (isNew) {
     S.text = sessionStorage.getItem("bench.draft") ?? NEW_TEMPLATE;
     S.saved = null;
   } else {
@@ -219,6 +248,7 @@ async function editor(main, ctx, file) {
     }
   };
   ctx.setRedraw(draw);
+  ctx.onLeave(installActions(main, ctx));
   ctx.setGuard(() => (S.saved === null || S.text !== S.saved ? "This experiment has unsaved changes. Leave anyway?" : null));
 
   // Every change (source, sheet, selectors, parallel, disabled tests) re-validates, debounced. The
@@ -529,6 +559,10 @@ async function editor(main, ctx, file) {
         draw();
         break;
       }
+      case "also-save":
+        S.alsoSave = btn.checked;
+        draw();
+        break;
       case "exec-disabled":
         S.exec.includeDisabled = !S.exec.includeDisabled;
         revalidate();
@@ -576,14 +610,22 @@ async function editor(main, ctx, file) {
 
   async function launch() {
     if (!gate(S).ok) return;
-    if (S.path === null || S.text !== S.saved) {
+    // From mode never saves on its own: the edit goes as text, and to the source file only when asked.
+    if (!S.from && (S.path === null || S.text !== S.saved)) {
       await save();
       if (S.text !== S.saved) return;
     }
     S.launching = true;
     draw();
     try {
-      const out = await api.launch({ path: S.path, ...inputs(S, false), revision: S.v.revision });
+      const body = S.from ? { text: S.text, ...inputs(S, false), revision: S.v.revision, ...(S.alsoSave && S.source ? { save: true } : {}) } : { path: S.path, ...inputs(S, false), revision: S.v.revision };
+      const out = await api.launch(body);
+      if (S.from) {
+        // Retry and rerun go to the live experiment run page (the same folder for a retry).
+        S.saved = S.text;
+        ctx.navigate(inHref(`/e/${out.ref}`));
+        return;
+      }
       S.liveRef = out.ref;
       S.note = { msg: `Started ${out.ref} (pid ${out.pid}).`, bad: false };
       await pollLive();
@@ -715,7 +757,7 @@ function sourceSize(lines, widest = 0) {
 }
 
 // ---- the run gate: the server's validation of exactly these inputs decides ----
-/** What validate and launch are asked about: the text, the Execute rail's selectors, parallel, disabled tests. */
+/** What validate and launch are asked about: the text, the Execute rail's selectors, parallel, disabled tests, and `from` in retry or rerun mode. */
 function inputs(S, withText = true) {
   const ex = S.exec;
   const selectors = {};
@@ -724,8 +766,10 @@ function inputs(S, withText = true) {
   if (ex.test.trim()) selectors.test = ex.test.split(",").map((s) => s.trim()).filter(Boolean);
   if (ex.subjects.size) selectors.subject = [...ex.subjects];
   if (ex.tags.size) selectors.tag = [...ex.tags];
-  return { ...(withText ? { text: S.text } : {}), selectors, include_disabled: ex.includeDisabled, ...(isNum(ex.parallel) ? { parallel: ex.parallel } : {}) };
+  return { ...(withText ? { text: S.text } : {}), selectors, include_disabled: ex.includeDisabled, ...(isNum(ex.parallel) ? { parallel: ex.parallel } : {}), ...(S.from ? { from: S.from } : {}) };
 }
+/** The runs a launch does: a retry runs the again and re-judged ones; anything else, the selected runs. */
+const launchRuns = (S) => (S.from?.mode === "retry" ? (S.v.plan?.again ?? 0) + (S.v.plan?.rejudged ?? 0) : S.v.plan?.runs ?? 0);
 const inputKey = (S) => JSON.stringify(inputs(S));
 const severity = (p) => (p.severity === "warning" ? "warning" : "error");
 const errorsOf = (v) => (isNum(v?.errors) ? v.errors : (v?.problems ?? []).filter((p) => severity(p) === "error").length);
@@ -741,8 +785,9 @@ function gate(S) {
   if (S.launching) return { ok: false, why: t("runner.starting", "Starting…") };
   if (S.checking || S.vKey !== inputKey(S) || !S.v?.revision) return { ok: false, why: t("runner.checking", "Checking…") };
   const e = errorsOf(S.v);
-  const onlyNoRuns = e && (S.v.problems ?? []).every((p) => severity(p) !== "error" || p.code === "no-runs");
-  if (onlyNoRuns || (!e && !S.v.plan?.runs)) return { ok: false, why: t("runner.noRuns", "No runs match the selection") };
+  const only = (code) => e && (S.v.problems ?? []).every((p) => severity(p) !== "error" || p.code === code);
+  if (only("nothing-to-retry")) return { ok: false, why: t("runner.nothingToRetry", "Nothing to retry: every run is done") };
+  if (only("no-runs") || (!e && !launchRuns(S))) return { ok: false, why: t("runner.noRuns", "No runs match the selection") };
   if (e) return { ok: false, why: e === 1 ? t("runner.fix1", "Fix 1 error to run") : tf("runner.fixN", "Fix {n} errors to run", { n: e }) };
   return { ok: true };
 }
@@ -768,25 +813,42 @@ function page(S, env) {
   const liveP = S.live?.runs?.length ? liveProgress(S.live.runs) : null;
 
   const warnText = nWarn ? html`; ${count(nWarn, "warning")} ${nWarn === 1 ? "does" : "do"} not hold it` : "";
+  const pl = v.plan ?? {};
   const takeaway = nErr
     ? html`<b>${count(nErr, "error")}</b> ${nErr === 1 ? "holds" : "hold"} the run: ${errs.slice(0, 3).map((p, i) => html`${i ? "; " : ""}${clip(p.message.split("\n")[0], 90)}`)}${errs.length > 3 ? "; …" : ""}${nWarn ? html` · ${count(nWarn, "warning")}` : ""}.`
-    : html`Ready: <b>${count(runs, "run")}</b> selected${v.estimate?.basis ? html`, estimated from ${count(v.estimate.basis, "past run")}` : ""}${warnText}.`;
+    : S.from
+      ? html`${S.from.mode === "retry" ? t("action.retry", "Retry") : t("action.rerun", "Rerun")}: <b>${planText(S.from.mode, pl)}</b>${warnText}.`
+      : html`Ready: <b>${count(runs, "run")}</b> selected${v.estimate?.basis ? html`, estimated from ${count(v.estimate.basis, "past run")}` : ""}${warnText}.`;
+  const plan = S.from?.mode === "retry"
+    ? [
+        { k: t("plan.again", "Again"), def: "again", v: pl.again ?? 0, small: `of ${pl.total ?? 0}` },
+        { k: t("plan.rejudged", "Re-judged"), def: "rejudged", v: pl.rejudged ?? 0 },
+        { k: t("plan.kept", "Kept"), def: "kept", v: pl.kept ?? 0 },
+        { k: t("plan.dropped", "Dropped"), def: "dropped", v: pl.dropped ? html`<span class="crim">${pl.dropped}</span>` : 0 },
+      ]
+    : [{ k: S.from ? t("action.rerun", "Rerun") : t("runner.planned", "Planned"), def: S.from ? "rerun" : "planned", v: runs, small: runs === 1 ? t("word.run", "run") : t("word.runs", "runs") }];
   const stats = statline([
-    { k: t("runner.planned", "Planned"), def: "planned", v: runs, small: runs === 1 ? t("word.run", "run") : t("word.runs", "runs") },
+    ...plan,
     { ...costStat(t("runner.estCost", "Estimated cost"), estCost, v.estimate?.subject_cost_usd ?? null, v.estimate?.judge_cost_usd ?? null), def: "estCost", small: v.estimate?.basis ? "" : "no history" },
     { k: t("runner.estWall", "Estimated wall"), def: "estWall", v: isNum(estWall) ? duration(estWall) : "—", small: `at parallel ${parallel || 1}` },
     { k: t("runner.problems", "Problems"), def: "problems", v: counts(nErr, nWarn), style: "font-size:19px" },
-    { k: t("stat.live", "Live now"), def: "live", v: liveP ? html`<span class="crim">${liveP.finished}</span>` : t("phrase.none", "none"), small: liveP ? `of ${liveP.total} · ${S.liveRef.split("/")[1]}` : "" },
+    ...(S.from ? [] : [{ k: t("stat.live", "Live now"), def: "live", v: liveP ? html`<span class="crim">${liveP.finished}</span>` : t("phrase.none", "none"), small: liveP ? `of ${liveP.total} · ${S.liveRef.split("/")[1]}` : "" }]),
   ]);
 
-  const meta = html`<span class="mono">${S.path ?? "a new file, not saved yet"}</span> · the sheet and the source are one document — edit either, both move · the server checks every change, and only a clean check can run`;
+  const meta = S.from
+    ? html`${S.from.mode === "retry" ? "results go back into the same folder: runs that are done and unchanged are kept" : "results go to a new folder; the original stays as it is"} · edits here apply to this ${S.from.mode} only${S.source ? html`, unless you also save them to <span class="mono">${S.source}</span>` : ""} · the server checks every change`
+    : html`<span class="mono">${S.path ?? "a new file, not saved yet"}</span> · the sheet and the source are one document — edit either, both move · the server checks every change, and only a clean check can run`;
   let left;
   if (S.panel?.kind === "subject") left = subjectEditor(S, env);
   else if (S.panel?.kind === "catalog") left = catalogue(S, env);
   else if (S.panel?.kind === "test") left = testEditor(S, env);
   else left = sheetAndSource(S, env);
 
-  return html`${header({ kicker: t("runner.kicker", "Run"), title: html`${t("runner.compose", "Compose")} — ${name}`, meta, takeaway })}${stats}
+  const [fexp, fts] = S.from?.ref.split("/") ?? [];
+  const head = S.from
+    ? { kicker: S.from.mode === "retry" ? t("action.retry", "Retry") : t("action.rerun", "Rerun"), title: html`${S.from.mode === "retry" ? t("action.editRetry", "Edit and retry") : t("action.editRerun", "Edit and rerun")} — <a href="${base()}/e/${S.from.ref}">${fexp} · ${stampLabel(fts)}</a>` }
+    : { kicker: t("runner.kicker", "Run"), title: html`${t("runner.compose", "Compose")} — ${name}` };
+  return html`${header({ ...head, meta, takeaway })}${stats}
 <div class="grid">
 <div style="grid-column:span 8;min-width:0">${left}
 ${saveBar(S, dirty, nErr)}</div>
@@ -801,9 +863,17 @@ function counts(nErr, nWarn) {
 }
 
 function saveBar(S, dirty, nErr) {
+  const note = S.note ? html`<span class="small ${S.note.bad ? "neg" : "pos"}">${S.note.msg}</span>` : null;
+  if (S.from) {
+    // From mode: Revert goes back to the snapshot; the file changes only with the box ticked, at launch.
+    const what = S.from.mode === "retry" ? "retry" : "rerun";
+    return html`<div class="savebar">${note ?? html`<span class="small">${dirty ? `Edited; these edits apply to this ${what}.` : `The snapshot of ${S.from.ref}, as it ran.`}</span>`}
+${S.source ? html`<label class="small check"><input type="checkbox" data-act="also-save"${S.alsoSave ? " checked" : ""}> ${tf("runner.alsoSave", "Also save these edits to {file}", { file: S.source })}</label>` : ""}
+<button class="btn ghost" data-act="revert"${dirty ? "" : " disabled"}>${t("runner.revertSnapshot", "Revert to the snapshot")}</button></div>`;
+  }
   // Saving with errors is allowed (a draft); the button says what it saves.
   const save = `${S.path ? "Save" : "Save file"}${nErr ? ` (${count(nErr, "error")})` : ""}`;
-  return html`<div class="savebar">${S.note ? html`<span class="small ${S.note.bad ? "neg" : "pos"}">${S.note.msg}</span>` : html`<span class="small">${dirty ? (S.path ? "Unsaved changes." : "Not saved yet.") : "Saved; the file and the sheet agree."}</span>`}
+  return html`<div class="savebar">${note ?? html`<span class="small">${dirty ? (S.path ? "Unsaved changes." : "Not saved yet.") : "Saved; the file and the sheet agree."}</span>`}
 ${S.path === null ? html`<span class="newpath"><span class="small">Save as</span><input data-exec="newPath" value="${S.newPath}" spellcheck="false"></span>` : ""}
 ${S.path !== null ? html`<button class="btn ghost" data-act="revert"${dirty ? "" : " disabled"}>Revert</button>` : ""}<button class="btn" data-act="save"${dirty ? "" : " disabled"}>${save}</button></div>`;
 }
@@ -1148,7 +1218,8 @@ function executeRail(S, env, { runs, estCost, estWall, parallel, subjLabels, dir
   const levels = [...new Set(ids.map((x) => x.split("/")[1]))].sort((a, b) => levelRank(a) - levelRank(b));
   const tags = [...new Set(ids.flatMap((x) => env.bmById.get(x)?.tags ?? []))].sort();
   const g = gate(S);
-  const label = !g.ok ? g.why : dirty ? `Save, then run — ${count(runs, "run")}` : `Run — ${count(runs, "run")}`;
+  const n = launchRuns(S);
+  const label = !g.ok ? g.why : S.from ? `${S.from.mode === "retry" ? t("action.retry", "Retry") : t("action.rerun", "Rerun")} ${count(n, "run")}` : dirty ? `Save, then run — ${count(runs, "run")}` : `Run — ${count(runs, "run")}`;
   const chips = (set, values, render = (x) => x) => html`<span class="chips${S.exec[set].size ? "" : " all"}">${values.map((x) => html`<button class="${S.exec[set].has(x) ? "on" : ""}" data-act="chip" data-set="${set}" data-v="${x}">${render(x)}</button>`)}</span>`;
   return fig({
     title: t("runner.execute", "Execute"),
@@ -1208,7 +1279,8 @@ function liveFig(S) {
   return fig({
     title: html`${t("runner.live", "Live")} — <a href="${base()}/e/${S.liveRef}">${S.liveRef.split("/")[1]}</a>`,
     style: "margin-top:30px",
-    tools: !done ? html`<button class="btn ghost" data-act="cancel-run" style="margin-left:auto;padding:4px 12px;font-size:10.5px">Cancel</button>` : "",
+    // Once it ends cancelled or failed: Retry, or Edit and retry.
+    tools: !done ? html`<button class="btn ghost" data-act="cancel-run" style="margin-left:auto;padding:4px 12px;font-size:10.5px">Cancel</button>` : rep?.retryable ? html`<span style="margin-left:auto">${actionButtons(S.liveRef, ["retry", "edit-retry"], { small: true })}</span>` : "",
     sub: html`${p.finished} of ${p.total}${isNum(spent) ? html` · spent ${money(spent)}${costSplit(rep.subject_cost_usd, rep.judge_cost_usd) ? ` (${costSplit(rep.subject_cost_usd, rep.judge_cost_usd)})` : ""}` : ""}${isNum(etaMs) && !done ? html` · eta ${duration(etaMs)}` : ""}${rep?.parallel ? ` · parallel ${rep.parallel}` : ""}${done ? html` · <b>${rep?.status ?? "finished"}</b>` : " · hover a red ring"}`,
     body: html`${runs.length ? grid : empty("Waiting for the run's first summary…")}
 <table class="bt" style="margin-top:14px"><thead><tr><th>Active now</th>${defTh("liveElapsed", "Elapsed", "num")}</tr></thead><tbody>${active.length ? active.map((r) => html`<tr><td><span class="live"></span><a class="bm" href="${bmHref(r.benchmark)}">${r.benchmark.split("/").pop()}</a> · ${swatch(r.subject, info(r.subject))}<a href="${base()}/e/${S.liveRef}/r/${r.key}">${r.subject} · r${r.repeat}</a>${r.step ? html` <span class="small">${r.step}</span>` : ""}</td><td class="num small">${clock(r.elapsed_ms)}</td></tr>`) : html`<tr><td colspan="2" class="small">nothing running</td></tr>`}</tbody></table>

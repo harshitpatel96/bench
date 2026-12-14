@@ -7,6 +7,7 @@ import { SCORING_TEXT, costStat, critDef, critLabel, criterionMean, criterionRow
 import { defTh } from "../glossary.js";
 import { slot, t, tf } from "../theme.js";
 import { base } from "../project.js";
+import { actionButtons, actionsFor, installActions } from "../retry.js";
 
 export async function render(main, ctx) {
   const ref = `${ctx.params.exp}/${ctx.params.ts}`;
@@ -15,6 +16,7 @@ export async function render(main, ctx) {
   const draw = () => ctx.patch(page(rep, rows));
   draw();
   ctx.setRedraw(draw);
+  ctx.onLeave(installActions(main, ctx));
   if (rep.live) {
     ctx.every(5000, async () => {
       [rep, rows] = await Promise.all([api.report(ref), api.results()]);
@@ -70,7 +72,7 @@ function page(rep, rows) {
     : html`${count(rep.runs.length, "run")} · ${count(bms.length, "benchmark")} · ${count(labels.length, "subject")} · ${count(ix.repeats, "repeat")}`;
   const state = live ? html`<span class="live"></span><b>${t("status.live", "live")}</b> — ${prog.finished} of ${prog.total}` : status === "interrupted" ? html`<span class="bad">${t("status.interrupted", "interrupted")}</span> at ${prog.finished} of ${prog.total}` : status === "cancelled" ? html`<span class="bad">${t("status.cancelled", "cancelled")}</span>` : null;
   // Each item stays on one line; the meta line wraps between items.
-  const metaItems = [state, rep.ref, html`<b>${shape}</b>`, count(failures, "failure"), panel, rep.scoring ? html`${t("word.scoring", "scoring")} ${SCORING_TEXT(rep.scoring)}` : null, rep.prev ? html`<a href="${base()}/compare?runs=${rep.prev},${rep.ref}">${t("exp.compareLink", "compare with earlier runs →")}</a>` : null].filter((x) => x !== null);
+  const metaItems = [state, rep.ref, html`<b>${shape}</b>`, count(failures, "failure"), panel, rep.scoring ? html`${t("word.scoring", "scoring")} ${SCORING_TEXT(rep.scoring)}` : null, rep.rerun_of ? html`${t("exp.rerunOf", "rerun of")} <a href="${base()}/e/${rep.rerun_of}">${rep.rerun_of}</a> · <a href="${base()}/compare?runs=${rep.rerun_of},${rep.ref}">${t("exp.compareOriginal", "compare with the original →")}</a>` : null, rep.retries?.length ? html`<span data-tip="${rep.retries.map((r) => `${esc(r.at)}: ${r.rerun} again · ${r.rejudged} re-judged · ${r.kept} kept${r.dropped ? ` · ${r.dropped} dropped` : ""}${r.edited ? " · edited" : ""}`).join("<br>")}">${t("exp.retried", "retried")} ×${rep.retries.length}</span>` : null, rep.prev ? html`<a href="${base()}/compare?runs=${rep.prev},${rep.ref}">${t("exp.compareLink", "compare with earlier runs →")}</a>` : null].filter((x) => x !== null);
   const meta = html`${metaItems.map((x, i) => html`${i ? " · " : ""}<span class="mi">${x}</span>`)}`;
   const bits = [];
   if (best && second) bits.push(html`<b>${best.label}</b> ${t("phrase.leadsBy", "leads by")} <b>${num(best.score - second.score)}</b> ${t("phrase.over", "over")} ${second.label}`);
@@ -312,7 +314,7 @@ function page(rep, rows) {
     return html`<tr><td style="white-space:nowrap">${swatch(s.label, info(s.label))}<b>${s.label}</b></td><td class="small">${info(s.label)?.model ?? info(s.label)?.harness ?? "—"}</td><td class="num">${num(s.score)}</td><td class="num">${num(s.checks)}</td><td class="num">${num(s.judge)}</td><td class="num">${money(sum(runs.map((r) => rep.run_cost[r.key])))}</td><td class="num">${tokens(mean(runs.map((r) => rep.run_tokens?.[r.key]?.output)))}</td><td class="num">${duration(mean(runs.map((r) => r.duration_ms)))}</td></tr>`;
   })}</tbody></table></div>`;
 
-  return html`${header({ kicker: tf("exp.kicker", "Experiment run", { exp: rep.experiment, date: shortDate(rep.timestamp) }), title: tf("exp.title", "{exp} — {date}", { exp: rep.experiment, date: longDate(rep.timestamp) }), meta, takeaway })}${stats}
+  return html`${header({ kicker: tf("exp.kicker", "Experiment run", { exp: rep.experiment, date: shortDate(rep.timestamp) }), title: tf("exp.title", "{exp} — {date}", { exp: rep.experiment, date: longDate(rep.timestamp) }), meta, takeaway, actions: actionButtons(rep.ref, actionsFor(rep)) })}${stats}
 <div class="grid">${versus}${fig1}${fig2}${fig3}<div class="col6">${fig4}${fig6}</div><div class="col6">${fig5}${fig7}</div></div>
 ${details("full", t("exp.full", "Full matrix — scores with repeat spreads"), full)}
 ${details("totals", t("exp.totals", "Per-subject totals — checks, judge, cost, tokens, time"), totals)}`;

@@ -21,12 +21,14 @@ import {
   writeJson,
   writeResolvedExperiment,
 } from "./results";
+import { editableText, moveRetried, planRetry, readSnapshot, retryCounts, retryProblems } from "./retry";
 import { type RootConfig, readRootConfig, rootConfig } from "./root";
 import { newRecord, runQueue } from "./runner";
 import { type Place, buildImages, dockerAvailable } from "./sandbox";
 import { SERVICE_ACTIONS, SERVICE_PORT, type ServiceAction, runService, serviceInstalled } from "./service";
 import { type Benchmark, HARNESSES, type Harness, type RunPlan, type RunRecord, type RunStatus, type Selectors } from "./types";
 import { bar, barChart, bold, dim, fmtDelta, fmtDuration, fmtScore, header, heatMap, plural, runsNote, section, table } from "./tui";
+import { isBenchRun } from "./ui/report";
 import { startUiServer } from "./ui/server";
 import { type LocatedProblem, locateProblems } from "./ui/yaml";
 import { NOT_LISTED_HINT, probeUi, uiAddress, waitForUi } from "./uiclient";
@@ -36,6 +38,8 @@ class UsageError extends UserError {}
 
 const USAGE = `usage:
   bench run <experiment.yaml> [selectors] [--parallel N] [--dry-run] [--include-disabled] [--json]
+  bench run [experiment.yaml] --resume <run> [--parallel N] [--dry-run] [--json]
+  bench run [experiment.yaml] --rerun <run> [--parallel N] [--dry-run] [--json]
   bench list [selectors] [--json]
   bench validate [benchmark ...] [--json]
   bench check <experiment.yaml> [selectors] [--include-disabled] [--json]
@@ -58,7 +62,7 @@ selectors (AND across kinds, OR within one; repeat a flag for several):
 
 <run> is a results folder, <experiment>/<timestamp>, or <experiment> for its latest run.`;
 
-const VALUE_FLAGS = ["area", "level", "test", "subject", "tag", "parallel", "by", "port", "host", "name"];
+const VALUE_FLAGS = ["area", "level", "test", "subject", "tag", "parallel", "by", "port", "host", "name", "resume", "rerun", "source"];
 const BOOL_FLAGS = ["dry-run", "include-disabled", "json", "help", "open", "force", "foreground"];
 const SELECTOR_FLAGS = ["area", "level", "test", "subject", "tag"];
 
@@ -174,24 +178,60 @@ function subjectTable(s: Summary): string {
   );
 }
 
+/**
+ * `bench run <file>`; `bench run [file] --resume <ref>`, a retry in that experiment run's
+ * folder (of its snapshot, or of the edited file); `bench run [file] --rerun <ref>`, a new
+ * experiment run of that snapshot (or of the edited file) that records `rerun_of`.
+ * `--source <file>` (for the UI's unsaved edits) parses the file as if it were at that path, which
+ * the snapshot then names.
+ */
 async function cmdRun(args: Args): Promise<number> {
   const [file] = args.positional;
-  if (!file || args.positional.length > 1) throw new UsageError("bench run takes one experiment file");
+  const resume = args.values.resume?.at(-1);
+  const rerunOf = args.values.rerun?.at(-1);
+  if (resume && rerunOf) throw new UsageError("--resume and --rerun do not go together");
+  if (args.positional.length > 1 || (!file && !resume && !rerunOf)) throw new UsageError("bench run takes one experiment file, or --resume/--rerun <run>");
   const parallelFlag = args.values.parallel?.at(-1);
   if (parallelFlag !== undefined && (!Number.isInteger(Number(parallelFlag)) || Number(parallelFlag) < 0)) throw new UsageError("--parallel takes a whole number, 0 or more");
-  const sel = selectors(args);
-  const includeDisabled = args.bools["include-disabled"] === true;
+  const fromRef = resume ?? rerunOf;
+  const fromDir = fromRef ? resolveRun(fromRef) : null;
+  const old = fromDir ? loadSummary(fromDir) : null;
+  const snap = fromDir ? readSnapshot(fromDir) : null;
+  let text: string;
+  let parseFile: string;
+  let sel = selectors(args);
+  let includeDisabled = args.bools["include-disabled"] === true;
+  if (file) {
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch {
+      throw new UserError(`cannot read experiment file ${file}`);
+    }
+    parseFile = args.values.source?.at(-1) ?? file;
+  } else {
+    if (Object.values(sel).some((l) => l.length) || includeDisabled) throw new UsageError("selectors and --include-disabled come from the snapshot; to change them, give an edited experiment file");
+    text = editableText(snap!);
+    parseFile = snap!.source ?? path.join(fromDir!, "experiment.yaml");
+    sel = snap!.selectors;
+    includeDisabled = snap!.include_disabled;
+  }
+  const shown = file ?? `${fromRef} (snapshot)`;
+  const catalog = loadCatalog();
   // A dry run skips the Docker model probes, which take seconds.
-  const { v, located } = await validateFile(file, args, !args.bools["dry-run"]);
-  const lines = problemLines(file, v, located);
+  const v = await validateExperiment(text, parseFile, catalog, { selectors: sel, includeDisabled, probe: !args.bools["dry-run"] });
+  const retry = resume && v.experiment ? planRetry(fromDir!, old!, v.selected, catalog) : null;
+  if (resume && v.experiment) retryProblems(old!, v.experiment.name, retry, isBenchRun, v.problems);
+  const lines = problemLines(shown, v, locateProblems(text, v.problems.items));
   if (lines.length) console.error(lines.join("\n"));
-  if (!v.problems.empty) throw new UserError(`cannot start ${file}: ${plural(v.problems.list.length, "error")}`);
+  if (!v.problems.empty) throw new UserError(`cannot start ${shown}: ${plural(v.problems.list.length, "error")}`);
   const exp = v.experiment!;
   const plans = v.selected;
   const parallel = parallelFlag === undefined ? exp.parallel : Number(parallelFlag);
+  const counts = retry ? retryCounts(retry) : null;
 
   if (args.bools["dry-run"]) {
-    if (args.bools.json) printJson({ experiment: exp.name, parallel, runs: plans.map(planJson) });
+    if (args.bools.json) printJson({ experiment: exp.name, parallel, ...(counts ? { retry: counts } : {}), runs: plans.map(planJson) });
+    else if (counts) console.log(`${bold(exp.name)}: retry of ${fromRef}: ${counts.again} again, ${counts.rejudged} re-judged, ${counts.kept} kept, ${counts.dropped} dropped`);
     else {
       console.log(`${bold(exp.name)}: ${plural(plans.length, "run")}, ${parallel || 1} at a time\n`);
       console.log(table(["benchmark", "subject", "repeat", "steps", "sandbox", "judge sandbox", "judges", " timeout"], plans.map(planRow)));
@@ -199,13 +239,32 @@ async function cmdRun(args: Args): Promise<number> {
     return 0;
   }
 
-  const { dir, stamp } = createResultsDir(exp.name);
-  writeResolvedExperiment(dir, exp, plans, { selectors: sel, include_disabled: includeDisabled, parallel });
-  const meta = { experiment: exp.name, timestamp: stamp, dir, status: "running" as Summary["status"], started_at: new Date().toISOString(), finished_at: null as string | null, parallel, pid: process.pid };
   const records = new Map<string, RunRecord>();
+  const rejudge = new Map<string, RunRecord>();
+  const selection = { selectors: sel, include_disabled: includeDisabled, parallel };
+  let dir: string;
+  let meta: Parameters<typeof buildSummary>[0];
+  let toRun = plans;
+  if (retry && old && fromDir) {
+    dir = fromDir;
+    const n = (old.retries?.length ?? 0) + 1;
+    moveRetried(dir, retry, n);
+    for (const { plan, rec } of retry.kept) records.set(plan.key, rec);
+    for (const { plan, rec } of retry.rejudge) rejudge.set(plan.key, rec);
+    toRun = plans.filter((p) => !records.has(p.key));
+    writeResolvedExperiment(dir, exp, plans, selection);
+    const entry = { at: new Date().toISOString(), kept: counts!.kept, rejudged: counts!.rejudged, rerun: counts!.again, dropped: counts!.dropped, edited: retry.edited };
+    meta = { experiment: exp.name, timestamp: old.timestamp, dir, status: "running", started_at: old.started_at, finished_at: null, parallel, pid: process.pid, rerun_of: old.rerun_of ?? null, retries: [...(old.retries ?? []), entry] };
+    console.log(`${bold(exp.name)}: retry ${n} of ${old.experiment}/${old.timestamp}: ${counts!.again} again, ${counts!.rejudged} re-judged, ${counts!.kept} kept, ${counts!.dropped} dropped → ${dir}`);
+  } else {
+    const made = createResultsDir(exp.name);
+    dir = made.dir;
+    writeResolvedExperiment(dir, exp, plans, selection);
+    meta = { experiment: exp.name, timestamp: made.stamp, dir, status: "running", started_at: new Date().toISOString(), finished_at: null, parallel, pid: process.pid, ...(old ? { rerun_of: `${old.experiment}/${old.timestamp}` } : {}) };
+    console.log(`${bold(exp.name)}: ${plural(plans.length, "run")}, ${parallel || 1} at a time${old ? `, a rerun of ${old.experiment}/${old.timestamp}` : ""} → ${dir}`);
+  }
   const save = (pending: RunStatus) => writeJson(path.join(dir, "summary.json"), buildSummary(meta, plans, records, pending));
   save("queued");
-  console.log(`${bold(exp.name)}: ${plural(plans.length, "run")}, ${parallel || 1} at a time → ${dir}`);
 
   const ac = new AbortController();
   let interrupts = 0;
@@ -218,12 +277,14 @@ async function cmdRun(args: Args): Promise<number> {
   process.on("SIGINT", onSigint);
   process.on("SIGTERM", onSigint);
   try {
-    await runQueue(plans, {
+    await runQueue(toRun, {
       parallel,
       resultsDir: dir,
       signal: ac.signal,
+      rejudge,
       onStart: (p) => {
-        records.set(p.key, { ...newRecord(p), status: "running", started_at: new Date().toISOString() });
+        const prev = rejudge.get(p.key);
+        records.set(p.key, { ...(prev ?? newRecord(p)), status: "running", started_at: prev?.started_at ?? new Date().toISOString() });
         save("queued");
       },
       onFinish: (_p, rec) => {
@@ -720,7 +781,7 @@ function notListedHint(): void {
 }
 
 const COMMANDS: Record<string, { flags: string[]; run: (a: Args) => number | Promise<number> }> = {
-  run: { flags: [...SELECTOR_FLAGS, "parallel", "dry-run", "include-disabled", "json"], run: cmdRun },
+  run: { flags: [...SELECTOR_FLAGS, "parallel", "dry-run", "include-disabled", "json", "resume", "rerun", "source"], run: cmdRun },
   list: { flags: [...SELECTOR_FLAGS, "json"], run: cmdList },
   validate: { flags: ["json"], run: cmdValidate },
   check: { flags: [...SELECTOR_FLAGS, "include-disabled", "json"], run: cmdCheck },

@@ -10,7 +10,8 @@ import { listAgents, listHarnesses, listModels } from "../discover";
 import { type Validated, validateExperiment, validationRevision } from "../experiment";
 import { defaultInitName, exampleModel, initDir, initRoot, initWouldWrite } from "../init";
 import { type Project, addProblems, addProject, expandHome, projectId, projectStatus, projectsFile, readProjects, removeProject, rootAt } from "../projects";
-import { type ResultEntry, fillDescriptions, listResults, loadSummary, resultDirs, timestamp } from "../results";
+import { type ResultEntry, type Summary, fillDescriptions, listResults, loadSummary, resultDirs, timestamp } from "../results";
+import { type FromMode, type RetryPlan, type Snapshot, editableText, planRetry, readSnapshot, retryCounts, retryProblems } from "../retry";
 import { experimentsRoot, isArea, readRootConfig, repoRoot, rootConfig, runsRoot, withRoot } from "../root";
 import { type Benchmark, type Experiment, HARNESSES, type Harness, type Selectors } from "../types";
 import { firstSentence, readmeSections, splitReadme } from "./markdown";
@@ -323,18 +324,50 @@ function harness(raw: string): Harness {
 
 // ---- Experiments ----
 
-/** What a run starts with besides the file: the selectors and the run options. */
+/** The experiment run that a check or launch retries or reruns. */
+interface FromRun {
+  ref: string;
+  mode: FromMode;
+  dir: string;
+  summary: Summary;
+  snap: Snapshot;
+}
+
+/** What a run starts with besides the experiment text: the selectors, the run options, and the run it retries or reruns. */
 interface RunInputs {
   selectors: Selectors;
   includeDisabled: boolean;
   /** The `parallel` override; null keeps the file's. */
   parallel: number | null;
+  from: FromRun | null;
+}
+
+function fromOf(v: unknown): FromRun | null {
+  if (v === undefined || v === null) return null;
+  if (!isObj(v) || typeof v.ref !== "string" || (v.mode !== "retry" && v.mode !== "rerun")) throw new HttpError(400, 'from must be { ref: "<experiment>/<timestamp>", mode: "retry" | "rerun" }');
+  const parts = v.ref.split("/");
+  if (parts.length !== 2) throw new HttpError(400, "from.ref must be <experiment>/<timestamp>");
+  const entry = entryOf(parts[0], parts[1]);
+  return { ref: refOf(entry), mode: v.mode, dir: entry.dir, summary: entry.summary, snap: readSnapshot(entry.dir) };
 }
 
 function runInputs(b: Obj): RunInputs {
   if (b.parallel !== undefined && b.parallel !== null && (!Number.isInteger(b.parallel) || (b.parallel as number) < 0)) throw new HttpError(400, "parallel must be a whole number, 0 or more");
   if (b.include_disabled !== undefined && typeof b.include_disabled !== "boolean") throw new HttpError(400, "include_disabled must be true or false");
-  return { selectors: selectorsOf(b.selectors), includeDisabled: b.include_disabled === true, parallel: (b.parallel as number | null | undefined) ?? null };
+  return { selectors: selectorsOf(b.selectors), includeDisabled: b.include_disabled === true, parallel: (b.parallel as number | null | undefined) ?? null, from: fromOf(b.from) };
+}
+
+/** The revision inputs of a check: the from run by ref and mode only. */
+function revisionOf(text: string, inputs: RunInputs): string {
+  return validationRevision(text, { ...inputs, from: inputs.from && { ref: inputs.from.ref, mode: inputs.from.mode } });
+}
+
+/**
+ * The file an unsaved text is checked as: the snapshot's source for a retry or rerun (so
+ * relative agent paths resolve as they did), else an untitled file in the experiments folder.
+ */
+function textFile(from: FromRun | null): string {
+  return from?.snap.source ?? path.join(experimentsRoot(), "untitled.yaml");
 }
 
 interface Checked {
@@ -343,6 +376,8 @@ interface Checked {
   problems: LocatedProblem[];
   errors: number;
   warnings: number;
+  /** What a retry would do; null without a retry. */
+  retry: RetryPlan | null;
 }
 
 /**
@@ -360,7 +395,10 @@ async function check(text: string, file: string, inputs: RunInputs, probe: boole
     // validateExperiment reports it.
   }
   const v = await validateExperiment(text, file, catalog(), { selectors: inputs.selectors, includeDisabled: inputs.includeDisabled, probe });
-  return { doc: isObj(doc) ? doc : null, v, problems: locateProblems(text, v.problems.items), errors: v.problems.list.length, warnings: v.problems.warnings.length };
+  const from = inputs.from;
+  const retry = from?.mode === "retry" && v.experiment ? planRetry(from.dir, from.summary, v.selected, catalog()) : null;
+  if (from?.mode === "retry" && v.experiment) retryProblems(from.summary, v.experiment.name, retry, isBenchRun, v.problems);
+  return { doc: isObj(doc) ? doc : null, v, problems: locateProblems(text, v.problems.items), errors: v.problems.list.length, warnings: v.problems.warnings.length, retry };
 }
 
 /** The resolved experiment without agent prompts and env values. */
@@ -382,20 +420,42 @@ function publicExperiment(e: Experiment) {
 async function validate(b: Obj) {
   if (typeof b.text !== "string") throw new HttpError(400, "text must be a string");
   const inputs = runInputs(b);
-  const c = await check(b.text, path.join(experimentsRoot(), "untitled.yaml"), inputs, true);
+  const c = await check(b.text, textFile(inputs.from), inputs, true);
   const exp = c.v.experiment;
   const selected = c.v.selected;
+  const counts = c.retry ? retryCounts(c.retry) : { kept: 0, rejudged: 0, again: selected.length, dropped: 0, total: selected.length };
+  // A retry costs what it runs again; re-judging costs only the judges.
+  const costed = c.retry ? c.retry.again : selected;
   return {
     doc: c.doc,
     experiment: exp ? publicExperiment(exp) : null,
     problems: c.problems,
     errors: c.errors,
     warnings: c.warnings,
-    revision: validationRevision(b.text, inputs),
+    revision: revisionOf(b.text, inputs),
     plan: exp
-      ? { runs: selected.length, per_test: exp.tests.map((t) => ({ index: t.index, benchmark: t.benchmark, enabled: t.enabled, runs: selected.filter((p) => p.test.index === t.index).length })) }
+      ? {
+          runs: selected.length,
+          per_test: exp.tests.map((t) => ({ index: t.index, benchmark: t.benchmark, enabled: t.enabled, runs: selected.filter((p) => p.test.index === t.index).length })),
+          ...counts,
+        }
       : null,
-    estimate: exp ? estimateRuns(selected.map((p) => ({ benchmark: p.benchmark.id, subject: p.subject.label })), inputs.parallel ?? exp.parallel, pastRuns(listResults())) : null,
+    estimate: exp ? estimateRuns(costed.map((p) => ({ benchmark: p.benchmark.id, subject: p.subject.label })), inputs.parallel ?? exp.parallel, pastRuns(listResults())) : null,
+  };
+}
+
+/** The experiment run's snapshot as an experiment document to edit, with its selection and its source file. */
+function editable(exp: string, ts: string) {
+  const entry = entryOf(exp, ts);
+  const snap = readSnapshot(entry.dir);
+  const root = experimentsRoot();
+  const inside = snap.source !== null && path.dirname(snap.source) === root && fs.existsSync(snap.source);
+  return {
+    text: editableText(snap),
+    selectors: snap.selectors,
+    include_disabled: snap.include_disabled,
+    parallel: snap.parallel,
+    source: inside ? `${rootConfig().experiments}/${path.basename(snap.source!)}` : null,
   };
 }
 
@@ -431,7 +491,7 @@ async function experiments() {
   const dir = experimentsRoot();
   const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$/.test(n)) : [];
   const entries = listResults();
-  const none: RunInputs = { selectors: selectorsOf(undefined), includeDisabled: false, parallel: null };
+  const none: RunInputs = { selectors: selectorsOf(undefined), includeDisabled: false, parallel: null, from: null };
   return Promise.all(names.sort().map(async (n) => {
     const abs = path.join(dir, n);
     const text = fs.readFileSync(abs, "utf8");
@@ -508,32 +568,73 @@ function resultsDirOf(parent: string, pid: number, since: string): string | null
 /**
  * Starts `bench run` detached, so it outlives the UI, with its output in bench.log of its
  * results folder. The log starts in <results>/<exp>/ and moves into the results folder once
- * `bench run` has made it (the open file moves with it). Answers once that folder exists.
+ * `bench run` has made it, or for a retry has taken over the experiment run (the open file
+ * moves with it). Answers then.
  *
- * The gate: the body's `revision` must be the one a validation of the saved file with the same
- * selectors and options returns, and a fresh validation here must find no errors; else 409.
+ * The experiment is a saved file (`path`) or an unsaved edit (`text`), which goes to
+ * <results>/<exp>/.launch-<id>.yaml for `bench run` to read, parsed as the snapshot's source so
+ * that the new snapshot still names it; with `save: true` the edit is first saved over that
+ * source. `from` makes it a retry (`--resume`) or a rerun (`--rerun`) of that experiment run.
+ *
+ * The gate: the body's `revision` must be the one a validation of the same text, selectors,
+ * options, and from returns, and a fresh validation here must find no errors; else 409.
  */
 async function launch(b: Obj) {
-  const f = experimentFile(b.path, true);
   const inputs = runInputs(b);
-  const text = fs.readFileSync(f.abs, "utf8");
-  const revision = validationRevision(text, inputs);
-  const c = await check(text, f.abs, inputs, true);
+  const from = inputs.from;
+  if ((b.path === undefined) === (b.text === undefined)) throw new HttpError(400, "send the experiment as path (a saved file) or as text (an unsaved edit), not both");
+  if (b.save !== undefined && typeof b.save !== "boolean") throw new HttpError(400, "save must be true or false");
+  let text: string;
+  let parsed: string;
+  let shown: string;
+  if (b.path !== undefined) {
+    const f = experimentFile(b.path, true);
+    if (b.save) throw new HttpError(400, "save goes with text: a saved file is already saved");
+    text = fs.readFileSync(f.abs, "utf8");
+    parsed = f.abs;
+    shown = f.rel;
+  } else {
+    if (typeof b.text !== "string") throw new HttpError(400, "text must be a string");
+    text = b.text;
+    parsed = textFile(from);
+    shown = "the edited experiment";
+  }
+  const revision = revisionOf(text, inputs);
+  const c = await check(text, parsed, inputs, true);
   const gate = { revision, problems: c.problems, errors: c.errors, warnings: c.warnings };
-  if (typeof b.revision !== "string" || !b.revision) throw new HttpError(409, "revision is required: validate the saved file with the same selectors and options first", { ...gate, stale: true });
-  if (b.revision !== revision) throw new HttpError(409, `${f.rel} or the run options changed since that validation; validate again`, { ...gate, stale: true });
-  if (c.errors) throw new HttpError(409, `${f.rel} has ${c.errors} error${c.errors === 1 ? "" : "s"}`, { ...gate, stale: false });
+  if (typeof b.revision !== "string" || !b.revision) throw new HttpError(409, "revision is required: validate the same text with the same selectors, options, and from first", { ...gate, stale: true });
+  if (b.revision !== revision) throw new HttpError(409, `${shown} or the run options changed since that validation; validate again`, { ...gate, stale: true });
+  if (c.errors) throw new HttpError(409, `${shown} has ${c.errors} error${c.errors === 1 ? "" : "s"}`, { ...gate, stale: false });
   const exp = c.v.experiment!;
 
-  const args = [path.join(TOOL_DIR, "src", "cli.ts"), "run", f.abs];
+  const parent = path.join(runsRoot(), exp.name);
+  fs.mkdirSync(parent, { recursive: true });
+  const id = randomBytes(6).toString("hex");
+  let file = parsed;
+  let tmp: string | null = null;
+  if (b.text !== undefined && b.save) {
+    const source = from ? editable(path.basename(path.dirname(from.dir)), path.basename(from.dir)).source : null;
+    if (!source) throw new HttpError(400, "save needs from, and an experiment run whose source file is still in the experiments folder");
+    const target = experimentFile(source, true).abs;
+    const part = `${target}.${process.pid}.tmp`;
+    fs.writeFileSync(part, text);
+    fs.renameSync(part, target);
+    file = target;
+  } else if (b.text !== undefined) {
+    tmp = path.join(parent, `.launch-${id}.yaml`);
+    fs.writeFileSync(tmp, text);
+    file = tmp;
+  }
+
+  const args = [path.join(TOOL_DIR, "src", "cli.ts"), "run", file];
+  if (tmp) args.push(`--source=${parsed}`);
+  if (from) args.push(`--${from.mode === "retry" ? "resume" : "rerun"}=${from.dir}`);
   for (const [k, list] of Object.entries(inputs.selectors)) for (const v of list) args.push(`--${k}=${v}`);
   if (inputs.parallel !== null) args.push(`--parallel=${inputs.parallel}`);
   if (inputs.includeDisabled) args.push("--include-disabled");
 
-  const parent = path.join(runsRoot(), exp.name);
-  fs.mkdirSync(parent, { recursive: true });
   const since = timestamp(new Date(Date.now() - 2000));
-  const log = path.join(parent, `.launch-${randomBytes(6).toString("hex")}.log`);
+  const log = path.join(parent, `.launch-${id}.log`);
   const fd = fs.openSync(log, "a");
   const child = spawn(process.execPath, args, { cwd: repoRoot(), env: { ...process.env, BENCH_ROOT: repoRoot() }, detached: true, stdio: ["ignore", fd, fd] });
   fs.closeSync(fd);
@@ -548,21 +649,42 @@ async function launch(b: Obj) {
   const pid = child.pid;
   if (pid === undefined) throw new HttpError(500, `could not start ${process.execPath}`);
 
+  const retrying = from?.mode === "retry";
   const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    const dir = resultsDirOf(parent, pid, since);
-    if (dir) {
-      fs.renameSync(log, path.join(dir, "bench.log"));
-      return { ref: `${exp.name}/${path.basename(dir)}`, pid };
+  try {
+    while (Date.now() < deadline) {
+      const dir = retrying ? (summaryPid(from.dir) === pid ? from.dir : null) : resultsDirOf(parent, pid, since);
+      if (dir) {
+        // A retry keeps the earlier bench.log with the folders it replaced.
+        const n = loadSummary(dir).retries?.length ?? 0;
+        if (retrying && fs.existsSync(path.join(dir, "bench.log"))) {
+          fs.mkdirSync(path.join(dir, "retries", String(n)), { recursive: true });
+          fs.renameSync(path.join(dir, "bench.log"), path.join(dir, "retries", String(n), "bench.log"));
+        }
+        fs.renameSync(log, path.join(dir, "bench.log"));
+        return { ref: `${exp.name}/${path.basename(dir)}`, pid };
+      }
+      if ("code" in ended) {
+        const out = fs.readFileSync(log, "utf8").trim();
+        fs.rmSync(log, { force: true });
+        throw new HttpError(500, `bench run exited (code ${ended.code}) before it ${retrying ? "took over the experiment run" : "made a results folder"}${out ? `:\n${out.split("\n").slice(-20).join("\n")}` : ""}`);
+      }
+      await Bun.sleep(100);
     }
-    if ("code" in ended) {
-      const out = fs.readFileSync(log, "utf8").trim();
-      fs.rmSync(log, { force: true });
-      throw new HttpError(500, `bench run exited (code ${ended.code}) before it made a results folder${out ? `:\n${out.split("\n").slice(-20).join("\n")}` : ""}`);
-    }
-    await Bun.sleep(100);
+    throw new HttpError(504, `bench run (pid ${pid}) did not start within 60 s; its output is in ${log}`);
+  } finally {
+    // bench run has read the edit by the time it writes a summary (or has stopped).
+    if (tmp) fs.rmSync(tmp, { force: true });
   }
-  throw new HttpError(504, `bench run (pid ${pid}) made no results folder within 60 s; its output is in ${log}`);
+}
+
+/** The pid in a results folder's summary.json, or null. */
+function summaryPid(dir: string): number | null {
+  try {
+    return loadSummary(dir).pid ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** SIGINT to the run's `bench run`, which stops its active runs and marks the rest cancelled. */
@@ -695,6 +817,7 @@ const PROJECT_ROUTES: Route[] = [
   ["GET", /^\/api\/results\/([^/]+)\/([^/]+)$/, (_r, _u, [e, t]) => report(e, t)],
   ["GET", /^\/api\/results\/([^/]+)\/([^/]+)\/runs\/(.+)$/, (_r, _u, [e, t, k]) => run(e, t, k)],
   ["GET", /^\/api\/results\/([^/]+)\/([^/]+)\/file$/, (_r, u, [e, t]) => runFile(e, t, u)],
+  ["GET", /^\/api\/results\/([^/]+)\/([^/]+)\/editable$/, (_r, _u, [e, t]) => editable(segment(e), segment(t))],
   ["GET", /^\/api\/live$/, () => live()],
   ["GET", /^\/api\/benchmarks$/, () => benchmarks()],
   ["GET", /^\/api\/benchmarks\/([^/]+)\/([^/]+)\/([^/]+)$/, (_r, _u, p) => benchmark(p)],

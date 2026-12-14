@@ -25,6 +25,15 @@ const DEFS = {
   runs30: () => t("def.runs30", "Experiment runs started in the last 30 days, live ones included."),
   agentRuns30: () => t("def.agentRuns30", "Runs (benchmark × subject × repeat) in the experiment runs started in the last 30 days."),
   spend30: () => t("def.spend30", "Total spend of the experiment runs started in the last 30 days: subjects plus judges."),
+  // Retry and rerun.
+  retry: () => t("def.retry", "Runs again, in the same folder, only the runs that are not done: failed, timed out, cancelled, or never started. Done runs stay."),
+  rerun: () => t("def.rerun", "Every run again with the same configuration and selection, in a new folder. The original stays as it is."),
+  editRetry: () => t("def.editRetry", "Retry after editing the snapshot: the runs that are not done, plus the runs whose configuration the edit changed."),
+  editRerun: () => t("def.editRerun", "Rerun after editing the snapshot: every run of the edited configuration, in a new folder."),
+  again: () => t("def.again", "Runs the retry runs from the start: not done, changed by the edit, or added by it."),
+  rejudged: () => t("def.rejudged", "Runs whose subject finished but whose judging failed, with an unchanged configuration: only the judges run again."),
+  kept: () => t("def.kept", "Runs that are done and whose configuration the edit did not change: their results stay as they are."),
+  dropped: () => t("def.dropped", "Runs the edit removed from the plan: they leave the experiment run's summary."),
   // Projects page.
   projects: () => t("def.projects", "Benchmark roots on this machine's project list. Missing or invalid ones are counted too."),
   projectsLive: () => t("def.projectsLive", "Experiment runs going now, across every project."),

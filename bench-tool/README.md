@@ -147,6 +147,8 @@ defaults:
 
 ```bash
 bench run <experiment.yaml> [selectors] [--parallel N] [--dry-run] [--include-disabled]
+bench run [experiment.yaml] --resume <run> [--parallel N] [--dry-run]   # retry in the same folder
+bench run [experiment.yaml] --rerun <run> [--parallel N] [--dry-run]    # rerun in a new folder
 bench list [selectors] [--json]             # benchmarks in the root, with title, level, and tags
 bench validate [benchmark ...] [--json]     # prove benchmarks are sound (all when none is named)
 bench check <experiment.yaml> [selectors] [--include-disabled] [--json]   # every check bench run makes, without running
@@ -178,6 +180,14 @@ Selectors narrow what runs. They combine with AND; repeating one kind is an OR:
 `<run>` is a results folder, `<experiment>/<timestamp>`, or `<experiment>` for its latest run.
 
 `bench run --dry-run` prints the expanded run matrix (add `--json` for JSON). `bench run` prints one line per finished run and a summary table at the end; Ctrl-C stops the active runs (their process groups and containers), marks the rest cancelled, and still writes `summary.json`. `show` prints bar charts of the score per subject and per benchmark, a benchmark × subject heat map, and the runs; `--by criterion` shows the judges' mean per rubric line. `compare` shows each subject's and benchmark's score in every run with the delta to the first. Colors appear only on a terminal and never with `NO_COLOR`. With `--json`, every read command prints the same data as JSON, so an agent can read it or draw its own chart.
+
+### Retry and rerun
+
+An experiment run's `experiment.yaml` snapshot (defaults resolved, plus its `source` file and its `selection`) is what both repeat, not the current experiment file. Design: [docs/design/retry-rerun.md](docs/design/retry-rerun.md).
+
+- `bench run --resume <run>` retries the snapshot in the same folder; `bench run <edited.yaml> --resume <run>` retries an edit of it (same `name`; its selectors and `--include-disabled` then come from the command line). Each run's plan (benchmark, repeat, subject with harness, model, thinking, agent and its prompt hash, label, every step's players, judges, scoring, sandbox, image, timeout, retries, env) has a `plan_hash` in `run.json`; runs written before that get theirs from the old snapshot. A done run with an unchanged plan is kept. One whose subject steps and checks finished, with an unchanged plan, whose judging failed or did not finish, and whose work folder is still there, is only judged again. Every other run runs again, including runs the edit added; runs the edit removed are dropped. The previous folders of the runs that run again, are judged again, or are dropped move to `retries/<n>/<run key>/`. `experiment.yaml` becomes the new snapshot, and `summary.json` gets `retries: [{ at, kept, rejudged, rerun, dropped, edited }]` and is computed again from all runs. A retry is refused while the experiment run's `bench run` is alive, when the edit renames the experiment, and when there is nothing to do. `--dry-run` prints the counts (`--json`: `retry: { kept, rejudged, again, dropped, total }`).
+- `bench run --rerun <run>` runs the snapshot again in a new folder, with the same selection; `bench run <edited.yaml> --rerun <run>` runs an edit of it. The new summary records `rerun_of: <experiment>/<timestamp>`.
+- `--source <file>` makes `bench run` parse the experiment file as if it were at that path, which the snapshot then names. The UI uses it to launch an unsaved edit.
 
 `bench check`, `bench run`, and the UI's validate and launch make the same checks, in `validateExperiment`. Each problem is an error or a warning and has a stable code (the list is in [docs/design/ui-api.md](docs/design/ui-api.md#experiments)). Errors block a run; warnings do not. The checks cover:
 
@@ -237,6 +247,7 @@ Setup and checks get `BENCH_WORKDIR`, `BENCH_BENCHMARK_DIR` (the benchmark folde
 ├── experiment.yaml        the experiment as it ran, defaults resolved
 ├── summary.json           every run with its status and scores, the means per subject and benchmark, and the pid of its bench run
 ├── bench.log              the output of a run started from bench ui
+├── retries/<n>/           the run folders (and bench.log) that retry n replaced; reports never read it
 └── runs/<benchmark-id with / as __>/<subject-label>/r<n>/
     ├── run.json           status, times, cost, tokens, check results, each judge's scores, final score
     ├── prompt.md          the prompt as sent
@@ -248,7 +259,7 @@ Setup and checks get `BENCH_WORKDIR`, `BENCH_BENCHMARK_DIR` (the benchmark folde
     └── judges/<label>.json   and judges/<label>/ with the judge's prompt and transcript
 ```
 
-`summary.json` is rewritten as each run finishes, so a crash mid-experiment leaves usable results.
+`summary.json` is rewritten as each run finishes, so a crash mid-experiment leaves usable results. A retry rewrites it from every run, kept, judged again, or run again.
 
 Scores:
 
@@ -323,6 +334,7 @@ src/
   workspace.ts    work folder, diff, hidden files, checks, the judge's blind copy
   grading.ts      the blind judge and the scores
   results.ts      writes and reads the results folder
+  retry.ts        retry and rerun: the snapshot as an editable experiment, plan hashes, keep / re-judge / again / drop
   tui.ts          tables and bar charts for the terminal
   root.ts         finds the benchmarks root and reads bench.yaml
   init.ts         bench init: a new root with a sample benchmark

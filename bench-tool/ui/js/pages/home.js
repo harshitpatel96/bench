@@ -7,6 +7,7 @@ import { defTh } from "../glossary.js";
 import { getRoot } from "../root.js";
 import { slot, t, tf } from "../theme.js";
 import { base } from "../project.js";
+import { actionButtons, installActions } from "../retry.js";
 
 const DAY = 86_400_000;
 const SETTLED = ["done", "cancelled"];
@@ -24,6 +25,7 @@ export async function render(main, ctx) {
   };
   draw();
   ctx.setRedraw(draw);
+  ctx.onLeave(installActions(main, ctx));
   ctx.every(5000, async () => {
     if (!rows.some((r) => r.status === "running")) return;
     rows = await api.results();
@@ -152,7 +154,7 @@ function record(rows) {
     else score = html`<span class="small">${r.status === "cancelled" ? t("status.cancelled", "cancelled") : t("phrase.noScoreShort", "no score")}</span>${failed}`;
     const wall = r.status === "running" ? html`began ${hhmm(r.started_at)}` : duration(r.wall_ms);
     const d = stampDate(r.timestamp);
-    return html`<tr><td style="white-space:nowrap"><a href="${base()}/e/${r.ref}"><b>${r.experiment}</b></a><span class="small" title="${d ? d.toString() : ""}"> /${r.timestamp}</span></td>
+    return html`<tr><td style="white-space:nowrap"><a href="${base()}/e/${r.ref}"><b>${r.experiment}</b></a><span class="small" title="${d ? d.toString() : ""}"> /${r.timestamp}</span>${r.retryable && r.status !== "running" ? html` ${actionButtons(r.ref, ["retry"], { small: true })}` : ""}</td>
 <td class="small">${r.benchmarks} bm × ${r.subjects.length} subj × ${r.repeats}</td>
 <td>${score}</td>
 <td style="white-space:nowrap">${best ? html`${swatch(best.label, r.subject_info?.[best.label], `best of this run: ${num(best.score)}`)}${best.label} <b>${num(best.score)}</b>` : "—"}</td>

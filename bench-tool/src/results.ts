@@ -116,12 +116,27 @@ export interface Summary {
   parallel: number;
   /** The `bench run` process. Missing in summaries written before bench recorded it. */
   pid?: number;
+  /** The experiment run this one reruns, when it is a rerun. */
+  rerun_of?: string | null;
+  /** Each retry of this experiment run in its own folder, oldest first. */
+  retries?: RetryEntry[];
   counts: Partial<Record<RunStatus, number>>;
   subjects: (Mean & { label: string })[];
   benchmarks: (Mean & { id: string; title: string })[];
   cells: (Mean & { benchmark: string; subject: string })[];
   rubrics: Record<string, Omit<Criterion, "guide">[]>;
   runs: SummaryRun[];
+}
+
+/** One `bench run --resume`: when, and how many runs it kept, judged again, ran again, and dropped. */
+export interface RetryEntry {
+  at: string;
+  kept: number;
+  rejudged: number;
+  rerun: number;
+  dropped: number;
+  /** True when the retry ran an edited experiment: some plan changed, or runs were added or dropped. */
+  edited: boolean;
 }
 
 export function mean(xs: (number | null)[]): number | null {
@@ -165,7 +180,7 @@ export function summaryRun(plan: RunPlan, rec: RunRecord | undefined, fallback: 
 
 /** summary.json from the plans and the records finished so far. Unfinished runs count as `pending`. */
 export function buildSummary(
-  meta: Pick<Summary, "experiment" | "timestamp" | "dir" | "status" | "started_at" | "finished_at" | "parallel" | "pid">,
+  meta: Pick<Summary, "experiment" | "timestamp" | "dir" | "status" | "started_at" | "finished_at" | "parallel" | "pid" | "rerun_of" | "retries">,
   plans: RunPlan[],
   records: Map<string, RunRecord>,
   pending: RunStatus,

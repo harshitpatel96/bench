@@ -1,11 +1,13 @@
 // Page pieces shared by the screens: header, stat strip, figure frame, collapsed detail, and the
 // small computations over a RunReport that several screens need.
-import { bmName, esc, html, isNum, mean, money, raw } from "./format.js";
+import { bmName, count, esc, html, isNum, mean, money, raw } from "./format.js";
 import { defLabel } from "./glossary.js";
 import { t } from "./theme.js";
 
-export function header({ kicker, title, meta, takeaway }) {
-  return html`<div class="kicker">${kicker}</div><h1>${title}</h1>${meta ? html`<div class="meta">${meta}</div>` : ""}${takeaway ? html`<div class="takeaway">${takeaway}</div>` : ""}`;
+/** The page header; `actions` (html, e.g. Retry / Rerun buttons) sit beside the title. */
+export function header({ kicker, title, meta, takeaway, actions }) {
+  const h1 = actions ? html`<div class="hrow"><h1>${title}</h1>${actions}</div>` : html`<h1>${title}</h1>`;
+  return html`<div class="kicker">${kicker}</div>${h1}${meta ? html`<div class="meta">${meta}</div>` : ""}${takeaway ? html`<div class="takeaway">${takeaway}</div>` : ""}`;
 }
 
 /** items: { k, def?, defVars?, v, small?, under?, cls?, style? } — v, small and under may be html``; under sits on its own line below v; def names the glossary entry k shows on hover (k is then plain text). */
@@ -171,4 +173,10 @@ export function critTip(c, defLine) {
 /** A criterion label (plain text) that shows critTip on hover; dotted when it has a definition. */
 export function critLabel(c, defLine, label = c.id) {
   return html`<span${defLine ? html` class="has-def"` : ""} data-tip="${critTip(c, defLine)}">${label}</span>`;
+}
+
+/** A retry's or rerun's plan from the check: "12 again · 3 re-judged · 85 kept · 2 dropped", or "100 runs in a new folder". */
+export function planText(mode, plan) {
+  if (mode !== "retry") return `${count(plan.total ?? plan.runs ?? 0, "run")} ${t("plan.newFolder", "in a new folder")}`;
+  return [`${plan.again ?? 0} ${t("plan.againWord", "again")}`, `${plan.rejudged ?? 0} ${t("plan.rejudgedWord", "re-judged")}`, `${plan.kept ?? 0} ${t("plan.keptWord", "kept")}`, ...(plan.dropped ? [`${plan.dropped} ${t("plan.droppedWord", "dropped")}`] : [])].join(" · ");
 }

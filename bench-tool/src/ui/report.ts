@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isObj } from "../catalog";
 import { JUDGE_TIMEOUT_SEC } from "../config";
-import { type Mean, type ResultDir, type ResultEntry, type Summary, type SummaryRun, loadRunRecord, loadSummary, mean } from "../results";
+import { type Mean, type ResultDir, type ResultEntry, type RetryEntry, type Summary, type SummaryRun, loadRunRecord, loadSummary, mean } from "../results";
 import type { Benchmark, Harness, RunRecord, RunStatus, Scoring, Subject } from "../types";
 
 export type ResultStatus = Summary["status"] | "interrupted";
@@ -44,6 +44,11 @@ export interface ResultRow {
   subjects: (Mean & { label: string; cost_usd: number | null; judge_cost_usd: number | null })[];
   subject_info: Record<string, PublicSubject>;
   prev: string | null;
+  /** Not running, and some run is not done: Retry applies. */
+  retryable: boolean;
+  rerun_of: string | null;
+  /** How many retries this experiment run has had. */
+  retries: number;
 }
 
 export interface CriterionCell {
@@ -65,8 +70,11 @@ export interface JudgeRef {
   model: string | null;
 }
 
-export interface RunReport extends Omit<Summary, "status" | "pid"> {
+export interface RunReport extends Omit<Summary, "status" | "pid" | "rerun_of" | "retries"> {
   status: ResultStatus;
+  rerun_of: string | null;
+  retries: RetryEntry[];
+  retryable: boolean;
   ref: string;
   prev: string | null;
   wall_ms: number | null;
@@ -183,6 +191,11 @@ export function resultStatus(s: Pick<Summary, "status" | "pid">, alive: (pid: nu
   return typeof s.pid === "number" && !alive(s.pid) ? "interrupted" : "running";
 }
 
+/** Retry applies: the experiment run is not running and some run of it is not done. */
+export function isRetryable(status: ResultStatus, counts: Summary["counts"]): boolean {
+  return status !== "running" && Object.entries(counts).some(([k, n]) => k !== "done" && (n ?? 0) > 0);
+}
+
 function sumOrNull(xs: (number | null)[]): number | null {
   const v = xs.filter((x): x is number => x !== null);
   return v.length ? v.reduce((a, b) => a + b, 0) : null;
@@ -276,7 +289,7 @@ export function resultRows(dirs: ResultDir[], resultsRoot: string, alive: (pid: 
     }
     const status = resultStatus(hit.summary, alive);
     const r = hit.row;
-    rows.push({ ...r, status, wall_ms: r.finished_at ? r.wall_ms : status === "running" ? now - Date.parse(r.started_at) : null, prev: null });
+    rows.push({ ...r, status, wall_ms: r.finished_at ? r.wall_ms : status === "running" ? now - Date.parse(r.started_at) : null, prev: null, retryable: isRetryable(status, r.counts) });
   }
   const prefix = resultsRoot + path.sep;
   for (const file of rowCache.keys()) if (file.startsWith(prefix) && !seen.has(file)) rowCache.delete(file);
@@ -323,6 +336,9 @@ export function resultRow(
     }),
     subject_info: info,
     prev: prevRef(entries, e),
+    retryable: isRetryable(status, s.counts),
+    rerun_of: s.rerun_of ?? null,
+    retries: s.retries?.length ?? 0,
   };
 }
 
@@ -431,6 +447,9 @@ export function runReport(input: {
   return {
     ...s,
     status,
+    rerun_of: s.rerun_of ?? null,
+    retries: s.retries ?? [],
+    retryable: isRetryable(status, s.counts),
     ref: refOf(entry),
     prev: input.prev,
     wall_ms: wallMs(entry.summary, status, input.now ?? Date.now()),

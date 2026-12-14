@@ -31,6 +31,16 @@ svg a text:hover{fill:var(--accent)}
 h1{font-size:var(--h1-size);line-height:1.12;font-weight:var(--h1-weight);letter-spacing:var(--h1-spacing);text-transform:var(--h1-transform);font-style:var(--h1-style);max-width:1000px;font-family:var(--font-display)}
 h1 a.h1l{color:inherit;border-bottom:3px solid var(--accent)}
 h1 a.h1l:hover{color:var(--accent);text-decoration:none}
+.hrow{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.hrow h1{flex:1 1 auto;min-width:0}
+.actions{display:inline-flex;gap:10px;flex-wrap:wrap;align-items:center}
+.actions .btn{padding:9px 18px}
+.actions .btn.mini{padding:2px 9px;font-size:10px;letter-spacing:.08em;vertical-align:1px}
+.modal{position:fixed;inset:0;z-index:98;background:rgba(0,0,0,.35);display:flex;align-items:flex-start;justify-content:center;padding-top:16vh}
+.modal .box{background:var(--card);border:var(--tip-border);box-shadow:6px 6px 0 var(--shadow);border-radius:var(--radius);padding:20px 24px;max-width:560px;width:calc(100% - 40px);color:var(--ink)}
+.modal .box h3{margin:0 0 10px;font:700 17px var(--font-display)}
+.modal .box .plan{font-size:16px;margin-bottom:6px}
+.modal .box .row{display:flex;gap:12px;justify-content:flex-end;margin-top:18px}
 .meta{font:12px var(--font-sans);letter-spacing:.05em;color:var(--muted);margin-top:7px}
 .meta b{color:var(--ink);font-weight:600}
 .takeaway{font-size:17px;margin:12px 0 0;max-width:940px}

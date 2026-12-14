@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { JUDGE_TIMEOUT_SEC, workRoot } from "./config";
+import { planHash } from "./experiment";
 import { finalScore, identityTerms, judgePrompt, panelScore, runJudge } from "./grading";
 import { publicSubject, writeJson } from "./results";
 import { type Place, prepareContainer, visiblePath } from "./sandbox";
@@ -64,7 +65,68 @@ export function newRecord(plan: RunPlan): RunRecord {
     judge_score: null,
     judge_spread: null,
     score: null,
+    plan_hash: planHash(plan),
   };
+}
+
+/**
+ * Runs the test's judges on the finished work folder, then sets the run's judge score, final
+ * score, status, and error. `failure` is the subject's failure, if any.
+ */
+async function judgeAndScore(
+  plan: RunPlan,
+  runDir: string,
+  rec: RunRecord,
+  input: { work: string; base: string; diff: { patch: string; stat: string }; checks: CheckRun[]; finals: { step: number; role: string; text: string }[] },
+  failure: { reason: string; timeout: boolean } | null,
+  signal: AbortSignal,
+): Promise<void> {
+  const bm = plan.benchmark;
+  const judges: JudgeResult[] = [];
+  if (plan.test.judges.length > 0 && (input.diff.patch.trim() || !failure)) {
+    const prompt = judgePrompt({
+      benchmark: bm,
+      base: input.base,
+      diff: input.diff.patch,
+      stat: input.diff.stat,
+      outputs: rec.outputs.map((p) => ({ path: p, text: fs.readFileSync(path.join(runDir, "artifacts", p), "utf8") })),
+      checks: input.checks,
+      finals: input.finals,
+      terms: identityTerms(plan.steps.flatMap((s) => s.subjects)),
+    });
+    for (const judge of plan.test.judges) {
+      judges.push(
+        await runJudge({
+          judge,
+          prompt,
+          rubric: bm.rubric,
+          work: input.work,
+          base: input.base,
+          diff: input.diff.patch,
+          judgesDir: path.join(runDir, "judges"),
+          sandbox: plan.judge_sandbox,
+          image: plan.image,
+          timeout_ms: JUDGE_TIMEOUT_SEC * 1000,
+          signal,
+        }),
+      );
+      if (signal.aborted) break;
+    }
+  }
+  rec.judges = judges;
+  const panel = panelScore(judges);
+  rec.judge_score = panel.score;
+  rec.judge_spread = panel.spread;
+  rec.score = finalScore(rec.checks_score, rec.judge_score, plan.test.scoring);
+  if (signal.aborted) rec.status = "cancelled";
+  else if (failure) {
+    rec.status = failure.timeout ? "timeout" : "failed";
+    rec.error = failure.reason;
+  } else rec.status = "done";
+  if (!signal.aborted) {
+    const failed = judges.filter((j) => j.status === "failed");
+    if (failed.length && !rec.error) rec.error = failed.map((j) => `judge ${j.label}: ${j.error}`).join("\n");
+  }
 }
 
 interface Attempt {
@@ -187,51 +249,7 @@ async function attempt(plan: RunPlan, runDir: string, rec: RunRecord, last: bool
       return { retry: null };
     }
 
-    const judges: JudgeResult[] = [];
-    if (plan.test.judges.length > 0 && (diff.patch.trim() || !failure)) {
-      const prompt = judgePrompt({
-        benchmark: bm,
-        base,
-        diff: diff.patch,
-        stat: diff.stat,
-        outputs: rec.outputs.map((p) => ({ path: p, text: fs.readFileSync(path.join(runDir, "artifacts", p), "utf8") })),
-        checks,
-        finals,
-        terms: identityTerms(plan.steps.flatMap((s) => s.subjects)),
-      });
-      for (const judge of plan.test.judges) {
-        judges.push(
-          await runJudge({
-            judge,
-            prompt,
-            rubric: bm.rubric,
-            work,
-            base,
-            diff: diff.patch,
-            judgesDir: path.join(runDir, "judges"),
-            sandbox: plan.judge_sandbox,
-            image: plan.image,
-            timeout_ms: JUDGE_TIMEOUT_SEC * 1000,
-            signal,
-          }),
-        );
-        if (signal.aborted) break;
-      }
-    }
-    rec.judges = judges;
-    const panel = panelScore(judges);
-    rec.judge_score = panel.score;
-    rec.judge_spread = panel.spread;
-    rec.score = finalScore(rec.checks_score, rec.judge_score, plan.test.scoring);
-    if (signal.aborted) rec.status = "cancelled";
-    else if (failure) {
-      rec.status = failure.timeout ? "timeout" : "failed";
-      rec.error = failure.reason;
-    } else rec.status = "done";
-    if (!signal.aborted) {
-      const failed = judges.filter((j) => j.status === "failed");
-      if (failed.length && !rec.error) rec.error = failed.map((j) => `judge ${j.label}: ${j.error}`).join("\n");
-    }
+    await judgeAndScore(plan, runDir, rec, { work, base, diff, checks, finals }, failure, signal);
     return { retry: null };
   } catch (e) {
     rec.status = signal.aborted ? "cancelled" : "failed";
@@ -266,24 +284,69 @@ export async function executeRun(plan: RunPlan, resultsDir: string, signal: Abor
 }
 
 /**
+ * Judges a run again whose subject steps and checks finished: from its run folder (diff,
+ * outputs, check logs, each step's final message) and its work folder, which bench keeps.
+ * The run folder must already hold the previous run's files without judges/.
+ */
+export async function rejudgeRun(plan: RunPlan, resultsDir: string, prev: RunRecord, signal: AbortSignal): Promise<RunRecord> {
+  const runDir = path.join(resultsDir, "runs", plan.key);
+  const rec: RunRecord = { ...prev, status: "running", error: null, judges: [], judge_score: null, judge_spread: null, score: null, plan_hash: planHash(plan) };
+  writeJson(path.join(runDir, "run.json"), rec);
+  const read = (...parts: string[]) => {
+    try {
+      return fs.readFileSync(path.join(runDir, ...parts), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const seen = new Map<number, number>();
+  const finals = rec.steps.map((s) => {
+    const k = seen.get(s.step) ?? 0;
+    seen.set(s.step, k + 1);
+    const many = (plan.steps[s.step - 1]?.subjects.length ?? 1) > 1;
+    return { step: s.step, role: many ? `${s.role} ${k + 1}` : s.role, text: read(s.dir, "final.md") };
+  });
+  const checks = rec.checks.map((c) => ({ ...c, output: read("checks", `${c.id}.log`) }));
+  try {
+    await judgeAndScore(plan, runDir, rec, { work: rec.work_dir!, base: rec.base_commit!, diff: { patch: read("diff.patch"), stat: read("diff.stat") }, checks, finals }, null, signal);
+  } catch (e) {
+    rec.status = signal.aborted ? "cancelled" : "failed";
+    rec.error = e instanceof Error ? e.message : String(e);
+  }
+  rec.finished_at = new Date().toISOString();
+  writeJson(path.join(runDir, "run.json"), rec);
+  return rec;
+}
+
+
+/**
  * Runs the plans, `parallel` at a time (0 means one at a time). When `signal` aborts, active
- * runs stop and queued ones are marked cancelled. Calls `onFinish` as each run ends.
+ * runs stop and queued ones are marked cancelled. Calls `onFinish` as each run ends. A plan
+ * whose key is in `rejudge` is only judged again, from that record and its run folder.
  */
 export async function runQueue(
   plans: RunPlan[],
-  opts: { parallel: number; resultsDir: string; signal: AbortSignal; onStart?: (p: RunPlan) => void; onFinish: (p: RunPlan, r: RunRecord) => void },
+  opts: {
+    parallel: number;
+    resultsDir: string;
+    signal: AbortSignal;
+    rejudge?: Map<string, RunRecord>;
+    onStart?: (p: RunPlan) => void;
+    onFinish: (p: RunPlan, r: RunRecord) => void;
+  },
 ): Promise<Map<string, RunRecord>> {
   const records = new Map<string, RunRecord>();
   let next = 0;
   const worker = async () => {
     while (next < plans.length) {
       const plan = plans[next++];
+      const prev = opts.rejudge?.get(plan.key);
       let rec: RunRecord;
       if (opts.signal.aborted) {
-        rec = { ...newRecord(plan), status: "cancelled", finished_at: new Date().toISOString() };
+        rec = prev ? { ...prev, status: "cancelled" } : { ...newRecord(plan), status: "cancelled", finished_at: new Date().toISOString() };
       } else {
         opts.onStart?.(plan);
-        rec = await executeRun(plan, opts.resultsDir, opts.signal);
+        rec = prev ? await rejudgeRun(plan, opts.resultsDir, prev, opts.signal) : await executeRun(plan, opts.resultsDir, opts.signal);
       }
       records.set(plan.key, rec);
       opts.onFinish(plan, rec);

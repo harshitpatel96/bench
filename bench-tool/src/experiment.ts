@@ -555,12 +555,53 @@ export async function validateExperiment(text: string, file: string, catalog: Ca
 }
 
 /**
- * The revision of one validation: a hash of the experiment text, the selectors, and the run
- * options. A launch must carry the revision of a validation of the same inputs.
+ * The revision of one validation: a hash of the experiment text, the selectors, the run
+ * options, and the experiment run it retries or reruns. A launch must carry the revision of a
+ * validation of the same inputs.
  */
-export function validationRevision(text: string, opts: { selectors?: Selectors; includeDisabled?: boolean; parallel?: number | null }): string {
+export function validationRevision(
+  text: string,
+  opts: { selectors?: Selectors; includeDisabled?: boolean; parallel?: number | null; from?: { ref: string; mode: string } | null },
+): string {
   const sel = opts.selectors ?? NO_SELECTORS;
   const selectors = Object.fromEntries((Object.keys(NO_SELECTORS) as (keyof Selectors)[]).map((k) => [k, [...new Set(sel[k])].sort()]));
-  const input = JSON.stringify({ text, selectors, include_disabled: opts.includeDisabled === true, parallel: opts.parallel ?? null });
+  const from = opts.from ? { ref: opts.from.ref, mode: opts.from.mode } : null;
+  const input = JSON.stringify({ text, selectors, include_disabled: opts.includeDisabled === true, parallel: opts.parallel ?? null, from });
   return createHash("sha256").update(input).digest("hex").slice(0, 20);
+}
+
+/** The parts of a subject that make its runs what they are; agent by name and prompt hash. */
+function subjectPlan(s: Subject) {
+  return {
+    label: s.label,
+    harness: s.harness,
+    model: s.model,
+    thinking: s.thinking,
+    agent: s.agent ? { name: s.agent.name, sha256: s.agent.sha256 } : null,
+    args: s.args,
+    command: s.command,
+    env: Object.fromEntries(Object.entries(s.env).sort(([a], [b]) => a.localeCompare(b))),
+  };
+}
+
+/**
+ * A hash of a run's resolved configuration: benchmark, repeat, the subject, every step's
+ * players (roles), judges, scoring, sandbox, image, timeout, and retries. A retry keeps a done
+ * run only while this is unchanged. Where the judges run is left out, so Docker going down
+ * between two retries does not make every run run again.
+ */
+export function planHash(p: RunPlan): string {
+  const plan = {
+    benchmark: p.benchmark.id,
+    repeat: p.repeat,
+    subject: subjectPlan(p.subject),
+    steps: p.steps.map((s) => ({ role: s.role, subjects: s.subjects.map(subjectPlan) })),
+    judges: p.test.judges.map(subjectPlan),
+    scoring: p.test.scoring,
+    sandbox: p.sandbox,
+    image: p.image,
+    timeout_sec: p.timeout_sec,
+    retries: p.test.retries,
+  };
+  return createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 20);
 }

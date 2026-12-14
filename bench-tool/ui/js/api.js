@@ -36,6 +36,8 @@ export const api = {
   projectRemove: (id) => call("POST", "/api/projects/remove", { id }),
   results: () => call("GET", `${apiBase()}/results`),
   report: (ref) => call("GET", `${apiBase()}/results/${parts(ref)}`),
+  /** The snapshot of an experiment run as an editable document: { text, selectors, include_disabled, parallel, source }. */
+  editable: (ref) => call("GET", `${apiBase()}/results/${parts(ref)}/editable`),
   run: (ref, key) => call("GET", `${apiBase()}/results/${parts(ref)}/runs/${parts(key)}`),
   root: () => call("GET", `${apiBase()}/root`),
   file: (ref, key, name) => call("GET", `${apiBase()}/results/${parts(ref)}/file?key=${q(key)}&name=${q(name)}`),
