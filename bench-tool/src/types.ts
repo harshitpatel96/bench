@@ -163,7 +163,33 @@ export interface RunPlan {
   timeout_sec: number;
 }
 
-export type RunStatus = "queued" | "running" | "done" | "failed" | "timeout" | "cancelled";
+/** `judge_failed`: the subject and checks finished, but every judge failed; the run has no score. */
+export type RunStatus = "queued" | "running" | "done" | "failed" | "timeout" | "cancelled" | "judge_failed";
+
+/**
+ * Tokens and spend as a harness reports them, summed over assistant messages (each counted
+ * once). Null where the harness does not report it, never 0 for "unknown". `input_tokens`
+ * leaves out cache reads and writes. `credits`: Kiro credits. `peak_context_tokens`: the largest
+ * context a message reported, for harnesses that report context size but no token counts.
+ */
+export interface Usage {
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_write_tokens: number | null;
+  cost_usd: number | null;
+  credits: number | null;
+  peak_context_tokens: number | null;
+}
+
+/** One wait after a rate limit, before the same attempt or judge call is tried again. */
+export interface RateLimitWait {
+  at: string;
+  waited_ms: number;
+  message: string;
+  /** "subject", or "judge <label>". */
+  who: string;
+}
 
 export interface CheckResult {
   id: string;
@@ -194,6 +220,8 @@ export interface JudgeResult {
   sandbox: Sandbox;
   duration_ms: number;
   cost_usd: number | null;
+  /** Missing in run.json written before bench recorded it. */
+  usage?: Usage;
 }
 
 /** One subject invocation inside a run. */
@@ -210,6 +238,8 @@ export interface StepRecord {
   cost_usd: number | null;
   input_tokens: number | null;
   output_tokens: number | null;
+  /** Missing in run.json written before bench recorded it. */
+  usage?: Usage;
   /** Folder of this step's files, relative to the run folder ("." for a one-step run). */
   dir: string;
 }
@@ -250,4 +280,18 @@ export interface RunRecord {
   score: number | null;
   /** planHash of the run's plan: what a retry compares. Missing in runs written before bench recorded it. */
   plan_hash?: string;
+  /** The subject steps' usage, summed. Missing in run.json written before bench recorded it. */
+  usage?: Usage;
+  /** Every judge's usage, summed. */
+  judge_usage?: Usage;
+  /** Waits after rate limits, subjects and judges. */
+  rate_limited?: RateLimitWait[];
+  /** Set once the run's logs (raw streams, transcripts, stderr, work folder) are deleted. */
+  logs_deleted?: LogsDeleted;
+}
+
+/** When and by whom an experiment run's or a run's logs were deleted. */
+export interface LogsDeleted {
+  at: string;
+  by: "retention" | "user";
 }

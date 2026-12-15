@@ -28,9 +28,13 @@ name: benchmarks           # shown in the UI; default: the folder name
 results: experiment-runs   # results folder inside the root; default results
 experiments: experiments   # experiment files folder inside the root; default experiments
 image: bench-sandbox:base  # optional: default Docker image, after a test's and a benchmark's own
+logs:
+  retention_days: 7        # optional: days to keep run logs, null = forever; default: the UI's global setting (7)
 ```
 
 `bench.yaml` is checked strictly: an unknown key, or a `results` or `experiments` that is not one plain folder name, stops every command. Top-level folders that are not areas: the results and experiments folders, `bench-tool`, `node_modules`, and dot-folders.
+
+Run logs are the `raw.jsonl`, `transcript.md`, and `stderr.log` of each run, step, and judge, `bench.log`, `retries/`, and each run's work folder. Scores, checks, diffs, and final answers stay. The bench UI deletes logs older than the retention (counted from the experiment run's end) when it starts and then hourly. The global setting is `settings.json` beside `projects.json`. `bench logs clean [--dry-run]` does the same for the current root, and `bench logs delete <run> [--keys <run key>,...]` deletes the logs of an experiment run or of some of its runs. A running experiment run is never touched.
 
 Every command and `bench ui` find the root the same way:
 
@@ -146,12 +150,12 @@ defaults:
 ## Commands
 
 ```bash
-bench run <experiment.yaml> [selectors] [--parallel N] [--dry-run] [--include-disabled]
+bench run <experiment.yaml> [selectors] [--parallel N] [--dry-run] [--no-preflight] [--include-disabled]
 bench run [experiment.yaml] --resume <run> [--parallel N] [--dry-run]   # retry in the same folder
 bench run [experiment.yaml] --rerun <run> [--parallel N] [--dry-run]    # rerun in a new folder
 bench list [selectors] [--json]             # benchmarks in the root, with title, level, and tags
 bench validate [benchmark ...] [--json]     # prove benchmarks are sound (all when none is named)
-bench check <experiment.yaml> [selectors] [--include-disabled] [--json]   # every check bench run makes, without running
+bench check <experiment.yaml> [selectors] [--include-disabled] [--probe] [--json]   # every check bench run makes, without running; --probe adds the model check
 bench results [experiment] [--json]         # past experiment runs, newest first, with mean scores
 bench show <run> [--json] [--by benchmark|subject|criterion]
 bench compare <run> <run> [...] [--json]    # two or more experiment runs side by side
@@ -165,6 +169,8 @@ bench projects [list] [--json]              # the projects the UI lists: id, nam
 bench projects add [path] [--name N]        # list the root found from path (default: here)
 bench projects remove <id>                  # take a project off the list; never deletes files
 bench service install|uninstall|start|stop|restart|status|logs   # the UI as a user service
+bench logs clean [--dry-run] [--json]       # delete logs older than the retention (see Benchmarks roots)
+bench logs delete <run> [--keys k,...] [--json]   # delete the logs of an experiment run, or of some runs
 ```
 
 Selectors narrow what runs. They combine with AND; repeating one kind is an OR:
@@ -180,6 +186,8 @@ Selectors narrow what runs. They combine with AND; repeating one kind is an OR:
 `<run>` is a results folder, `<experiment>/<timestamp>`, or `<experiment>` for its latest run.
 
 `bench run --dry-run` prints the expanded run matrix (add `--json` for JSON). `bench run` prints one line per finished run and a summary table at the end; Ctrl-C stops the active runs (their process groups and containers), marks the rest cancelled, and still writes `summary.json`. `show` prints bar charts of the score per subject and per benchmark, a benchmark × subject heat map, and the runs; `--by criterion` shows the judges' mean per rubric line. `compare` shows each subject's and benchmark's score in every run with the delta to the first. Colors appear only on a terminal and never with `NO_COLOR`. With `--json`, every read command prints the same data as JSON, so an agent can read it or draw its own chart.
+
+Before it starts, `bench run` calls each distinct (harness, model) among the selected subjects and judges once ("Reply with exactly: ok", 60 s), and refuses to start when one cannot be reached (`model-unreachable`, with the harness's own error, such as an expired AWS token). A reachable model is remembered for 10 minutes. `--no-preflight` skips the check, `--dry-run` never makes it, and `bench check --probe` makes it without running anything. A subject or judge that hits a rate limit (HTTP 429, `ThrottlingException`, `rate_limit_error`, "Too many requests") waits 30, 60, 120, 240, then 300 s and tries again; these waits do not count against `retries`, and they are recorded in `run.json`. A run whose subject and checks finished but whose judges all failed is `judge_failed`: it keeps its checks score, gets no score, and stays out of the score means.
 
 ### Retry and rerun
 
@@ -337,6 +345,8 @@ src/
   retry.ts        retry and rerun: the snapshot as an editable experiment, plan hashes, keep / re-judge / again / drop
   tui.ts          tables and bar charts for the terminal
   root.ts         finds the benchmarks root and reads bench.yaml
+  logs.ts         what counts as run logs, their size, deleting them, and the retention cleanup
+  settings.ts     log retention: the global settings.json and bench.yaml's logs.retention_days
   init.ts         bench init: a new root with a sample benchmark
   projects.ts     the central UI's project list (projects.json): ids, guards, status
   service.ts      bench service: the systemd unit and launchd plist, and their commands

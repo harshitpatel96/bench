@@ -8,6 +8,7 @@ import { type AgentEntry, type ModelList, listAgents, listModels } from "./disco
 import { repoRoot } from "./root";
 import { HARNESS_BINARY, type ResolvedAgent, resolveAgent } from "./harness";
 import { DOCKER_HARNESSES, dockerAvailable, imageExists, probeContainer } from "./sandbox";
+import { type ModelProbe, probeModels } from "./probe";
 import { type Experiment, HARNESSES, type Harness, type RunPlan, type Sandbox, type Scoring, type Selectors, type Subject, type Test } from "./types";
 
 const TOP_KEYS = ["name", "description", "parallel", "repeats", "defaults", "tests"];
@@ -438,6 +439,11 @@ export interface ValidateOptions {
   includeDisabled?: boolean;
   /** Also run the Docker model probes (seconds). */
   probe?: boolean;
+  /**
+   * Also run the pre-flight model check (a tiny model call per harness and model), once nothing
+   * else is wrong: errors found before it would stop the launch anyway.
+   */
+  models?: boolean;
   dockerOk?: boolean;
   harnessData?: HarnessData;
 }
@@ -449,6 +455,8 @@ export interface Validated {
   /** The runs that `bench run` would start with these selectors and options. */
   selected: RunPlan[];
   problems: Problems;
+  /** The pre-flight model check; empty when `models` was off or other errors came first. */
+  models: ModelProbe[];
 }
 
 interface Place {
@@ -520,7 +528,7 @@ export async function checkPlayers(exp: Experiment, running: Set<number>, proble
 export async function validateExperiment(text: string, file: string, catalog: Catalog, opts: ValidateOptions = {}): Promise<Validated> {
   const problems = new Problems();
   const { experiment } = parseExperiment(text, file, problems);
-  if (!experiment) return { experiment: null, plans: [], selected: [], problems };
+  if (!experiment) return { experiment: null, plans: [], selected: [], problems, models: [] };
   checkAgainstCatalog(experiment, catalog, problems);
   const dockerOk = opts.dockerOk ?? dockerAvailable();
   const sel = opts.selectors ?? NO_SELECTORS;
@@ -551,7 +559,8 @@ export async function validateExperiment(text: string, file: string, catalog: Ca
       "judge-on-host",
     );
   }
-  return { experiment, plans, selected, problems };
+  const models = opts.models && problems.empty ? await probeModels(selected, problems) : [];
+  return { experiment, plans, selected, problems, models };
 }
 
 /**

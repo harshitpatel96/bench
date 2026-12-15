@@ -7,7 +7,7 @@ import { Fields, Problems, parseYamlMapping } from "./catalog";
 import { TOOL_DIR, UserError } from "./config";
 
 export const ROOT_FILE = "bench.yaml";
-const ROOT_KEYS = ["name", "results", "experiments", "image"];
+const ROOT_KEYS = ["name", "results", "experiments", "image", "logs"];
 
 export interface RootConfig {
   /** Absolute path of the root folder. */
@@ -20,6 +20,8 @@ export interface RootConfig {
   experiments: string;
   /** Default Docker image for `sandbox: docker`, before bench-sandbox:base. */
   image: string | null;
+  /** `logs.retention_days`: the project's log retention, null to keep forever; undefined (no key) uses the global setting. */
+  retention_days?: number | null;
   /** The bench.yaml, or null for a root without one ($BENCH_ROOT or the bench-tool parent). */
   file: string | null;
   /** How the root was found. */
@@ -43,12 +45,20 @@ export function parseRootConfig(text: string, dir: string, problems: Problems): 
   const results = folderName(f, "results", "results");
   const experiments = folderName(f, "experiments", "experiments");
   if (results === experiments) f.fail("experiments", `must differ from results ("${results}")`);
+  const logs = f.mapping("logs");
+  let retention: number | null | undefined;
+  if (logs) {
+    const lf = new Fields(logs, "logs", problems);
+    lf.only(["retention_days"]);
+    if (Object.hasOwn(logs, "retention_days")) retention = logs.retention_days === null ? null : lf.num("retention_days", { int: true, min: 1 });
+  }
   return {
     dir,
     name: f.str("name") ?? path.basename(dir),
     results,
     experiments,
     image: f.str("image") ?? null,
+    ...(retention === undefined ? {} : { retention_days: retention }),
     file: path.join(dir, ROOT_FILE),
   };
 }

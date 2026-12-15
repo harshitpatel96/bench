@@ -1,7 +1,7 @@
 // Page pieces shared by the screens: header, stat strip, figure frame, collapsed detail, and the
 // small computations over a RunReport that several screens need.
-import { bmName, count, esc, html, isNum, mean, money, raw } from "./format.js";
-import { defLabel } from "./glossary.js";
+import { bmName, count, esc, html, isNum, isoStamp, mean, money, raw, shortDate } from "./format.js";
+import { defLabel, defTip } from "./glossary.js";
 import { t } from "./theme.js";
 
 /** The page header; `actions` (html, e.g. Retry / Rerun buttons) sit beside the title. */
@@ -41,7 +41,25 @@ export function empty(msg) {
   return html`<div class="empty">${msg}</div>`;
 }
 
-export const FINISHED = ["done", "failed", "timeout", "cancelled"];
+export const FINISHED = ["done", "judge_failed", "failed", "timeout", "cancelled"];
+
+/** The small "checks" badge on a score no judge scored: the checks score alone. */
+export function checksBadge() {
+  return html` <span class="ckb has-def" data-tip="${defTip("checksOnly", t("word.checksOnly", "checks only"))}">${t("word.checks", "checks")}</span>`;
+}
+
+/** Where a run's or experiment run's logs stand: "logs kept until 21 Dec", "logs deleted 15 Dec", "kept forever", "kept while running". */
+export function retentionText(r, short = false) {
+  if (r.logs_deleted) return html`<span class="muted">${short ? t("logs.deletedShort", "deleted") : t("logs.deleted", "logs deleted")} ${shortDate(isoStamp(r.logs_deleted.at))}${r.logs_deleted.by === "retention" ? html` <span class="small">(${t("logs.byRetention", "retention")})</span>` : ""}</span>`;
+  if (r.status === "running") return html`<span class="muted">${t("logs.whileRunning", "kept while running")}</span>`;
+  if (r.logs_until) return html`${short ? t("logs.until", "until") : t("logs.keptUntil", "logs kept until")} <b>${shortDate(isoStamp(r.logs_until))}</b>`;
+  return html`<span class="muted">${t("logs.forever", "kept forever")}</span>`;
+}
+
+/** The mark in a score's place for a run whose judges all failed: no score, with the reason on hover. */
+export function judgeFailedMark(checks = null) {
+  return html`<span class="jfm has-def" data-tip="${defTip("judgeFailed", t("status.judge_failed", "judge failed"))}${isNum(checks) ? `<br>checks score ${Math.round(checks)}` : ""}">${t("mark.judgeFailed", "j✗")}</span>`;
+}
 
 /** Runs that have finished (any outcome) out of all runs. */
 export function progress(counts) {

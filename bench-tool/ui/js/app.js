@@ -18,9 +18,12 @@ const ROUTES = [
   { re: /^\/compare\/?$/, page: "compare", nav: "compare" },
   { re: /^\/b\/([^/]+)\/([^/]+)\/([^/]+)\/?$/, page: "benchmark", nav: "home", keys: ["area", "level", "id"] },
   { re: /^\/run\/?$/, page: "runner", nav: "run" },
+  // Logs and retention: the Experiment page and the project's settings (the global ones live at /settings).
+  { re: /^\/x\/([^/]+)\/?$/, page: "xp", nav: "home", keys: ["name"] },
+  { re: /^\/settings\/?$/, page: "settings", nav: "projsettings" },
 ];
 /** Where the switcher keeps you: the same screen type when every project has it, else the project's home. */
-const SWITCH_TO = { home: "/", compare: "/compare", runner: "/run" };
+const SWITCH_TO = { home: "/", compare: "/compare", runner: "/run", settings: "/settings" };
 
 const main = document.getElementById("main");
 let current = null; // { cleanups: [], guard: () => string|null }
@@ -32,6 +35,10 @@ function match(pathname) {
   if (pathname === "/") {
     setProject(null);
     return { page: "projects", nav: "projects", params: {} };
+  }
+  if (/^\/settings\/?$/.test(pathname)) {
+    setProject(null);
+    return { page: "settings", nav: "settings", params: {} };
   }
   const pm = /^\/p\/([^/]+)(\/.*)?$/.exec(pathname);
   setProject(pm ? decodeURIComponent(pm[1]) : null);
@@ -239,10 +246,15 @@ function applyShell() {
     badge.textContent = "";
     badge.removeAttribute("data-tip");
     pick.closest(".projpick").hidden = true;
+    document.getElementById("proj-settings").hidden = true;
     foot.textContent = "bench — projects";
     return;
   }
   badge.textContent = "";
+  const projSet = document.getElementById("proj-settings");
+  projSet.hidden = false;
+  projSet.setAttribute("href", inHref("/settings"));
+  projSet.classList.toggle("active", shown?.page === "settings");
   foot.textContent = "bench";
   getProjects().then(({ projects }) => {
     if (projectId() !== id) return;

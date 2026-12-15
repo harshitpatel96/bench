@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench — Settings</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+::root{color-scheme:light}
+body{font:15.5px/1.55 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;
+ background:#f8f5ef;color:#1b1812;font-variant-numeric:oldstyle-nums}
+a{color:#a03123;text-decoration:none}a:hover{text-decoration:underline}
+[data-tip]{cursor:pointer}
+.tip{position:fixed;z-index:99;display:none;background:#fffdf7;border:1px solid #1b1812;
+ box-shadow:5px 5px 0 rgba(27,24,18,.12);padding:8px 12px;max-width:340px;pointer-events:none;
+ font:12.5px/1.5 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#1b1812;border-radius:2px}
+.tip b{font-weight:700}
+.sheet{max-width:960px;margin:0 auto;padding:26px 46px 70px}
+.masthead{display:flex;align-items:baseline;gap:16px;border-bottom:3px double #1b1812;padding-bottom:9px}
+.masthead .t{font-size:23px;font-weight:700}
+.masthead .t i{font-style:normal;color:#a03123}
+.masthead .sub{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#6f6758}
+.masthead nav{margin-left:auto;display:flex;gap:22px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;
+ text-transform:uppercase;letter-spacing:.12em}
+.masthead nav a{color:#6f6758}.masthead nav a.active{color:#1b1812;border-bottom:2px solid #a03123;padding-bottom:2px}
+.kicker{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;
+ color:#a03123;margin:26px 0 6px;font-weight:700}
+h1{font-size:30px;line-height:1.12;font-weight:700;letter-spacing:-.01em}
+.section{margin:32px 0}
+.section h2{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ color:#a03123;font-weight:700;margin-bottom:12px;padding-bottom:4px;border-bottom:1px solid #e8e1d1}
+.section p{color:#6f6758;margin:8px 0;max-width:600px}
+.form-row{display:flex;align-items:baseline;gap:12px;margin:16px 0}
+.form-row label{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#6f6758;min-width:120px}
+.form-row input[type=number]{font:18px 'SF Mono',Menlo,Consolas,monospace;padding:6px 10px;border:1px solid #d9d2c2;border-radius:2px;background:#fffdf7;color:#1b1812;width:80px}
+.form-row input[type=number]:focus{outline:none;border-color:#a03123}
+.form-row .unit{font:14px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758}
+.btn{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ background:#1b1812;color:#f8f5ef;border:none;padding:6px 14px;cursor:pointer;border-radius:2px;font-weight:700}
+.btn:hover{background:#a03123}
+.btn.ghost{background:transparent;color:#1b1812;border:1px solid #1b1812}
+.btn.ghost:hover{background:#1b1812;color:#f8f5ef}
+.explain{background:#f0ebdf;padding:12px 16px;border-radius:2px;margin:12px 0;font:14px 'Iowan Old Style',Georgia,serif;color:#6f6758;line-height:1.6}
+.explain b{color:#1b1812}
+table{border-collapse:collapse;width:100%;font-size:15px}
+.bt{border-top:2px solid #1b1812;border-bottom:2px solid #1b1812}
+.bt thead th{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ color:#6f6758;font-weight:700;text-align:left;padding:8px 10px;border-bottom:1px solid #1b1812}
+.bt td{padding:8px 10px;border-bottom:1px solid #e8e1d1;vertical-align:baseline}
+.bt tbody tr:last-child td{border-bottom:none}
+.bt .num,.bt th.num{text-align:right;font-variant-numeric:tabular-nums oldstyle-nums}
+.small{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758}
+.sample-tag{font:9px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;text-transform:uppercase;background:#f0ebdf;color:#8c8371;padding:1px 4px;border-radius:2px;margin-left:6px}
+.modal{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(27,24,18,.4);display:none;align-items:center;justify-content:center;z-index:100}
+.modal.show{display:flex}
+.modal .dlg{background:#fffdf7;border:1px solid #1b1812;box-shadow:5px 5px 0 rgba(27,24,18,.12);padding:24px 28px;max-width:480px;border-radius:2px}
+.modal h3{font-size:20px;margin-bottom:12px}
+.modal p{color:#6f6758;margin:8px 0}
+.modal .preview{background:#f0ebdf;padding:12px;border-radius:2px;margin:16px 0;font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif}
+.modal .preview b{color:#1b1812}
+.modal .btns{display:flex;gap:12px;justify-content:flex-end;margin-top:20px}
+</style></head><body><div class="sheet">
+<div class="masthead"><a class="t" href="/">bench<i>.</i></a><span class="sub">the experiment record</span><nav><a href="/">Projects</a><a href="/">Experiments</a><a href="/compare">Compare</a><a href="/run">Run</a><a class="active" href="settings.html">Settings</a></nav></div>
+
+<div class="kicker">Settings</div>
+<h1>Log retention</h1>
+
+<div class="section">
+<h2>Default retention</h2>
+<div class="form-row">
+<label for="retention">Keep logs for</label>
+<input type="number" id="retention" value="7" min="1" max="365" placeholder="7">
+<span class="unit">days</span>
+</div>
+<p>Leave empty to keep logs forever. Logs older than this are deleted automatically.</p>
+<div class="explain">
+<b>What counts as logs:</b> raw.jsonl (turn-by-turn event stream), transcript.md, stderr.log, judges' logs (raw.jsonl, transcript.md, stderr.log), and work folders.<br><br>
+<b>Always kept:</b> run.json (metadata), scores, checks results, diff.patch, final.md, prompt.md, summary.json.
+</div>
+</div>
+
+<div class="section">
+<h2>When cleanup runs</h2>
+<p>Logs are checked on service start and then hourly. Deleted logs cannot be recovered.</p>
+</div>
+
+<div class="section">
+<h2>Per-project overrides</h2>
+<p>Override the default retention for specific projects. Empty = use default.</p>
+<table class="bt">
+<thead><tr>
+<th>Project</th>
+<th class="num">Retention</th>
+<th class="num">Logs on disk</th>
+<th class="num">Oldest log</th>
+<th></th>
+</tr></thead>
+<tbody>
+<tr>
+<td><a href="experiment.html">benchmarks</a></td>
+<td class="num"><input type="number" value="" min="1" max="365" placeholder="default" style="width:60px;font:13px SF Mono,monospace;padding:4px 6px;border:1px solid #d9d2c2;border-radius:2px;background:#fffdf7"> <span class="small">(default)</span></td>
+<td class="num">396 MB</td>
+<td class="num">8 Dec</td>
+<td></td>
+</tr>
+<tr style="background:#f0ebdf">
+<td>my-service-evals <span class="sample-tag">sample</span></td>
+<td class="num"><input type="number" value="14" min="1" max="365" style="width:60px;font:13px SF Mono,monospace;padding:4px 6px;border:1px solid #d9d2c2;border-radius:2px;background:#fffdf7"> days</td>
+<td class="num">24.2 MB</td>
+<td class="num">10 Dec</td>
+<td><button class="btn ghost" style="padding:4px 8px;font-size:10px">Reset</button></td>
+</tr>
+</tbody></table>
+</div>
+
+<div class="section">
+<h2>Clean up now</h2>
+<p>Run cleanup immediately instead of waiting for the next scheduled run.</p>
+<button class="btn" onclick="document.getElementById('cleanupmodal').classList.add('show')">Clean up now</button>
+</div>
+
+</div><!-- sheet -->
+
+<!-- Cleanup preview modal -->
+<div class="modal" id="cleanupmodal">
+<div class="dlg">
+<h3>Clean up now?</h3>
+<div class="preview">
+<b>Deletes logs of 14 experiment runs older than 7 days:</b><br>
+120 runs, 1.2 GB of logs<br><br>
+<span style="color:#8c8371">Includes: raw.jsonl, transcript.md, stderr.log, judge logs, work folders</span>
+</div>
+<p>This cannot be undone. Scores and diffs will be kept.</p>
+<div class="btns">
+ <button class="btn ghost" onclick="document.getElementById('cleanupmodal').classList.remove('show')">Cancel</button>
+ <button class="btn" style="background:#a03123" onclick="doCleanup()">Clean up</button>
+</div>
+</div>
+</div>
+
+<script>
+// Tooltip
+(function(){
+ var tip=document.createElement('div');tip.className='tip';document.body.appendChild(tip);
+ document.addEventListener('mouseover',function(e){
+  var el=e.target.closest&&e.target.closest('[data-tip]');
+  if(el){tip.innerHTML=el.getAttribute('data-tip');tip.style.display='block';}
+  else tip.style.display='none';
+ });
+ document.addEventListener('mousemove',function(e){
+  if(tip.style.display==='block'){
+   var x=e.clientX+14,y=e.clientY+14;
+   if(x+tip.offsetWidth>window.innerWidth-20)x=e.clientX-tip.offsetWidth-14;
+   if(y+tip.offsetHeight>window.innerHeight-20)y=e.clientY-tip.offsetHeight-14;
+   tip.style.left=x+'px';tip.style.top=y+'px';
+  }
+ });
+})();
+function doCleanup(){
+ document.getElementById('cleanupmodal').classList.remove('show');
+ alert('Cleanup started. This may take a few minutes.');
+}
+</script></body></html>

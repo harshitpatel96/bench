@@ -132,11 +132,12 @@ function claudeModels(): ModelInfo[] {
   return out;
 }
 
+/** Only the model of the user's Codex config: codex takes any model id, so nothing else is known. */
 function codexModels(): ModelInfo[] {
-  const out = [model("openai.gpt-5.4", "GPT-5.4 (known to work on Bedrock)", { provider: "openai", thinking: CODEX_EFFORT })];
+  const out: ModelInfo[] = [];
   try {
     const own = /^model\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(path.join(codexDir(), "config.toml"), "utf8"))?.[1];
-    if (own && !out.some((m) => m.id === own)) out.push(model(own, `${own} (your Codex config)`, { thinking: CODEX_EFFORT }));
+    if (own) out.push(model(own, `${own} (your Codex config)`, { thinking: CODEX_EFFORT }));
   } catch {
     // No config file.
   }

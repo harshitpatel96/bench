@@ -284,6 +284,7 @@ export async function runJudge(opts: {
     });
     result.duration_ms = res.proc.duration_ms;
     result.cost_usd = res.usage.cost_usd;
+    result.usage = res.usage;
     if (res.proc.cancelled) {
       result.status = "cancelled";
       result.error = "cancelled";

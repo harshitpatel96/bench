@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench — ergo-vs-gpt-sol</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+::root{color-scheme:light}
+body{font:15.5px/1.55 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;
+ background:#f8f5ef;color:#1b1812;font-variant-numeric:oldstyle-nums}
+a{color:#a03123;text-decoration:none}a:hover{text-decoration:underline}
+a.bm{color:inherit;border-bottom:1px dotted #a89f8d}
+a.bm:hover{color:#a03123;border-bottom:1px solid #a03123;text-decoration:none}
+[data-tip]{cursor:pointer}
+.tip{position:fixed;z-index:99;display:none;background:#fffdf7;border:1px solid #1b1812;
+ box-shadow:5px 5px 0 rgba(27,24,18,.12);padding:8px 12px;max-width:340px;pointer-events:none;
+ font:12.5px/1.5 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#1b1812;border-radius:2px}
+.tip b{font-weight:700}
+.tip .tdef{display:inline-block;margin-top:2px;color:#6f6758;font-size:12px;line-height:1.45}
+.sheet{max-width:1320px;margin:0 auto;padding:26px 46px 70px}
+.masthead{display:flex;align-items:baseline;gap:16px;border-bottom:3px double #1b1812;padding-bottom:9px}
+.masthead .t{font-size:23px;font-weight:700}
+.masthead .t i{font-style:normal;color:#a03123}
+.masthead .sub{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#6f6758}
+.masthead .root{margin-left:16px;font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase}
+.masthead .root a{color:#1b1812;font-weight:700}
+.masthead .root .arrow{color:#8c8371;margin:0 6px}
+.masthead .projpick{margin-left:8px}
+.masthead .projpick select{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;background:#fffdf7;border:1px solid #d9d2c2;padding:2px 6px;border-radius:2px}
+.masthead nav{margin-left:auto;display:flex;gap:22px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;
+ text-transform:uppercase;letter-spacing:.12em}
+.masthead nav a{color:#6f6758}.masthead nav a.active{color:#1b1812;border-bottom:2px solid #a03123;padding-bottom:2px}
+.kicker{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;
+ color:#a03123;margin:26px 0 6px;font-weight:700}
+h1{font-size:30px;line-height:1.12;font-weight:700;letter-spacing:-.01em;max-width:1000px}
+h1 a.h1l{color:inherit;border-bottom:3px solid #a03123}
+h1 a.h1l:hover{color:#a03123;text-decoration:none}
+.meta{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;color:#6f6758;margin-top:7px}
+.meta b{color:#1b1812;font-weight:600}
+.takeaway{font-size:17px;margin:12px 0 0;max-width:940px}
+.takeaway b{font-weight:700}
+.takeaway::before{content:"—";color:#a03123;margin-right:8px;font-weight:700}
+.statline{display:flex;gap:40px;flex-wrap:wrap;border-top:2px solid #1b1812;border-bottom:1px solid #1b1812;
+ padding:14px 2px;margin:22px 0 30px}
+.statline .s .k{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.13em;
+ text-transform:uppercase;color:#6f6758;display:block;margin-bottom:1px}
+.statline .s .v{font-size:25px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.statline .s .v small{font-size:13.5px;color:#6f6758;font-weight:400}
+.statline .s .v .crim{color:#a03123}
+.statline .s .under{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-top:2px}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:34px 40px;align-items:start}
+.fig{position:relative;border-top:1px solid #1b1812;padding-top:13px;min-width:0}
+.fig::before{content:"";position:absolute;top:-4px;left:0;width:36px;height:4px;background:#a03123}
+.figtitle{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ font-weight:700;color:#1b1812;margin-bottom:3px;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px}
+.figtitle .fno{color:#a03123}
+.figsub{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-bottom:12px}
+.figcap{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-top:9px;max-width:640px}
+.figcap b{color:#1b1812}
+.legend{display:flex;gap:16px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758;margin-bottom:10px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+.bt{border-top:2px solid #1b1812;border-bottom:2px solid #1b1812}
+.bt thead th{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ color:#6f6758;font-weight:700;text-align:left;padding:8px 10px;border-bottom:1px solid #1b1812}
+.bt td{padding:8px 10px;border-bottom:1px solid #e8e1d1;vertical-align:baseline}
+.bt tbody tr:last-child td{border-bottom:none}
+.bt .num,.bt th.num{text-align:right;font-variant-numeric:tabular-nums oldstyle-nums}
+.small{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758}
+.mono{font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12.5px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+.pos{color:#1f6f50}.neg{color:#a03123}.zero{color:#8c8371}
+.live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#a03123;margin-right:6px;vertical-align:1px}
+.btn{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ background:#1b1812;color:#f8f5ef;border:none;padding:6px 14px;cursor:pointer;border-radius:2px;font-weight:700}
+.btn:hover{background:#a03123}
+.btn.ghost{background:transparent;color:#1b1812;border:1px solid #1b1812}
+.btn.ghost:hover{background:#1b1812;color:#f8f5ef}
+.btn[disabled]{background:#8c8371;cursor:not-allowed}
+.cb{width:16px;height:16px;vertical-align:middle}
+.selrow{background:#f0ebdf}
+.actions{display:flex;gap:12px;align-items:center;margin-top:16px}
+.actions .count{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758}
+.modal{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(27,24,18,.4);display:none;align-items:center;justify-content:center;z-index:100}
+.modal.show{display:flex}
+.modal .dlg{background:#fffdf7;border:1px solid #1b1812;box-shadow:5px 5px 0 rgba(27,24,18,.12);padding:24px 28px;max-width:480px;border-radius:2px}
+.modal h3{font-size:20px;margin-bottom:12px}
+.modal p{margin:8px 0;color:#6f6758}
+.modal .warn{background:#f5e8e3;padding:12px;border-radius:2px;margin:16px 0;font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif}
+.modal .warn b{color:#a03123}
+.modal .btns{display:flex;gap:12px;justify-content:flex-end;margin-top:20px}
+.col12{grid-column:span 12}
+.col6{grid-column:span 6;display:flex;flex-direction:column;gap:34px;min-width:0}
+.sample-row{background:#f0ebdf;border-left:3px solid #8c8371}
+.sample-row .sample-tag{font:10px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;background:#8c8371;color:#f8f5ef;padding:1px 6px;border-radius:2px;margin-left:8px}
+</style></head><body><div class="sheet">
+<div class="masthead"><a class="t" href="/">bench<i>.</i></a><span class="sub">the experiment record</span><span class="root"><a href="/">benchmarks</a><span class="arrow">‣</span></span><label class="projpick"><select><option>benchmarks</option><option>my-service-evals</option></select></label><nav><a href="/">Projects</a><a class="active" href="/">Experiments</a><a href="/compare">Compare</a><a href="/run">Run</a><a href="settings.html">Settings</a></nav></div>
+
+<div class="kicker">Experiment</div>
+<h1><a href="experiment.html" class="h1l">ergo-vs-gpt-sol</a></h1>
+<div class="meta">Comparing <b>amazon-ergo</b> · <b>gpt-6.2</b> across 10 benchmarks</div>
+
+<div class="statline">
+ <span class="s"><span class="k" data-tip="Total experiment runs for this experiment">Experiment runs</span><span class="v">2</span></span>
+ <span class="s"><span class="k" data-tip="Latest mean checks-only score per subject">Latest score <span style="font-size:11px;color:#8c8371">(checks only)</span></span><span class="v"><span style="color:#bc5210">●</span> 78.7 <small>ergo</small> · <span style="color:#27456b">●</span> 96.7 <small>gpt-6.2</small></span></span>
+ <span class="s"><span class="k" data-tip="Total spend across all runs">Spend</span><span class="v">$10.66<small> + 136 credits</small></span><span class="under">subjects $10.66 · judges $0.00</span></span>
+ <span class="s"><span class="k" data-tip="Disk space used by log files">Logs on disk</span><span class="v">170 <small>MB</small></span></span>
+</div>
+
+<div class="grid">
+<div class="fig col12">
+<div class="figtitle"><span class="fno">Fig 1</span> Score per subject across experiment runs <span style="font-size:11px;color:#8c8371;font-weight:400">(checks only)</span></div>
+<div class="figsub">Latest run: 14 Dec 2026</div>
+<svg viewBox="0 0 700 120" style="width:100%;max-width:700px">
+ <g transform="translate(50,10)">
+  <line x1="0" y1="0" x2="0" y2="80" stroke="#d9d2c2"/>
+  <text x="-8" y="4" text-anchor="end" font="10px Helvetica Neue" fill="#6f6758">100</text>
+  <text x="-8" y="84" text-anchor="end" font="10px Helvetica Neue" fill="#6f6758">70</text>
+  <line x1="0" y1="80" x2="600" y2="80" stroke="#d9d2c2"/>
+  <!-- ergo bar -->
+  <rect x="80" y="37" width="60" height="43" fill="#bc5210" rx="2"/>
+  <text x="110" y="96" text-anchor="middle" font="11px Helvetica Neue" fill="#6f6758">ergo</text>
+  <text x="110" y="30" text-anchor="middle" font="12px Helvetica Neue" fill="#1b1812" font-weight="700">78.7</text>
+  <!-- gpt-6.2 bar -->
+  <rect x="200" y="10" width="60" height="70" fill="#27456b" rx="2"/>
+  <text x="230" y="96" text-anchor="middle" font="11px Helvetica Neue" fill="#6f6758">gpt-6.2</text>
+  <text x="230" y="4" text-anchor="middle" font="12px Helvetica Neue" fill="#1b1812" font-weight="700">96.7</text>
+ </g>
+</svg>
+</div>
+</div>
+
+<div class="fig col12">
+<div class="figtitle">Experiment runs</div>
+<table class="bt">
+<thead><tr>
+<th><input type="checkbox" class="cb" id="selall"></th>
+<th>Date</th>
+<th>Status</th>
+<th class="num">Runs</th>
+<th>Best subject</th>
+<th class="num">Cost</th>
+<th class="num">Logs</th>
+<th>Retention</th>
+<th></th>
+</tr></thead>
+<tbody>
+<tr>
+<td><input type="checkbox" class="cb sel" data-id="1"></td>
+<td style="white-space:nowrap"><a href="experiment-run.html"><b>14 Dec 2026</b></a><span class="small"> 18:58</span></td>
+<td class="pos">done</td>
+<td class="num">54 <small>done</small> · <span class="neg">6 failed</span></td>
+<td><span class="sw" style="background:#27456b" data-tip="gpt-6.2 — omp · bedrock-dual/global.openai.gpt-6.2-sol"></span><b>gpt-6.2</b> <span class="small">96.7 <span style="color:#8c8371">(checks)</span></span></td>
+<td class="num">$5.32 <small>+ 136 cr</small></td>
+<td class="num">86 MB</td>
+<td><span class="small">logs kept until <b>21 Dec</b></span></td>
+<td><button class="btn ghost" style="padding:4px 8px;font-size:10px" onclick="delRow(this)">Delete</button></td>
+</tr>
+<tr>
+<td><input type="checkbox" class="cb sel" data-id="2"></td>
+<td style="white-space:nowrap"><a href="experiment-run.html"><b>14 Dec 2026</b></a><span class="small"> 18:58</span></td>
+<td class="pos">done</td>
+<td class="num">53 <small>done</small> · <span class="neg">7 failed</span></td>
+<td><span class="sw" style="background:#27456b"></span><b>gpt-6.2</b> <span class="small">96.7 <span style="color:#8c8371">(checks)</span></span></td>
+<td class="num">$5.34</td>
+<td class="num">84 MB</td>
+<td><span class="small">logs kept until <b>21 Dec</b></span></td>
+<td><button class="btn ghost" style="padding:4px 8px;font-size:10px" onclick="delRow(this)">Delete</button></td>
+</tr>
+<tr class="sample-row">
+<td><input type="checkbox" class="cb sel" data-id="3" disabled></td>
+<td style="white-space:nowrap"><a href="#"><b>8 Dec 2026</b></a><span class="small"> 14:22</span> <span class="sample-tag">sample</span></td>
+<td class="pos">done</td>
+<td class="num">80 <small>done</small></td>
+<td><span class="sw" style="background:#bc5210"></span><b>ergo</b> <span class="small">82.4</span></td>
+<td class="num">$12.40</td>
+<td class="num"><span class="small" style="color:#8c8371">deleted</span></td>
+<td><span class="small" style="color:#8c8371">logs deleted 15 Dec</span></td>
+<td></td>
+</tr>
+</tbody></table>
+<div class="actions">
+ <span class="count"><span id="selcount">0</span> selected</span>
+ <button class="btn" id="delsel" disabled>Delete selected</button>
+</div>
+</div>
+
+</div><!-- sheet -->
+
+<!-- Delete confirmation modal -->
+<div class="modal" id="delmodal">
+<div class="dlg">
+<h3>Delete experiment run?</h3>
+<div class="warn">
+<b>This cannot be undone.</b><br>
+Deletes: 1 experiment run, 60 runs, 86 MB of logs.<br>
+Scores from this run will be removed from Compare views.
+</div>
+<p>Live runs cannot be deleted. Cancel them first.</p>
+<div class="btns">
+ <button class="btn ghost" onclick="closeModal()">Cancel</button>
+ <button class="btn" style="background:#a03123" onclick="confirmDelete()">Delete</button>
+</div>
+</div>
+</div>
+
+<script>
+// Tooltip
+(function(){
+ var tip=document.createElement('div');tip.className='tip';document.body.appendChild(tip);
+ document.addEventListener('mouseover',function(e){
+  var el=e.target.closest&&e.target.closest('[data-tip]');
+  if(el){tip.innerHTML=el.getAttribute('data-tip');tip.style.display='block';}
+  else tip.style.display='none';
+ });
+ document.addEventListener('mousemove',function(e){
+  if(tip.style.display==='block'){
+   var x=e.clientX+14,y=e.clientY+14;
+   if(x+tip.offsetWidth>window.innerWidth-20)x=e.clientX-tip.offsetWidth-14;
+   if(y+tip.offsetHeight>window.innerHeight-20)y=e.clientY-tip.offsetHeight-14;
+   tip.style.left=x+'px';tip.style.top=y+'px';
+  }
+ });
+})();
+// Selection
+var sels=document.querySelectorAll('.sel'),selCount=document.getElementById('selcount'),delBtn=document.getElementById('delsel');
+function updateCount(){
+ var n=document.querySelectorAll('.sel:checked').length;
+ selCount.textContent=n;
+ delBtn.disabled=n===0;
+}
+sels.forEach(function(cb){cb.addEventListener('change',updateCount);});
+document.getElementById('selall').addEventListener('change',function(e){
+ sels.forEach(function(cb){if(!cb.disabled)cb.checked=e.target.checked;});
+ updateCount();
+});
+// Delete
+function delRow(btn){
+ document.getElementById('delmodal').classList.add('show');
+}
+function closeModal(){
+ document.getElementById('delmodal').classList.remove('show');
+}
+function confirmDelete(){
+ closeModal();
+}
+document.getElementById('delsel').addEventListener('click',function(){
+ document.getElementById('delmodal').classList.add('show');
+});
+</script></body></html>

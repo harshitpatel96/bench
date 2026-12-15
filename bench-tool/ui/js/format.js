@@ -53,6 +53,25 @@ export function tokens(x) {
   return String(Math.round(x));
 }
 
+/** Disk size: 86 MB · 4.2 MB · 512 kB · 0 B. */
+export function bytes(x) {
+  if (!isNum(x)) return "—";
+  const units = ["B", "kB", "MB", "GB", "TB"];
+  let v = x;
+  let i = 0;
+  while (v >= 1000 && i < units.length - 1) {
+    v /= 1000;
+    i++;
+  }
+  return `${i && v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
+}
+
+/** Kiro credits: "136 cr", "0.42 cr". */
+export function credits(x) {
+  if (!isNum(x)) return "—";
+  return `${x >= 100 || Number.isInteger(x) ? Math.round(x) : x.toFixed(2)} cr`;
+}
+
 /** 3h 00m · 14m 32s · 41s */
 export function duration(ms) {
   if (!isNum(ms) || ms < 0) return "—";
@@ -99,6 +118,13 @@ export function longDate(stamp) {
 export function stampLabel(stamp) {
   const d = stampDate(stamp);
   return d ? `${shortDate(stamp)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : stamp ?? "";
+}
+
+/** ISO time → bench stamp, for shortDate and longDate. */
+export function isoStamp(iso) {
+  const d = new Date(iso);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
 /** ISO time → "2026-12-08 14:58:11" local. */

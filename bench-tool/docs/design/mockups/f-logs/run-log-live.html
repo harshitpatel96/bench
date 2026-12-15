@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench — coding/hard/order-pricing-refactor · gpt-6.2 · r1</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+::root{color-scheme:light}
+body{font:15.5px/1.55 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;
+ background:#f8f5ef;color:#1b1812;font-variant-numeric:oldstyle-nums}
+a{color:#a03123;text-decoration:none}a:hover{text-decoration:underline}
+a.bm{color:inherit;border-bottom:1px dotted #a89f8d}
+a.bm:hover{color:#a03123;border-bottom:1px solid #a03123;text-decoration:none}
+[data-tip]{cursor:pointer}
+.tip{position:fixed;z-index:99;display:none;background:#fffdf7;border:1px solid #1b1812;
+ box-shadow:5px 5px 0 rgba(27,24,18,.12);padding:8px 12px;max-width:340px;pointer-events:none;
+ font:12.5px/1.5 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#1b1812;border-radius:2px}
+.tip b{font-weight:700}
+.sheet{max-width:1320px;margin:0 auto;padding:26px 46px 70px}
+.masthead{display:flex;align-items:baseline;gap:16px;border-bottom:3px double #1b1812;padding-bottom:9px}
+.masthead .t{font-size:23px;font-weight:700}
+.masthead .t i{font-style:normal;color:#a03123}
+.masthead .sub{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#6f6758}
+.masthead .root{margin-left:16px;font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase}
+.masthead .root a{color:#1b1812;font-weight:700}
+.masthead .root .arrow{color:#8c8371;margin:0 6px}
+.masthead .projpick{margin-left:8px}
+.masthead .projpick select{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;background:#fffdf7;border:1px solid #d9d2c2;padding:2px 6px;border-radius:2px}
+.masthead nav{margin-left:auto;display:flex;gap:22px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;
+ text-transform:uppercase;letter-spacing:.12em}
+.masthead nav a{color:#6f6758}.masthead nav a.active{color:#1b1812;border-bottom:2px solid #a03123;padding-bottom:2px}
+.kicker{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;
+ color:#a03123;margin:26px 0 6px;font-weight:700}
+h1{font-size:24px;line-height:1.12;font-weight:700;letter-spacing:-.01em}
+h1 a.h1l{color:inherit;border-bottom:3px solid #a03123}
+.meta{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;color:#6f6758;margin-top:7px}
+.meta b{color:#1b1812;font-weight:600}
+.statline{display:flex;gap:32px;flex-wrap:wrap;border-top:2px solid #1b1812;border-bottom:1px solid #1b1812;
+ padding:14px 2px;margin:22px 0 20px}
+.statline .s .k{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.13em;
+ text-transform:uppercase;color:#6f6758;display:block;margin-bottom:1px}
+.statline .s .v{font-size:22px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.statline .s .v small{font-size:12.5px;color:#6f6758;font-weight:400}
+.livebar{display:flex;align-items:center;gap:12px;background:#f5e8e3;border:1px solid #a03123;padding:10px 14px;margin:0 0 16px;border-radius:2px}
+.livebar .live{display:inline-block;width:10px;height:10px;border-radius:50%;background:#a03123;animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.livebar .status{font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:700;color:#a03123}
+.livebar .elapsed{font:12.5px 'SF Mono',Menlo,Consolas,monospace;color:#6f6758}
+.livebar .spacer{flex:1}
+.livebar .btn{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ background:#a03123;color:#f8f5ef;border:none;padding:6px 14px;cursor:pointer;border-radius:2px;font-weight:700}
+.livebar .btn:hover{background:#1b1812}
+.livebar .toggle{display:flex;align-items:center;gap:6px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758}
+.livebar .toggle input{margin:0}
+.log-wrap{display:flex;gap:20px}
+.log-main{flex:1;min-width:0}
+.minimap{width:180px;position:sticky;top:20px;max-height:calc(100vh - 40px);overflow-y:auto}
+.minimap .mm-title{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#6f6758;margin-bottom:8px;font-weight:700}
+.minimap .mm-item{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;padding:4px 8px;margin:2px 0;border-radius:2px;cursor:pointer;color:#6f6758}
+.minimap .mm-item:hover{background:#f0ebdf}
+.minimap .mm-item.active{background:#1b1812;color:#f8f5ef}
+.timeline{border-top:1px solid #1b1812;padding-top:12px}
+.step{margin-bottom:24px}
+.step-title{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ color:#a03123;font-weight:700;margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid #e8e1d1}
+.turn{border-bottom:1px solid #e8e1d1;padding:10px 0}
+.turn:last-child{border-bottom:none}
+.turn-hdr{display:flex;gap:12px;align-items:baseline;margin-bottom:6px}
+.turn-hdr .tnum{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;color:#8c8371;min-width:32px}
+.turn-hdr .who{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;font-weight:700}
+.turn-hdr .who.prompt{color:#6f6758}.turn-hdr .who.agent{color:#27456b}
+.turn-hdr .meta{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#8c8371;margin:0}
+.turn-hdr .meta b{color:#6f6758;font-weight:600}
+.turn-body{margin-left:44px}
+.msg{white-space:pre-wrap;line-height:1.5}
+.thinking{background:#f0ebdf;padding:8px 12px;border-radius:2px;margin:4px 0;font:13px 'Iowan Old Style',Georgia,serif;color:#6f6758;font-style:italic}
+.thinking summary{cursor:pointer;font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#6f6758;font-style:normal;font-weight:700}
+.toolcall{background:#fffdf7;border:1px solid #e0d9c6;padding:8px 12px;border-radius:2px;margin:6px 0}
+.toolcall .tc-hdr{display:flex;gap:8px;align-items:baseline;cursor:pointer}
+.toolcall .tc-hdr .name{font:13px 'SF Mono',Menlo,Consolas,monospace;color:#1f6f50;font-weight:600}
+.toolcall .tc-hdr .args{font:12px 'SF Mono',Menlo,Consolas,monospace;color:#6f6758;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toolcall .tc-hdr .exp{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#8c8371;margin-left:auto}
+.toolcall .tc-body{margin-top:8px;display:none}
+.toolcall.open .tc-body{display:block}
+.toolcall .tc-result{margin-top:6px;padding:6px 10px;background:#e6efe2;border-radius:2px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif}
+.toolcall .tc-result .exit{font-weight:700}
+.streaming{border-left:3px solid #a03123;padding-left:12px;animation:stream 1s infinite}
+@keyframes stream{0%,100%{border-left-color:#a03123}50%{border-left-color:#f5e8e3}}
+.cursor{display:inline-block;width:2px;height:1em;background:#a03123;margin-left:2px;animation:blink 0.8s infinite}
+@keyframes blink{0%,50%{opacity:1}51%,100%{opacity:0}}
+.tabs{display:flex;border-bottom:2px solid #1b1812;margin:20px 0 0}
+.tabs button{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:none;border:none;padding:9px 20px;color:#6f6758;cursor:pointer;font-weight:700}
+.tabs button.active{background:#1b1812;color:#f8f5ef}
+.tabpane{display:none}.tabpane.active{display:block}
+.pos{color:#1f6f50}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+</style></head><body><div class="sheet">
+<div class="masthead"><a class="t" href="/">bench<i>.</i></a><span class="sub">the experiment record</span><span class="root"><a href="/">benchmarks</a><span class="arrow">‣</span></span><label class="projpick"><select><option>benchmarks</option><option>my-service-evals</option></select></label><nav><a href="/">Projects</a><a class="active" href="/">Experiments</a><a href="/compare">Compare</a><a href="/run">Run</a><a href="settings.html">Settings</a></nav></div>
+
+<div class="kicker">Run</div>
+<h1><a href="#" class="bm">coding/hard/order-pricing-refactor</a> × <span class="sw" style="background:#27456b"></span>gpt-6.2 × r1</h1>
+<div class="meta"><span style="color:#1f6f50">live</span> · <a href="experiment-run.html">ergo-vs-gpt-sol 14 Dec</a></div>
+
+<div class="livebar">
+<span class="live"></span>
+<span class="status">Running</span>
+<span class="elapsed">00:47</span>
+<span class="spacer"></span>
+<label class="toggle"><input type="checkbox" checked> Following</label>
+<button class="btn">Cancel run</button>
+</div>
+
+<div class="statline">
+ <span class="s"><span class="k" data-tip="Time elapsed since run start">Elapsed</span><span class="v">47s</span></span>
+ <span class="s"><span class="k" data-tip="Number of agent turns so far">Turns</span><span class="v">3</span></span>
+ <span class="s"><span class="k" data-tip="Number of tool calls so far">Tool calls</span><span class="v">7</span></span>
+ <span class="s"><span class="k" data-tip="Input + output tokens">Tokens</span><span class="v">48,291</span></span>
+ <span class="s"><span class="k" data-tip="Total cost so far">Cost</span><span class="v">$0.04</span></span>
+</div>
+
+<div class="tabs">
+<button class="active" data-tab="log">Log</button>
+<button data-tab="diff">Diff</button>
+<button data-tab="prompt">Prompt</button>
+<button data-tab="checks">Checks</button>
+<button data-tab="judges">Judges</button>
+</div>
+
+<div class="tabpane active" id="tab-log">
+<div class="log-wrap">
+<div class="minimap">
+<div class="mm-title">Jump to</div>
+<div class="mm-item" data-goto="turn1"><span class="n">1</span> Prompt<span class="t" style="float:right">0:00</span></div>
+<div class="mm-item active" data-goto="turn2"><span class="n">2</span> todo, read, bash<span class="t" style="float:right">0:08</span></div>
+<div class="mm-item" data-goto="turn3"><span class="n">3</span> read, bash<span class="t" style="float:right">0:22</span></div>
+<div class="mm-item" data-goto="turn4" style="opacity:.5"><span class="n">4</span> streaming…<span class="t" style="float:right">0:47</span></div>
+</div>
+<div class="log-main">
+<div class="timeline">
+<div class="step">
+<div class="step-title">Step 1 — Agent (gpt-6.2)</div>
+
+<div class="turn" id="turn1">
+<div class="turn-hdr">
+<span class="tnum">#1</span>
+<span class="who prompt">prompt</span>
+<span class="meta"><b>0:00</b> · 847 tokens</span>
+</div>
+<div class="turn-body">
+<div class="msg">Please refactor `pricing/calculate.ts` for readability, then add a new promotion: "buy 3 books, the cheapest is free".
+
+The current code works (tests pass) but is hard to follow - nested conditions, duplicated logic, and no comments. After refactoring, implement the promotion so it integrates cleanly.</div>
+</div>
+</div>
+
+<div class="turn" id="turn2">
+<div class="turn-hdr">
+<span class="tnum">#2</span>
+<span class="who agent">agent</span>
+<span class="meta"><b>0:08</b> · 12,453 tokens</span>
+</div>
+<div class="turn-body">
+<div class="toolcall">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">todo</span>
+<span class="args">{op: "init", items: […]}</span>
+<span class="exp">▶ expand</span>
+</div>
+<div class="tc-body">
+<div class="tc-result"><span class="exit pos">ok</span> · 472 chars · 5ms</div>
+</div>
+</div>
+<div class="toolcall">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">read</span>
+<span class="args">{path: "pricing/calculate.ts"}</span>
+<span class="exp">▶ expand</span>
+</div>
+<div class="tc-body">
+<div class="tc-result"><span class="exit pos">ok</span> · 3.0k chars · 12ms</div>
+</div>
+</div>
+<div class="toolcall">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">bash</span>
+<span class="args">{command: "git status --short; rg --files …"}</span>
+<span class="exp">▶ expand</span>
+</div>
+<div class="tc-body">
+<div class="tc-result"><span class="exit pos">ok</span> · 62 chars · 89ms</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="turn" id="turn3">
+<div class="turn-hdr">
+<span class="tnum">#3</span>
+<span class="who agent">agent</span>
+<span class="meta"><b>0:22</b> · 18,991 tokens</span>
+</div>
+<div class="turn-body">
+<div class="toolcall">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">read</span>
+<span class="args">{path: "pricing/types.ts"}</span>
+<span class="exp">▶ expand</span>
+</div>
+<div class="tc-body">
+<div class="tc-result"><span class="exit pos">ok</span> · 344 chars · 6ms</div>
+</div>
+</div>
+<div class="toolcall open">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">bash</span>
+<span class="args">{command: "bun test tests/calculate.test.ts"}</span>
+<span class="exp">▼ collapse</span>
+</div>
+<div class="tc-body">
+<pre>bun test v1.4.4 (38afee6c8)
+
+tests/calculate.test.ts:
+✓ original tests pass (10.12ms)
+✓ new book promotion (8.34ms)
+
+2 passed, 0 failed (23ms)</pre>
+<div class="tc-result"><span class="exit pos">ok</span> · 301 chars · 892ms</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="turn streaming" id="turn4">
+<div class="turn-hdr">
+<span class="tnum">#4</span>
+<span class="who agent">agent</span>
+<span class="meta"><b>0:47</b> · streaming</span>
+</div>
+<div class="turn-body">
+<div class="msg">I've analyzed the code. The refactored version extracts the pricing logic into clear helper functions:
+
+1. `applyBookCap()` — handles the $50/book cap for 2+ books
+2. `applyFreeBookPromo()` — finds the cheapest book when 3+ are present
+3. `calculateShipping()` — computes shipping based on item count
+
+Now applying the edits<span class="cursor"></span></div>
+</div>
+</div>
+
+</div><!-- step -->
+</div><!-- timeline -->
+</div><!-- log-main -->
+</div><!-- log-wrap -->
+</div><!-- tab-log -->
+
+<div class="tabpane" id="tab-diff">
+<div style="padding:20px;color:#6f6758;font:14px 'Helvetica Neue',Helvetica,Arial,sans-serif">Run still in progress — diff will appear when edits are complete.</div>
+</div>
+
+<div class="tabpane" id="tab-prompt">
+<pre style="font:14px 'Iowan Old Style',Georgia,serif;white-space:pre-wrap">Please refactor `pricing/calculate.ts` for readability, then add a new promotion: "buy 3 books, the cheapest is free".
+
+The current code works (tests pass) but is hard to follow - nested conditions, duplicated logic, and no comments. After refactoring, implement the promotion so it integrates cleanly.</pre>
+</div>
+
+<div class="tabpane" id="tab-checks">
+<div style="padding:20px;color:#6f6758;font:14px 'Helvetica Neue',Helvetica,Arial,sans-serif">Checks will run when the agent finishes.</div>
+</div>
+
+<div class="tabpane" id="tab-judges">
+<div style="padding:20px;color:#6f6758;font:14px 'Helvetica Neue',Helvetica,Arial,sans-serif">Judges will run after checks pass.</div>
+</div>
+
+</div><!-- sheet -->
+
+<script>
+// Tooltip
+(function(){
+ var tip=document.createElement('div');tip.className='tip';document.body.appendChild(tip);
+ document.addEventListener('mouseover',function(e){
+  var el=e.target.closest&&e.target.closest('[data-tip]');
+  if(el){tip.innerHTML=el.getAttribute('data-tip');tip.style.display='block';}
+  else tip.style.display='none';
+ });
+ document.addEventListener('mousemove',function(e){
+  if(tip.style.display==='block'){
+   var x=e.clientX+14,y=e.clientY+14;
+   if(x+tip.offsetWidth>window.innerWidth-20)x=e.clientX-tip.offsetWidth-14;
+   if(y+tip.offsetHeight>window.innerHeight-20)y=e.clientY-tip.offsetHeight-14;
+   tip.style.left=x+'px';tip.style.top=y+'px';
+  }
+ });
+})();
+// Tabs
+document.querySelectorAll('.tabs button').forEach(function(btn){
+ btn.addEventListener('click',function(){
+  document.querySelectorAll('.tabs button').forEach(function(b){b.classList.remove('active');});
+  document.querySelectorAll('.tabpane').forEach(function(p){p.classList.remove('active');});
+  btn.classList.add('active');
+  document.getElementById('tab-'+btn.dataset.tab).classList.add('active');
+ });
+});
+// Minimap jump
+document.querySelectorAll('.minimap .mm-item').forEach(function(item){
+ item.addEventListener('click',function(){
+  var el=document.getElementById(item.dataset.goto);
+  if(el)el.scrollIntoView({behavior:'smooth',block:'start'});
+ });
+});
+// Simulated elapsed counter
+var start=Date.now()-47000;
+setInterval(function(){
+ var s=Math.floor((Date.now()-start)/1000);
+ var m=Math.floor(s/60);s=s%60;
+ document.querySelector('.elapsed').textContent=String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+},1000);
+</script></body></html>

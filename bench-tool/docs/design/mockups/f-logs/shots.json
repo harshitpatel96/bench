@@ -1,0 +1,9 @@
+[
+  {"name": "index", "path": "/mockups/f-logs/index.html"},
+  {"name": "experiment", "path": "/mockups/f-logs/experiment.html"},
+  {"name": "experiment-run", "path": "/mockups/f-logs/experiment-run.html"},
+  {"name": "run-log", "path": "/mockups/f-logs/run-log.html", "full": true},
+  {"name": "run-log-live", "path": "/mockups/f-logs/run-log-live.html"},
+  {"name": "run-log-expired", "path": "/mockups/f-logs/run-log-expired.html"},
+  {"name": "settings", "path": "/mockups/f-logs/settings.html"}
+]

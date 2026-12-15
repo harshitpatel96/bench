@@ -5,13 +5,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isObj } from "./catalog";
-import type { AgentInfo, Harness, Subject } from "./types";
+import type { AgentInfo, Harness, Subject, Usage } from "./types";
 
-export interface Usage {
-  cost_usd: number | null;
-  input_tokens: number | null;
-  output_tokens: number | null;
-}
+export type { Usage };
 
 /** The CLI of each harness, looked up on PATH. */
 export const HARNESS_BINARY: Record<Exclude<Harness, "command">, string> = { omp: "omp", claude: "claude", codex: "codex", kiro: "kiro-cli" };
@@ -249,6 +245,12 @@ export interface HarnessParser {
   result(): Usage & { final_message: string };
 }
 
+/** A parser without the usage, which createParser adds from eventUsage. */
+interface TextParser {
+  line(raw: string): string | null;
+  result(): { final_message: string };
+}
+
 type Json = Record<string, any>;
 
 const THINKING = "· thinking";
@@ -257,22 +259,99 @@ const MAX_FINAL = 4000; // chars of output kept as final_message for the command
 const SUMMARY_KEYS = ["command", "file_path", "path", "pattern", "url", "query", "description", "prompt"];
 
 export function createParser(harness: Harness): HarnessParser {
+  const inner = harness === "claude" ? claudeParser() : harness === "codex" ? codexParser() : harness === "kiro" ? kiroParser() : harness === "omp" ? ompParser() : textParser();
+  let usage = noUsage();
+  return {
+    line(raw) {
+      const ev = parseObject(raw);
+      if (ev) usage = addUsage(usage, eventUsage(harness, ev));
+      return inner.line(raw);
+    },
+    result: () => ({ ...usage, final_message: inner.result().final_message }),
+  };
+}
+
+export function noUsage(): Usage {
+  return { input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_write_tokens: null, cost_usd: null, credits: null, peak_context_tokens: null };
+}
+
+/** a + b field by field: a null stays null only when both are null; the peak context is the larger. */
+export function addUsage(a: Usage, b: Usage | null | undefined): Usage {
+  if (!b) return a;
+  const peak = a.peak_context_tokens === null ? b.peak_context_tokens : b.peak_context_tokens === null ? a.peak_context_tokens : Math.max(a.peak_context_tokens, b.peak_context_tokens);
+  return {
+    input_tokens: add(a.input_tokens, b.input_tokens),
+    output_tokens: add(a.output_tokens, b.output_tokens),
+    cache_read_tokens: add(a.cache_read_tokens, b.cache_read_tokens),
+    cache_write_tokens: add(a.cache_write_tokens, b.cache_write_tokens),
+    cost_usd: add(a.cost_usd, b.cost_usd),
+    credits: add(a.credits, b.credits),
+    peak_context_tokens: peak,
+  };
+}
+
+/**
+ * The usage that one event of a harness's stream reports, or null. Only final figures count,
+ * so each assistant message is counted once: omp `message_end`, claude `result` (its totals;
+ * claude repeats a message's usage on every content block), codex `turn.completed`, and kiro
+ * `runFinished`. omp reports Kiro models with `tokensMissing` and zero tokens: their tokens and
+ * cost stay null, their credits and context size count.
+ */
+export function eventUsage(harness: Harness, ev: Json): Usage | null {
+  const u = noUsage();
   switch (harness) {
-    case "claude":
-      return claudeParser();
-    case "codex":
-      return codexParser();
-    case "kiro":
-      return kiroParser();
-    case "omp":
-      return ompParser();
+    case "omp": {
+      const m: Json = ev.type === "message_end" ? (ev.message ?? {}) : {};
+      if (m.role !== "assistant" || !m.usage) return null;
+      // A failed request reports all zeros: nothing was measured, so nothing counts.
+      if (m.stopReason === "error" && !num(m.usage.totalTokens) && !num(m.usage.credits?.cost)) return null;
+      const x: Json = m.usage;
+      if (x.tokensMissing !== true) {
+        u.input_tokens = num(x.input);
+        u.output_tokens = num(x.output);
+        u.cache_read_tokens = num(x.cacheRead);
+        u.cache_write_tokens = num(x.cacheWrite);
+        u.cost_usd = num(x.cost?.total);
+      }
+      u.credits = num(x.credits?.cost);
+      u.peak_context_tokens = num(x.contextTokens);
+      return u;
+    }
+    case "claude": {
+      if (ev.type !== "result") return null;
+      const x: Json = ev.usage ?? {};
+      u.input_tokens = num(x.input_tokens);
+      u.output_tokens = num(x.output_tokens);
+      u.cache_read_tokens = num(x.cache_read_input_tokens);
+      u.cache_write_tokens = num(x.cache_creation_input_tokens);
+      u.cost_usd = num(ev.total_cost_usd);
+      return u;
+    }
+    case "codex": {
+      if (ev.type !== "turn.completed") return null;
+      const x: Json = ev.usage ?? {};
+      // codex's input_tokens counts the cached input too; bench's input_tokens does not.
+      const input = num(x.input_tokens);
+      const cached = num(x.cached_input_tokens);
+      u.input_tokens = input === null ? null : input - (cached ?? 0);
+      u.cache_read_tokens = cached;
+      const out = num(x.output_tokens);
+      u.output_tokens = out === null ? null : out + (num(x.reasoning_output_tokens) ?? 0);
+      return u;
+    }
+    case "kiro": {
+      if (ev.type !== "runFinished") return null;
+      const d: Json = ev.data ?? {};
+      u.credits = num(d.credits) ?? num(d.usage?.credits) ?? num(d.creditsUsed) ?? num(d.metering?.credits);
+      return u.credits === null ? null : u;
+    }
     default:
-      return textParser();
+      return null;
   }
 }
 
-function claudeParser(): HarnessParser {
-  const usage = none();
+
+function claudeParser(): TextParser {
   let final = "";
   return {
     line: jsonLine((ev) => {
@@ -293,13 +372,6 @@ function claudeParser(): HarnessParser {
             ),
           );
         case "result": {
-          const u = ev.usage;
-          usage.cost_usd = num(ev.total_cost_usd);
-          const input = num(u?.input_tokens);
-          if (input !== null) {
-            usage.input_tokens = input + (num(u.cache_creation_input_tokens) ?? 0) + (num(u.cache_read_input_tokens) ?? 0);
-          }
-          usage.output_tokens = num(u?.output_tokens);
           final = str(ev.result);
           const failed = ev.is_error === true || (ev.subtype !== undefined && ev.subtype !== "success");
           return failed ? errorLine(final || str(ev.subtype)) : null;
@@ -308,12 +380,11 @@ function claudeParser(): HarnessParser {
           return null;
       }
     }),
-    result: () => ({ ...usage, final_message: final }),
+    result: () => ({ final_message: final }),
   };
 }
 
-function codexParser(): HarnessParser {
-  const usage = none();
+function codexParser(): TextParser {
   let final = "";
   return {
     line: jsonLine((ev) => {
@@ -345,13 +416,8 @@ function codexParser(): HarnessParser {
               return null;
           }
         }
-        case "turn.completed": {
-          // input_tokens already counts cached input, so cached_input_tokens is not added.
-          const u: Json = ev.usage ?? {};
-          usage.input_tokens = add(usage.input_tokens, num(u.input_tokens));
-          usage.output_tokens = add(usage.output_tokens, num(u.output_tokens));
+        case "turn.completed":
           return null;
-        }
         case "turn.failed":
           return errorLine(str(ev.error?.message));
         case "error":
@@ -360,11 +426,11 @@ function codexParser(): HarnessParser {
           return null;
       }
     }),
-    result: () => ({ ...usage, final_message: final }),
+    result: () => ({ final_message: final }),
   };
 }
 
-function kiroParser(): HarnessParser {
+function kiroParser(): TextParser {
   let message = ""; // agent text, all chunks joined
   let pending = ""; // agent text not shown yet
   let finalText = "";
@@ -395,13 +461,11 @@ function kiroParser(): HarnessParser {
       }
       return join([shown, own]);
     }),
-    // Kiro reports credits, not tokens or USD, so usage stays null.
-    result: () => ({ ...none(), final_message: finalText || message }),
+    result: () => ({ final_message: finalText || message }),
   };
 }
 
-function ompParser(): HarnessParser {
-  const usage = none();
+function ompParser(): TextParser {
   let final = "";
   return {
     line: jsonLine((ev) => {
@@ -409,16 +473,6 @@ function ompParser(): HarnessParser {
         case "message_end": {
           const m: Json = ev.message ?? {};
           if (m.role !== "assistant") return null;
-          const u = m.usage;
-          if (u) {
-            const input = num(u.input);
-            usage.cost_usd = add(usage.cost_usd, num(u.cost?.total));
-            usage.input_tokens = add(
-              usage.input_tokens,
-              input === null ? null : input + (num(u.cacheRead) ?? 0) + (num(u.cacheWrite) ?? 0),
-            );
-            usage.output_tokens = add(usage.output_tokens, num(u.output));
-          }
           // Tool calls are shown from tool_execution_start, so toolCall blocks are skipped here.
           const content = blocks(m.content);
           const said = content
@@ -439,12 +493,12 @@ function ompParser(): HarnessParser {
           return null;
       }
     }),
-    result: () => ({ ...usage, final_message: final }),
+    result: () => ({ final_message: final }),
   };
 }
 
 // Every line passes through unchanged. The final message is the tail of the output.
-function textParser(): HarnessParser {
+function textParser(): TextParser {
   let tail = "";
   let seen = false;
   return {
@@ -454,7 +508,7 @@ function textParser(): HarnessParser {
       if (tail.length > 2 * MAX_FINAL) tail = tail.slice(-MAX_FINAL);
       return raw;
     },
-    result: () => ({ ...none(), final_message: tail.slice(-MAX_FINAL) }),
+    result: () => ({ final_message: tail.slice(-MAX_FINAL) }),
   };
 }
 
@@ -541,7 +595,6 @@ function add(a: number | null, b: number | null): number | null {
   return b === null ? a : (a ?? 0) + b;
 }
 
-const none = (): Usage => ({ cost_usd: null, input_tokens: null, output_tokens: null });
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const blocks = (v: unknown): Json[] => (Array.isArray(v) ? v.filter((b) => b && typeof b === "object") : []);

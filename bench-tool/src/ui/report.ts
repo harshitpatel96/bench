@@ -6,8 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { isObj } from "../catalog";
 import { JUDGE_TIMEOUT_SEC } from "../config";
-import { type Mean, type ResultDir, type ResultEntry, type RetryEntry, type Summary, type SummaryRun, loadRunRecord, loadSummary, mean } from "../results";
-import type { Benchmark, Harness, RunRecord, RunStatus, Scoring, Subject } from "../types";
+import { addUsage, eventUsage, noUsage } from "../harness";
+import { type Mean, type ResultDir, type ResultEntry, type RetryEntry, type Summary, type SummaryRun, loadRunRecord, loadSummary, mean, recountSummary } from "../results";
+import { rateLimitLine } from "../runner";
+import type { Benchmark, Harness, RunRecord, RunStatus, Scoring, Subject, Usage } from "../types";
 
 export type ResultStatus = Summary["status"] | "interrupted";
 
@@ -40,8 +42,10 @@ export interface ResultRow {
   cost_usd: number | null;
   subject_cost_usd: number | null;
   judge_cost_usd: number | null;
+  /** Kiro credits, subjects and judges; null when none reported any. */
+  credits: number | null;
   /** `cost_usd`: the subject's own spend; `judge_cost_usd`: the judges' spend on its runs. */
-  subjects: (Mean & { label: string; cost_usd: number | null; judge_cost_usd: number | null })[];
+  subjects: (Mean & { label: string; cost_usd: number | null; judge_cost_usd: number | null; credits: number | null })[];
   subject_info: Record<string, PublicSubject>;
   prev: string | null;
   /** Not running, and some run is not done: Retry applies. */
@@ -98,6 +102,11 @@ export interface RunReport extends Omit<Summary, "status" | "pid" | "rerun_of" |
   judge_scores: Record<string, Record<string, number | null>>;
   criteria: CriterionCell[];
   criteria_by_benchmark: (CriterionCell & { benchmark: string })[];
+  /** Kiro credits, subjects and judges; null when none reported any. */
+  credits: number | null;
+  /** The runs that did not end done, grouped by kind and message, with what to do. */
+  problems: RunProblem[];
+  usage: UsageReport;
 }
 
 /** A test of experiment.yaml in a results folder: the tests that ran, defaults resolved. */
@@ -139,16 +148,77 @@ export function loadResolvedTests(dir: string): ResolvedTest[] {
 
 const recordCache = new Map<string, { mtime: number; size: number; rec: RunRecord | null }>();
 
-/** run.json of one run, cached while the file is unchanged; null before the run starts. */
+/** The usage of one harness stream file, from its final usage events; all null when the file is gone. */
+export function streamUsage(harness: Harness, file: string): Usage {
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return noUsage();
+  }
+  let u = noUsage();
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    try {
+      u = addUsage(u, eventUsage(harness, JSON.parse(line)));
+    } catch {
+      // A line that is not JSON reports nothing.
+    }
+  }
+  return u;
+}
+
+/**
+ * A run.json as reports read it. A run written before bench recorded usage gets it from each
+ * step's and judge's raw.jsonl (while the logs are there). A done run whose judges all failed,
+ * written before the judge_failed status, is judge_failed and has no score.
+ */
+export function completeRecord(runDir: string, rec: RunRecord): RunRecord {
+  let out = rec;
+  if (rec.usage === undefined) {
+    const steps = rec.steps.map((s) => ({ ...s, usage: s.usage ?? streamUsage(s.harness, path.join(runDir, s.dir, "raw.jsonl")) }));
+    const judges = rec.judges.map((j) => ({ ...j, usage: j.usage ?? streamUsage(j.harness, path.join(runDir, "judges", j.label, "raw.jsonl")) }));
+    out = { ...rec, steps, judges, usage: steps.reduce((u, s) => addUsage(u, s.usage), noUsage()), judge_usage: judges.reduce((u, j) => addUsage(u, j.usage), noUsage()) };
+  }
+  if (out.status === "done" && out.judges.length > 0 && out.judges.every((j) => j.status === "failed")) out = { ...out, status: "judge_failed", score: null };
+  return out;
+}
+
+/** run.json of one run (completed by completeRecord), cached while the file is unchanged; null before the run starts. */
 export function readRecord(dir: string, key: string): RunRecord | null {
   const file = path.join(dir, "runs", key, "run.json");
   const st = fs.statSync(file, { throwIfNoEntry: false });
   if (!st) return null;
   const hit = recordCache.get(file);
   if (hit && hit.mtime === st.mtimeMs && hit.size === st.size) return hit.rec;
-  const rec = loadRunRecord(dir, key);
+  const raw = loadRunRecord(dir, key);
+  const rec = raw && completeRecord(path.join(dir, "runs", key), raw);
   recordCache.set(file, { mtime: st.mtimeMs, size: st.size, rec });
   return rec;
+}
+
+/**
+ * The summary as reports read it: a run whose record is judge_failed (derived for old runs)
+ * is judge_failed with no score, and the means are computed again without it; runs of
+ * summaries written before bench recorded credits, attempts, and rate-limit waits get them
+ * from their records.
+ */
+export function completeSummary(s: Summary, records: Map<string, RunRecord>): Summary {
+  const runs = s.runs.map((r) => {
+    const rec = records.get(r.key);
+    if (!rec) return r;
+    let out = r;
+    if (r.credits === undefined) {
+      const credits = sumOrNull([rec.usage?.credits ?? null, rec.judge_usage?.credits ?? null]);
+      out = { ...out, credits, attempts: rec.attempts, rate_limited: rec.rate_limited?.length ?? 0 };
+    }
+    if (r.status === "done" && rec.status === "judge_failed") {
+      out = { ...out, status: "judge_failed", score: null };
+    }
+    return out;
+  });
+  // Means always come again from the runs, so that summaries written before a rule change follow it.
+  return recountSummary({ ...s, runs });
 }
 
 export function readRecords(dir: string, runs: SummaryRun[]): Map<string, RunRecord> {
@@ -206,11 +276,12 @@ export function judgeCost(rec: RunRecord | undefined): number | null {
   return sumOrNull((rec?.judges ?? []).map((j) => j.cost_usd ?? null));
 }
 
-/** Subject, judge, and total spend of some runs. */
-function spend(runs: SummaryRun[], records: Map<string, RunRecord>): { cost_usd: number | null; subject_cost_usd: number | null; judge_cost_usd: number | null } {
+/** Subject, judge, and total spend of some runs, and their Kiro credits. */
+function spend(runs: SummaryRun[], records: Map<string, RunRecord>): { cost_usd: number | null; subject_cost_usd: number | null; judge_cost_usd: number | null; credits: number | null } {
   const subject = sumOrNull(runs.map((r) => r.cost_usd));
   const judge = sumOrNull(runs.map((r) => judgeCost(records.get(r.key))));
-  return { cost_usd: sumOrNull([subject, judge]), subject_cost_usd: subject, judge_cost_usd: judge };
+  const credits = sumOrNull(runs.flatMap((r) => [records.get(r.key)?.usage?.credits ?? null, records.get(r.key)?.judge_usage?.credits ?? null]));
+  return { cost_usd: sumOrNull([subject, judge]), subject_cost_usd: subject, judge_cost_usd: judge, credits };
 }
 
 function wallMs(s: Summary, status: ResultStatus, now: number): number | null {
@@ -251,7 +322,8 @@ const rowCache = new Map<string, CachedRow>();
 function freshRecords(dir: string, runs: SummaryRun[]): Map<string, RunRecord> {
   const out = new Map<string, RunRecord>();
   for (const r of runs) {
-    const rec = r.status === "queued" ? null : loadRunRecord(dir, r.key);
+    const raw = r.status === "queued" ? null : loadRunRecord(dir, r.key);
+    const rec = raw && completeRecord(path.join(dir, "runs", r.key), raw);
     if (rec) out.set(r.key, rec);
   }
   return out;
@@ -283,7 +355,7 @@ export function resultRows(dirs: ResultDir[], resultsRoot: string, alive: (pid: 
         continue;
       }
       const records = freshRecords(d.dir, s.runs);
-      const row = resultRow({ ...d, summary: s }, [], resultStatus(s, () => true), subjectInfoOf(loadResolvedTests(d.dir), records.values()), records, now);
+      const row = resultRow({ ...d, summary: completeSummary(s, records) }, [], resultStatus(s, () => true), subjectInfoOf(loadResolvedTests(d.dir), records.values()), records, now);
       hit = { mtime: st.mtimeMs, size: st.size, row, summary: { status: s.status, pid: s.pid } };
       rowCache.set(file, hit);
     }
@@ -332,7 +404,7 @@ export function resultRow(
     ...spend(s.runs, records),
     subjects: s.subjects.map((m) => {
       const own = spend(s.runs.filter((r) => r.subject === m.label), records);
-      return { ...m, cost_usd: own.subject_cost_usd, judge_cost_usd: own.judge_cost_usd };
+      return { ...m, cost_usd: own.subject_cost_usd, judge_cost_usd: own.judge_cost_usd, credits: own.credits };
     }),
     subject_info: info,
     prev: prevRef(entries, e),
@@ -433,10 +505,13 @@ export function runReport(input: {
   tests: ResolvedTest[];
   now?: number;
 }): RunReport {
-  const { entry, status, records, tests } = input;
-  const { pid, status: _status, ...s } = entry.summary;
+  const { records, tests } = input;
+  const summary = completeSummary(input.entry.summary, records);
+  const entry = { ...input.entry, summary };
+  const status = input.status;
+  const { pid, status: _status, ...s } = summary;
   const judges = judgesOf(tests, records.values());
-  const cells = criterionCells(entry.summary, records, judges.map((j) => j.label));
+  const cells = criterionCells(summary, records, judges.map((j) => j.label));
   const levels: Record<string, string> = {};
   const areas: Record<string, string> = {};
   for (const b of s.benchmarks) {
@@ -468,7 +543,112 @@ export function runReport(input: {
     judge_scores: Object.fromEntries([...records].map(([key, rec]) => [key, Object.fromEntries(rec.judges.map((j) => [j.label, j.score]))])),
     criteria: cells.criteria,
     criteria_by_benchmark: cells.by_benchmark,
+    problems: runProblems(summary, records, entry.dir),
+    usage: usageReport(records),
   };
+}
+
+export interface RunProblem {
+  kind: string;
+  count: number;
+  /** The first message of the group, as it was. */
+  message: string;
+  sample_keys: string[];
+  action: "retry" | "edit-retry";
+}
+
+const UNREACHABLE_RE = /\b(401|403)\b|security token|invalid (api )?key|credentials|AccessDenied|not authorized|unauthori[sz]ed|model .*not (found|available|supported)|unknown model|no such model/i;
+
+/** A message with its numbers, ids, and paths blanked, so that runs failing the same way group together. */
+function normalized(message: string): string {
+  return message
+    .replace(/\/[\w./-]+/g, "<path>")
+    .replace(/\b[0-9a-f]{8,}\b/gi, "#")
+    .replace(/\d+(\.\d+)?/g, "#")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** The first `! error:` line of a judge's transcript, while the logs are there. */
+function judgeErrorLine(dir: string | undefined, key: string, label: string): string | null {
+  if (!dir) return null;
+  try {
+    const line = fs.readFileSync(path.join(dir, "runs", key, "judges", label, "transcript.md"), "utf8").split("\n").find((l) => l.startsWith("! error: "));
+    return line ? line.slice("! error: ".length) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The runs that did not end done, grouped by kind and normalized error message, each group
+ * with what to do: judge_failed and model-unreachable need an edit first ("Fix the judge, then
+ * Edit and retry"), other failures (rate limits included) a plain Retry.
+ */
+export function runProblems(s: Summary, records: Map<string, RunRecord>, dir?: string): RunProblem[] {
+  const groups = new Map<string, RunProblem>();
+  for (const r of s.runs) {
+    if (r.status === "done" || r.status === "queued" || r.status === "running") continue;
+    const rec = records.get(r.key);
+    const failedJudge = rec?.judges.find((j) => j.status === "failed");
+    // The judge's own error line (such as "Bedrock HTTP 403: ...") says more than "no verdict".
+    const judgeError = failedJudge ? (judgeErrorLine(dir, r.key, failedJudge.label) ?? failedJudge.error) : null;
+    const error = (r.status === "judge_failed" ? judgeError : (rec?.error ?? r.error)) ?? r.status;
+    const lines = error.split("\n").map((l) => l.trim()).filter(Boolean);
+    // Runs from before bench waited on rate limits only say so in their logs.
+    const limitedLine =
+      r.status === "failed" && !/^rate limited/.test(error) && !rec?.rate_limited?.length && dir
+        ? (rateLimitLine([path.join(dir, "runs", r.key, "transcript.md"), path.join(dir, "runs", r.key, "stderr.log")])?.replace(/^! error:\s*/, "") ?? null)
+        : null;
+    const message = limitedLine ?? lines.find((l) => UNREACHABLE_RE.test(l)) ?? lines[0] ?? r.status;
+    const kind =
+      r.status === "judge_failed"
+        ? "judge_failed"
+        : limitedLine || /^rate limited/.test(error) || (rec?.rate_limited?.length && r.status === "failed")
+          ? "rate_limited"
+          : UNREACHABLE_RE.test(error)
+            ? "model-unreachable"
+            : r.status;
+    const id = `${kind}\u0000${normalized(message)}`;
+    const g = groups.get(id) ?? { kind, count: 0, message, sample_keys: [], action: kind === "judge_failed" || kind === "model-unreachable" ? "edit-retry" : "retry" };
+    g.count++;
+    if (g.sample_keys.length < 3) g.sample_keys.push(r.key);
+    groups.set(id, g);
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count);
+}
+
+export interface UsageReport {
+  /** By the label that played the step (role players under their own label). */
+  subjects: Record<string, Usage>;
+  judges: Record<string, Usage>;
+  models: { harness: Harness; model: string | null; role: "subject" | "judge"; runs: number; usage: Usage }[];
+}
+
+/** Usage of the runs summed per subject label, per judge label, and per (harness, model, role). */
+export function usageReport(records: Map<string, RunRecord>): UsageReport {
+  const out: UsageReport = { subjects: {}, judges: {}, models: [] };
+  const models = new Map<string, { harness: Harness; model: string | null; role: "subject" | "judge"; runs: Set<string>; usage: Usage }>();
+  const count = (harness: Harness, model: string | null, role: "subject" | "judge", key: string, u: Usage | undefined) => {
+    const id = JSON.stringify([harness, model, role]);
+    const m = models.get(id) ?? { harness, model, role, runs: new Set<string>(), usage: noUsage() };
+    m.runs.add(key);
+    m.usage = addUsage(m.usage, u);
+    models.set(id, m);
+  };
+  for (const [key, rec] of records) {
+    for (const s of rec.steps) {
+      out.subjects[s.label] = addUsage(out.subjects[s.label] ?? noUsage(), s.usage);
+      count(s.harness, s.model, "subject", key, s.usage);
+    }
+    for (const j of rec.judges) {
+      out.judges[j.label] = addUsage(out.judges[j.label] ?? noUsage(), j.usage);
+      count(j.harness, j.model, "judge", key, j.usage);
+    }
+  }
+  out.models = [...models.values()].map((m) => ({ harness: m.harness, model: m.model, role: m.role, runs: m.runs.size, usage: m.usage }));
+  return out;
 }
 
 /** The test of experiment.yaml that ran `benchmark` with `subject`. */

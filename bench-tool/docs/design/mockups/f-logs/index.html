@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench — log mockups</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:15.5px/1.55 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;
+ background:#f8f5ef;color:#1b1812;font-variant-numeric:oldstyle-nums;max-width:800px;margin:0 auto;padding:40px}
+h1{font-size:28px;margin-bottom:8px}h2{font-size:20px;margin:32px 0 12px;color:#a03123}
+p{margin:8px 0}a{color:#a03123}code{font-family:'SF Mono',Menlo,Consolas,monospace;background:#f0ebdf;padding:1px 4px;border-radius:2px}
+ul{margin:8px 0 8px 24px}li{margin:4px 0}
+.screen{border:1px solid #d9d2c2;padding:12px 16px;margin:8px 0;background:#fffdf7;border-radius:2px}
+.screen a{font-weight:700;font-size:17px}
+.screen p{color:#6f6758;margin-top:4px}
+</style></head><body>
+<h1>Log Management Mockups</h1>
+<p>Static HTML mockups for the bench UI's new log management screens. Broadsheet design (D), using real data from <code>ergo-vs-gpt-sol/20261214-185834</code>.</p>
+
+<h2>Screens</h2>
+<div class="screen"><a href="experiment.html">experiment.html</a>
+<p>NEW Experiment page — shows an experiment by name with stat strip, score chart across dated runs, and table of experiment runs by date with delete.</p></div>
+<div class="screen"><a href="experiment-run.html">experiment-run.html</a>
+<p>EXISTING experiment run page, now with "Runs" section listing all 60 runs with filters, bulk delete, and problem banner for the 429/403 errors.</p></div>
+<div class="screen"><a href="run-log.html">run-log.html</a>
+<p>Single run page with NEW "Log" view as main content: step-by-step timeline with turns, tool calls, thinking, per-turn tokens and timing.</p></div>
+<div class="screen"><a href="run-log-live.html">run-log-live.html</a>
+<p>Same run while live — streaming last turn, elapsed timer, Cancel button, "following" toggle.</p></div>
+<div class="screen"><a href="run-log-expired.html">run-log-expired.html</a>
+<p>Run page after logs expired — shows what's kept (scores, checks, diff) vs deleted.</p></div>
+<div class="screen"><a href="settings.html">settings.html</a>
+<p>NEW Settings page — log retention days, what counts as logs, per-project overrides, cleanup preview.</p></div>
+
+<h2>Navigation flow</h2>
+<ul>
+<li><strong>Home</strong> (experiments.html) → experiment name link → <a href="experiment.html">experiment.html</a></li>
+<li><strong>experiment.html</strong> → date link → <a href="experiment-run.html">experiment-run.html</a></li>
+<li><strong>experiment-run.html</strong> → run row → <a href="run-log.html">run-log.html</a></li>
+<li><strong>Masthead</strong> adds "Settings" link → <a href="settings.html">settings.html</a></li>
+</ul>
+
+<h2>Open questions</h2>
+<ul>
+<li>Global vs per-project log retention? (Current mockup shows global default + per-project overrides.)</li>
+<li>Should retention delete work folders (e.g. ~/.local/share/bench-work/*)?</li>
+<li>Should deleting a run be allowed if it's been compared? (Mockup allows with warning.)</li>
+<li>Confirm dialog text — are the consequences clear enough?</li>
+<li>Should a run whose judges all failed show as "judge failed" instead of "done", and should its score stay checks-only or be blank?</li>
+</ul>
+</body></html>

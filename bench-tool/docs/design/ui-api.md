@@ -129,6 +129,13 @@ interface RunReport extends Summary {          // Summary from results.ts (rubri
   judge_scores: Record<string, Record<string, number | null>>; // run key → judge label → judge score 0–100
   criteria: CriterionCell[];                    // criterion × subject over the whole run (all benchmarks)
   criteria_by_benchmark: (CriterionCell & { benchmark: string })[];
+  credits: number | null;                       // Kiro credits, subjects and judges; null when none reported any
+  problems: { kind: string /* judge_failed | rate_limited | model-unreachable | failed | timeout | cancelled */; count: number; message: string; sample_keys: string[] /* up to 3 */; action: "retry" | "edit-retry" }[];
+  usage: { subjects: Record<string, Usage>; judges: Record<string, Usage>; models: { harness: Harness; model: string | null; role: "subject" | "judge"; runs: number; usage: Usage }[] };
+}
+interface Usage {                               // null = the harness does not report it (never 0 for "unknown")
+  input_tokens: number | null; output_tokens: number | null; cache_read_tokens: number | null; cache_write_tokens: number | null;
+  cost_usd: number | null; credits: number | null; peak_context_tokens: number | null;
 }
 interface PublicSubject {                       // a Subject without agent_prompt/agent_args and without env values
   label: string; harness: Harness; model: string | null;
@@ -146,6 +153,10 @@ interface CriterionCell {
 ```
 
 `spread` is null when fewer than two values went into `mean`. Criterion matrices pool rubric lines by criterion id across benchmarks; weight is the mean weight. Include `bench`'s summary means unchanged.
+
+Means (`subjects[]`, `benchmarks[]`, `cells[]`, and `ResultRow.subjects[]`): a `judge_failed` run (the subject and checks finished, every judge failed) has no score and is left out of `score`, `judge` and `spread`, but its checks score counts in `checks`. Failed runs with a score count in `score` as before, but only next to a done run with a score: a subject, benchmark or cell without one has `score: null` and `scored: 0`, so failed runs alone never make it best. The server computes the means again from the runs on every read, and derives `judge_failed` for older runs from their judges.
+
+`problems` groups the runs that did not end done by kind and normalized message. `judge_failed` carries the failed judge's own error line, such as `Bedrock HTTP 403: …`, when its transcript is still there. A failed run counts as `rate_limited` when it waited out its rate limits, or (for older runs) when its transcript or stderr names one. Actions: `judge_failed` and `model-unreachable` take `edit-retry`; everything else takes `retry`.
 
 `description` is the rubric line's `Measures:` sentence (see "rubric.md" in the repo README), or null when the line has none. It is on every rubric line the API returns: `RunReport.rubrics[benchmark][]`, the benchmark detail's `rubric[]`, and the run detail's `judge_details[].criteria[]`. `bench run` writes it into summary.json's `rubrics`. For a summary.json written before that, the server fills it from the current catalog when the benchmark and the criterion id still exist, else null. `CriterionCell` carries no description, since it pools lines across benchmarks: the web app builds a pooled cell's hover from `rubrics` (one text if every benchmark has the same one; otherwise up to 3 `benchmark: text` lines, then "+n more").
 
@@ -265,10 +276,13 @@ The server is the only authority on whether an experiment can run: `bench check`
 | `image-missing` | error | a selected run's sandbox image is not on this machine |
 | `harness-missing` | error | a selected run's harness CLI is not on PATH |
 | `model-unreachable-in-sandbox` | error | the Docker probe: the harness in the sandbox image cannot reach the model |
+| `model-unreachable` | error | the pre-flight model check: one tiny call ("Reply with exactly: ok", 60 s) to the model failed; the message carries the harness's error |
 | `no-judges` | warning | the benchmark has a rubric but the test has no judges |
 | `judge-on-host` | warning | judges run on this machine, so they are not blind to the results folder |
 
 Model, thinking, and agent problems are errors for a player in a test that would run and warnings for one that plays only in tests that would not (disabled or not selected). The environment checks (Docker, images, harness CLIs, probes) cover the selected runs only.
+
+`POST /api/experiments/probe` takes the validate body and returns `{ results: { harness, model, ok, message, cached }[]; problems; errors; warnings }`. It runs the pre-flight model check ("Check models"): one call per distinct (harness, model) among the selected subjects and judges, skipping `command` players and harnesses missing from PATH. The check runs only when the validation has no other errors (otherwise `results` is `[]`). A reachable model is cached for 10 minutes, in the cache folder shared with `bench run`. A failure is never cached, so a fix shows at the next check. Validate never runs this check.
 
 `POST /api/experiments/render` body `{ doc: object }` → `{ text: string }`: YAML from the sheet's document. Key order: name, description, parallel, repeats, defaults (subjects, judges, then the rest), tests. Flow style `{ … }` for subjects and judges that fit in 100 columns. Comments in the previous text are not kept; the sheet says so.
 
@@ -285,7 +299,7 @@ Model, thinking, and agent problems are errors for a player in a test that would
 The gate: the server reads the saved file (or takes the text), validates it again with the body's selectors, options, and from, and computes their revision. It refuses with 409 `{ error, stale, revision, problems, errors, warnings }` (`revision` is the fresh one, `problems` the fresh validation's) when:
 
 - `revision` is missing, or differs from the fresh one (`stale: true`): the file, the selectors, or the options changed since the client validated. Save, validate the saved text with the same inputs, then launch with that revision.
-- the fresh validation has errors (`stale: false`), even when the revision matches.
+- the fresh validation has errors (`stale: false`), even when the revision matches. With a matching revision this validation includes the pre-flight model check, so an unreachable model refuses the launch with `model-unreachable` problems. The started `bench run` gets `--no-preflight`, since the server just checked.
 
 Warnings never block. The client never decides on its own that a launch is allowed; `bench run` re-validates as well.
 
@@ -296,6 +310,7 @@ Warnings never block. The client never decides on its own that a launch is allow
 ```
 src/ui/server.ts      Bun.serve, routing, security checks, static files
 src/ui/api.ts         the endpoint handlers, using results.ts, catalog.ts, experiment.ts, discover.ts
+src/ui/logs-api.ts    log endpoints (logs-usage.md): experiment rows, run log, deletes, retention, settings
 src/ui/report.ts      RunReport, criterion cells, benchmark history, estimates
 src/ui/yaml.ts        YAML writer for the sheet, and the path → line locator
 src/ui/markdown.ts    the safe markdown renderer

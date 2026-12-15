@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench — coding/hard/order-pricing-refactor · amazon-ergo · r2</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+::root{color-scheme:light}
+body{font:15.5px/1.55 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;
+ background:#f8f5ef;color:#1b1812;font-variant-numeric:oldstyle-nums}
+a{color:#a03123;text-decoration:none}a:hover{text-decoration:underline}
+a.bm{color:inherit;border-bottom:1px dotted #a89f8d}
+a.bm:hover{color:#a03123;border-bottom:1px solid #a03123;text-decoration:none}
+[data-tip]{cursor:pointer}
+.tip{position:fixed;z-index:99;display:none;background:#fffdf7;border:1px solid #1b1812;
+ box-shadow:5px 5px 0 rgba(27,24,18,.12);padding:8px 12px;max-width:340px;pointer-events:none;
+ font:12.5px/1.5 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#1b1812;border-radius:2px}
+.tip b{font-weight:700}
+.sheet{max-width:1320px;margin:0 auto;padding:26px 46px 70px}
+.masthead{display:flex;align-items:baseline;gap:16px;border-bottom:3px double #1b1812;padding-bottom:9px}
+.masthead .t{font-size:23px;font-weight:700}
+.masthead .t i{font-style:normal;color:#a03123}
+.masthead .sub{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#6f6758}
+.masthead .root{margin-left:16px;font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase}
+.masthead .root a{color:#1b1812;font-weight:700}
+.masthead .root .arrow{color:#8c8371;margin:0 6px}
+.masthead .projpick{margin-left:8px}
+.masthead .projpick select{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;background:#fffdf7;border:1px solid #d9d2c2;padding:2px 6px;border-radius:2px}
+.masthead nav{margin-left:auto;display:flex;gap:22px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;
+ text-transform:uppercase;letter-spacing:.12em}
+.masthead nav a{color:#6f6758}.masthead nav a.active{color:#1b1812;border-bottom:2px solid #a03123;padding-bottom:2px}
+.kicker{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;
+ color:#a03123;margin:26px 0 6px;font-weight:700}
+h1{font-size:24px;line-height:1.12;font-weight:700;letter-spacing:-.01em}
+h1 a.h1l{color:inherit;border-bottom:3px solid #a03123}
+.meta{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;color:#6f6758;margin-top:7px}
+.meta b{color:#1b1812;font-weight:600}
+.statline{display:flex;gap:32px;flex-wrap:wrap;border-top:2px solid #1b1812;border-bottom:1px solid #1b1812;
+ padding:14px 2px;margin:22px 0 20px}
+.statline .s .k{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.13em;
+ text-transform:uppercase;color:#6f6758;display:block;margin-bottom:1px}
+.statline .s .v{font-size:22px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.statline .s .v small{font-size:12.5px;color:#6f6758;font-weight:400}
+.deleted-banner{background:#f0ebdf;border:1px solid #d9d2c2;padding:12px 16px;margin:0 0 16px;border-radius:2px;font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758}
+.deleted-banner b{color:#1b1812}
+.deleted-banner .date{color:#8c8371}
+.kept-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px 40px;margin-top:16px}
+.kept-grid .blk h4{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#a03123;margin-bottom:8px;font-weight:700}
+.kept-grid .blk ul{list-style:none;margin:0;padding:0}
+.kept-grid .blk li{padding:4px 0;font-size:14px}
+.kept-grid .blk li.kept{color:#1b1812}
+.kept-grid .blk li.deleted{color:#8c8371;text-decoration:line-through}
+.tabs{display:flex;border-bottom:2px solid #1b1812;margin:20px 0 0}
+.tabs button{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:none;border:none;padding:9px 20px;color:#6f6758;cursor:pointer;font-weight:700}
+.tabs button.active{background:#1b1812;color:#f8f5ef}
+.tabs button:disabled{color:#b3aa97;cursor:not-allowed}
+.tabpane{display:none}.tabpane.active{display:block}
+.pos{color:#1f6f50}.neg{color:#a03123}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+.bt{border-top:2px solid #1b1812;border-bottom:2px solid #1b1812}
+.bt thead th{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ color:#6f6758;font-weight:700;text-align:left;padding:8px 10px;border-bottom:1px solid #1b1812}
+.bt td{padding:8px 10px;border-bottom:1px solid #e8e1d1;vertical-align:baseline}
+.bt tbody tr:last-child td{border-bottom:none}
+.bt .num,.bt th.num{text-align:right;font-variant-numeric:tabular-nums oldstyle-nums}
+.small{font:12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#6f6758}
+.checks-only{font:9px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;text-transform:uppercase;background:#f0ebdf;color:#6f6758;padding:1px 4px;border-radius:2px;vertical-align:1px;margin-left:4px}
+</style></head><body><div class="sheet">
+<div class="masthead"><a class="t" href="/">bench<i>.</i></a><span class="sub">the experiment record</span><span class="root"><a href="/">benchmarks</a><span class="arrow">‣</span></span><label class="projpick"><select><option>benchmarks</option><option>my-service-evals</option></select></label><nav><a href="/">Projects</a><a class="active" href="/">Experiments</a><a href="/compare">Compare</a><a href="/run">Run</a><a href="settings.html">Settings</a></nav></div>
+
+<div class="kicker">Run</div>
+<h1><a href="#" class="bm">coding/hard/order-pricing-refactor</a> × <span class="sw" style="background:#bc5210"></span>amazon-ergo × r2</h1>
+<div class="meta"><span class="neg">failed</span> · <a href="experiment-run.html">ergo-vs-gpt-sol 14 Dec</a> · score <b>80</b> <span class="checks-only">checks only</span></div>
+
+<div class="deleted-banner">
+<b>Logs deleted</b> on <span class="date">21 Dec 2026</span> by the 7-day retention policy.<br>
+Score, checks, diff, and final answer are kept. Turn-by-turn logs are no longer available.
+</div>
+
+<div class="statline">
+ <span class="s"><span class="k" data-tip="Time from run start to finish">Wall time</span><span class="v">5m 34s</span></span>
+ <span class="s"><span class="k" data-tip="Final checks-only score">Score</span><span class="v">80 <span class="checks-only">checks</span></span></span>
+ <span class="s"><span class="k" data-tip="Checks pass rate">Checks</span><span class="v"><span class="neg">2/3</span></span></span>
+ <span class="s"><span class="k" data-tip="Judge score">Judge</span><span class="v"><span class="neg">—</span></span></span>
+ <span class="s"><span class="k" data-tip="Number of attempts">Attempts</span><span class="v">1</span></span>
+</div>
+
+<div class="kept-grid">
+<div class="blk">
+<h4>Kept</h4>
+<ul>
+<li class="kept">run.json — metadata</li>
+<li class="kept">diff.patch — code changes</li>
+<li class="kept">final.md — agent's summary</li>
+<li class="kept">checks/ — check results</li>
+<li class="kept">prompt.md — the task</li>
+<li class="kept">summary.json — scores</li>
+</ul>
+</div>
+<div class="blk">
+<h4>Deleted</h4>
+<ul>
+<li class="deleted">raw.jsonl — turn-by-turn event stream</li>
+<li class="deleted">transcript.md — condensed transcript</li>
+<li class="deleted">stderr.log — error output</li>
+<li class="deleted">judges/*/raw.jsonl — judge logs</li>
+<li class="deleted">judges/*/transcript.md — judge transcripts</li>
+<li class="deleted">work/ — temporary files</li>
+</ul>
+</div>
+</div>
+
+<div class="tabs">
+<button class="active" data-tab="log" disabled>Log</button>
+<button data-tab="diff">Diff</button>
+<button data-tab="prompt">Prompt</button>
+<button data-tab="checks">Checks</button>
+<button data-tab="judges">Judges</button>
+</div>
+
+<div class="tabpane active" id="tab-log">
+<div style="padding:40px 20px;text-align:center;color:#8c8371;font:14px 'Helvetica Neue',Helvetica,Arial,sans-serif">
+<b style="color:#6f6758">Log not available</b><br><br>
+Turn-by-turn logs were deleted on 21 Dec 2026 by the 7-day retention policy.<br>
+To keep logs longer, adjust the retention setting in <a href="settings.html">Settings</a>.
+</div>
+</div>
+
+<div class="tabpane" id="tab-diff">
+<pre style="font:12px 'SF Mono',Menlo,Consolas,monospace;background:#f0ebdf;padding:16px;border-radius:2px;overflow-x:auto">diff --git a/pricing/calculate.ts b/pricing/calculate.ts
+--- a/pricing/calculate.ts
++++ b/pricing/calculate.ts
+@@ -1,5 +1,12 @@
++const BOOK_PRICE_CAP = 50;
++const BOOK_DEAL_MIN_BOOKS = 2;
++const FREE_BOOK_MIN_BOOKS = 3;
++
++const BASE_SHIPPING = 5;
++const SHIPPING_PER_ITEM = 1;
++
+ export function calculateTotal(items: CartItem[], coupon?: string): number {
+-  // Original nested logic removed
++  // Refactored with clear helpers
+   let total = 0;
+   const books = items.filter(i => i.category === 'book');
+   …</pre>
+</div>
+
+<div class="tabpane" id="tab-prompt">
+<pre style="font:14px 'Iowan Old Style',Georgia,serif;white-space:pre-wrap">Please refactor `pricing/calculate.ts` for readability, then add a new promotion: "buy 3 books, the cheapest is free".
+
+The current code works (tests pass) but is hard to follow - nested conditions, duplicated logic, and no comments. After refactoring, implement the promotion so it integrates cleanly.</pre>
+</div>
+
+<div class="tabpane" id="tab-checks">
+<table class="bt" style="margin-top:0">
+<thead><tr><th>Check</th><th>Status</th><th class="num">Exit</th><th class="num">Time</th></tr></thead>
+<tbody>
+<tr><td>Original fixture tests pass</td><td class="neg">failed</td><td class="num">1</td><td class="num">12ms</td></tr>
+<tr><td>Hidden pricing tests</td><td class="pos">passed</td><td class="num">0</td><td class="num">10ms</td></tr>
+<tr><td>No files changed outside pricing/ and tests/</td><td class="pos">passed</td><td class="num">0</td><td class="num">5ms</td></tr>
+</tbody></table>
+</div>
+
+<div class="tabpane" id="tab-judges">
+<table class="bt" style="margin-top:0">
+<thead><tr><th>Judge</th><th>Status</th><th class="num">Score</th><th class="num">Time</th><th class="num">Cost</th><th>Error</th></tr></thead>
+<tbody>
+<tr>
+<td><span class="sw" style="background:#6d3f6b"></span>judge-1 <span class="small">(claude-fable-5-1)</span></td>
+<td class="neg">failed</td>
+<td class="num">—</td>
+<td class="num">—</td>
+<td class="num">—</td>
+<td class="small">logs deleted</td>
+</tr>
+</tbody></table>
+</div>
+
+</div><!-- sheet -->
+
+<script>
+// Tooltip
+(function(){
+ var tip=document.createElement('div');tip.className='tip';document.body.appendChild(tip);
+ document.addEventListener('mouseover',function(e){
+  var el=e.target.closest&&e.target.closest('[data-tip]');
+  if(el){tip.innerHTML=el.getAttribute('data-tip');tip.style.display='block';}
+  else tip.style.display='none';
+ });
+ document.addEventListener('mousemove',function(e){
+  if(tip.style.display==='block'){
+   var x=e.clientX+14,y=e.clientY+14;
+   if(x+tip.offsetWidth>window.innerWidth-20)x=e.clientX-tip.offsetWidth-14;
+   if(y+tip.offsetHeight>window.innerHeight-20)y=e.clientY-tip.offsetHeight-14;
+   tip.style.left=x+'px';tip.style.top=y+'px';
+  }
+ });
+})();
+// Tabs
+document.querySelectorAll('.tabs button').forEach(function(btn){
+ btn.addEventListener('click',function(){
+  if(btn.disabled)return;
+  document.querySelectorAll('.tabs button').forEach(function(b){b.classList.remove('active');});
+  document.querySelectorAll('.tabpane').forEach(function(p){p.classList.remove('active');});
+  btn.classList.add('active');
+  document.getElementById('tab-'+btn.dataset.tab).classList.add('active');
+ });
+});
+</script></body></html>

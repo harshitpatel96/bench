@@ -1,25 +1,37 @@
-// Experiment run (experiment.html): stat strip and the seven figures, then the collapsed full
-// matrix and per-subject totals. Polls every 5 s while the run is live.
+// Experiment run (experiment.html): stat strip, the problems banner, and the seven figures, then the
+// usage figure and the Runs table (xrun.js), then the collapsed full matrix and per-subject totals.
+// Polls every 5 s while the run is live.
 import { api } from "../api.js";
 import { dotRows, judgeAgreement, judgeLegend, leaderboard, matrix, scatter, seqCell, smallBars } from "../charts.js";
-import { bmHref, bmName, color, count, duration, esc, html, isNum, levelMark, levelName, levelRank, longDate, mean, money, num, runHref, shortDate, signed, sum, swatch, tip, tokens } from "../format.js";
-import { SCORING_TEXT, costStat, critDef, critLabel, criterionMean, criterionRows, details, empty, fig, halfRange, header, indexReport, pane, progress, rubricDefs, statline, tabbar, weightLabel } from "../parts.js";
+import { bmHref, bmName, color, count, credits, duration, esc, html, isNum, levelMark, levelName, levelRank, longDate, mean, money, num, runHref, shortDate, signed, sum, swatch, tip, tokens } from "../format.js";
+import { SCORING_TEXT, costStat, critDef, critLabel, criterionMean, criterionRows, details, empty, fig, halfRange, header, indexReport, judgeFailedMark, pane, progress, rubricDefs, statline, tabbar, weightLabel } from "../parts.js";
 import { defTh } from "../glossary.js";
 import { slot, t, tf } from "../theme.js";
 import { base } from "../project.js";
 import { actionButtons, actionsFor, installActions } from "../retry.js";
+import { installRuns, problemsBanner, runsSection, usageFig } from "../xrun.js";
 
 export async function render(main, ctx) {
   const ref = `${ctx.params.exp}/${ctx.params.ts}`;
   ctx.title(ref);
-  let [rep, rows] = await Promise.all([api.report(ref), api.results()]);
-  const draw = () => ctx.patch(page(rep, rows));
+  // Logs sizes come from their own endpoint, so the live poll of the report does not walk the folders.
+  const readLogs = () => api.runLogs(ref).catch((e) => ({ error: e.message }));
+  let [rep, rows, logs] = await Promise.all([api.report(ref), api.results(), readLogs()]);
+  const runs = installRuns(main, ctx, {
+    get: () => ({ rep, logs }),
+    reloadLogs: async () => {
+      logs = await readLogs();
+      draw();
+    },
+  });
+  const draw = () => ctx.patch(page(rep, rows, logs, runs.state));
   draw();
   ctx.setRedraw(draw);
   ctx.onLeave(installActions(main, ctx));
   if (rep.live) {
     ctx.every(5000, async () => {
       [rep, rows] = await Promise.all([api.report(ref), api.results()]);
+      if (!rep.live) logs = await readLogs();
       draw();
     });
   }
@@ -34,7 +46,7 @@ function orderBenchmarks(rep) {
 
 const FAILED = ["failed", "timeout"];
 
-function page(rep, rows) {
+function page(rep, rows, logs, runsState) {
   const ix = indexReport(rep);
   const info = ix.info;
   const labels = rep.subjects.map((s) => s.label);
@@ -80,12 +92,14 @@ function page(rep, rows) {
   const movers = scoredSubjects.filter((s) => isNum(prevScore(s.label))).map((s) => ({ s, d: s.score - prevScore(s.label) })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
   if (movers[0] && Math.abs(movers[0].d) >= 0.5) bits.push(html`<b>${movers[0].s.label}</b> ${signed(movers[0].d)} ${t("phrase.since", "since")} ${shortDate(prevRow.timestamp)}`);
   if (failures) bits.push(html`${count(failures, "run")} ${t("phrase.failedNoScore", "failed without a score")}`);
+  const judgeFailed = rep.counts?.judge_failed ?? 0;
+  if (judgeFailed) bits.push(html`${count(judgeFailed, "run")} ${t("phrase.judgeFailedNoScore", "lost every judge, so they show their checks score only")}`);
   const takeaway = bits.length ? html`${bits.map((b, i) => html`${i ? "; " : ""}${b}`)}${live ? ` — ${t("phrase.soFar", "so far")}` : ""}.` : live ? html`${t("phrase.nothingYet", "Nothing has finished yet")}: ${prog.finished} of ${prog.total} done.` : html`${t("phrase.noScore", "No run in this experiment run has a score.")}`;
 
   const stats = statline([
     { k: t("stat.best", "Best subject"), def: "best", v: best ? html`${swatch(best.label, info(best.label))}${best.label}${slot("hero-badge", { label: best.label, score: best.score, info: info(best.label) })}` : "—", small: best ? num(best.score) : "" },
     { k: t("stat.mean", "Mean of means"), def: "mean", v: num(meanOfMeans), small: isNum(meanOfMeans) && isNum(prevMean) ? signed(meanOfMeans - prevMean) : "" },
-    { ...costStat(t("stat.cost", "Cost"), rep.cost_usd, rep.subject_cost_usd, rep.judge_cost_usd), def: "cost" },
+    { ...costStat(t("stat.cost", "Cost"), rep.cost_usd, rep.subject_cost_usd, rep.judge_cost_usd), def: "cost", small: isNum(rep.credits) && rep.credits > 0 ? `+ ${credits(rep.credits)}` : "" },
     { k: t("stat.failures", "Failures"), def: "failures", v: failures ? html`<span class="crim">${failures}</span>` : "0", small: `of ${prog.total}` },
     { k: t("stat.spread", "Panel spread"), def: "spread", v: judges.length > 1 ? num(spreadMean) : "—", small: judges.length > 1 ? "mean |Δ|" : t("phrase.oneJudge", "one judge") },
     live ? { k: t("stat.elapsed", "Elapsed"), def: "elapsed", v: duration(Date.now() - Date.parse(rep.started_at)), small: `at parallel ${rep.parallel || 1}` } : { k: t("stat.wall", "Wall"), def: "wall", v: duration(rep.wall_ms), small: `at parallel ${rep.parallel || 1}` },
@@ -115,7 +129,7 @@ function page(rep, rows) {
     title: t("exp.fig1", "Final score by subject"),
     sub: html`${tf("exp.fig1.sub", "Bar = this run (mean of {benchmarks} × {repeats})", { benchmarks: count(bms.length, "benchmark"), repeats: count(ix.repeats, "repeat") })}${prevRow ? html` · ${tf("exp.fig1.tick", "black tick = {date} run", { date: shortDate(prevRow.timestamp) })}` : ""} · ${t("phrase.hoverBar", "hover a bar for the model")}`,
     body: leaderboard(
-      ranked.map((s) => ({ label: s.label, value: s.score, prev: prevScore(s.label), color: color(s.label), tip: subjectTip(s), title: `${s.label}: ${num(s.score)}`, prevTitle: prevRow ? `${shortDate(prevRow.timestamp)}: ${num(prevScore(s.label))}` : null, missing: live ? t("phrase.noScoreYet", "no score yet") : t("phrase.noScoreShort", "no score"), demo: s === ranked[1] || (ranked.length === 1 && s === ranked[0]) })),
+      ranked.map((s) => ({ label: s.label, value: s.score, prev: prevScore(s.label), color: color(s.label), tip: subjectTip(s), title: `${s.label}: ${num(s.score)}`, prevTitle: prevRow ? `${shortDate(prevRow.timestamp)}: ${num(prevScore(s.label))}` : null, missing: live ? t("phrase.noScoreYet", "no score yet") : isNum(s.checks) ? `${t("phrase.noScoreShort", "no score")} · ${t("word.checks", "checks")} ${num(s.checks)}` : t("phrase.noScoreShort", "no score"), demo: s === ranked[1] || (ranked.length === 1 && s === ranked[0]) })),
     ),
   });
 
@@ -151,7 +165,9 @@ function page(rep, rows) {
         const href = runHref(rep.ref, runs[0].key);
         if (!c || !isNum(c.score)) {
           const bad = runs.some((r) => FAILED.includes(r.status));
-          return { value: bad ? "✗" : "·", sub: t(`status.${runs[0].status}`, runs[0].status), cls: bad ? "fail" : "wait", tip: `${cellTip(bm, l)}<br>click for the run`, href };
+          // Every judge failed: no score, a marker in its place; the checks score is in the tooltip.
+          const jf = !bad && runs.some((r) => r.status === "judge_failed");
+          return { value: bad ? "✗" : jf ? t("mark.judgeFailed", "j✗") : "·", sub: t(`status.${runs[0].status}`, runs[0].status), cls: bad ? "fail" : jf ? "jf" : "wait", tip: `${cellTip(bm, l)}${jf ? `<br>checks ${num(mean(runs.map((r) => r.checks_score)), 0)}` : ""}<br>click for the run`, href };
         }
         const hr = halfRange(runs.map((r) => r.score));
         return { value: Math.round(c.score), sub: isNum(hr) ? `±${Math.round(hr)}` : "", style: seqCell(c.score / 100), tip: `${cellTip(bm, l)}<br>click for the run`, href };
@@ -188,7 +204,7 @@ function page(rep, rows) {
     title: t("exp.fig3", "What a point costs"),
     sub: t("exp.fig3.sub", "One mark per benchmark × subject · $ per run vs final score"),
     span: 5,
-    body: points.some((p) => p.cost > 0) ? scatter(points) : empty(points.length ? html`Every scored run's subject reported <b>$0</b> (local or free models), so there is no cost to trade against score.${rep.judge_cost_usd > 0 ? html` The judges' spend, ${money(rep.judge_cost_usd)}, is in the stat strip above.` : ""}` : live ? "No run with a cost has finished yet." : "No run reported a cost, so there is nothing to plot."),
+    body: points.some((p) => p.cost > 0) ? scatter(points) : empty(points.length ? html`Every scored run's subject reported <b>$0</b> (local or free models), so there is no cost to trade against score.${rep.judge_cost_usd > 0 ? html` The judges' spend, ${money(rep.judge_cost_usd)}, is in the stat strip above.` : ""}` : live ? "No run with a cost has finished yet." : bms.some((bm) => labels.some((l) => ix.cell(bm.id, l))) && !bms.some((bm) => labels.some((l) => isNum(ix.cell(bm.id, l)?.score))) ? "No run has a final score yet, so there is no score to trade against cost." : "No run reported a cost, so there is nothing to plot."),
     cap: fig3cap,
   });
 
@@ -307,15 +323,17 @@ function page(rep, rows) {
     const c = ix.cell(bm.id, l);
     const hr = halfRange(runs.map((r) => r.score));
     const bad = runs.filter((r) => [...FAILED, "cancelled"].includes(r.status));
-    return html`<td class="num"><a href="${runHref(rep.ref, runs[0].key)}" style="color:inherit">${isNum(c?.score) ? Math.round(c.score) : "—"}</a>${isNum(hr) ? html` <span class="small">±${Math.round(hr)}</span>` : ""}${bad.length ? html` <a class="small neg" href="${runHref(rep.ref, bad[0].key)}" title="${bad.map((r) => `r${r.repeat} ${r.status}`).join(", ")}">✗${bad.length > 1 ? bad.length : ""}</a>${slot("failed-badge", { runs: bad })}` : ""}</td>`;
+    return html`<td class="num"><a href="${runHref(rep.ref, runs[0].key)}" style="color:inherit">${isNum(c?.score) ? Math.round(c.score) : "—"}</a>${isNum(hr) ? html` <span class="small">±${Math.round(hr)}</span>` : ""}${bad.length ? html` <a class="small neg" href="${runHref(rep.ref, bad[0].key)}" title="${bad.map((r) => `r${r.repeat} ${r.status}`).join(", ")}">✗${bad.length > 1 ? bad.length : ""}</a>${slot("failed-badge", { runs: bad })}` : ""}${runs.some((r) => r.status === "judge_failed") ? html` ${judgeFailedMark(mean(runs.map((r) => r.checks_score)))}` : ""}</td>`;
   })}</tr>`)}</tbody></table></div>`;
   const totals = html`<div class="wrapx"><table class="bt"><thead><tr><th>${t("word.Subject", "Subject")}</th><th>Model</th>${defTh("subjFinal", "Final", "num")}${defTh("subjChecks", "Checks", "num")}${defTh("subjJudge", "Judge", "num")}${defTh("subjCost", t("stat.cost", "Cost"), "num")}${defTh("tokOut", "Tok out/run", "num")}${defTh("timePerRun", "Time/run", "num")}</tr></thead><tbody>${ranked.map((s) => {
     const runs = ix.runsAll(s.label);
     return html`<tr><td style="white-space:nowrap">${swatch(s.label, info(s.label))}<b>${s.label}</b></td><td class="small">${info(s.label)?.model ?? info(s.label)?.harness ?? "—"}</td><td class="num">${num(s.score)}</td><td class="num">${num(s.checks)}</td><td class="num">${num(s.judge)}</td><td class="num">${money(sum(runs.map((r) => rep.run_cost[r.key])))}</td><td class="num">${tokens(mean(runs.map((r) => rep.run_tokens?.[r.key]?.output)))}</td><td class="num">${duration(mean(runs.map((r) => r.duration_ms)))}</td></tr>`;
   })}</tbody></table></div>`;
 
-  return html`${header({ kicker: tf("exp.kicker", "Experiment run", { exp: rep.experiment, date: shortDate(rep.timestamp) }), title: tf("exp.title", "{exp} — {date}", { exp: rep.experiment, date: longDate(rep.timestamp) }), meta, takeaway, actions: actionButtons(rep.ref, actionsFor(rep)) })}${stats}
-<div class="grid">${versus}${fig1}${fig2}${fig3}<div class="col6">${fig4}${fig6}</div><div class="col6">${fig5}${fig7}</div></div>
+  return html`${header({ kicker: tf("exp.kicker", "Experiment run", { exp: rep.experiment, date: shortDate(rep.timestamp) }), title: html`<a class="h1l" href="${base()}/x/${rep.experiment}" data-tip="${t("exp.openExperiment", "Every run of this experiment, by date")}">${tf("exp.title", "{exp} — {date}", { exp: rep.experiment, date: longDate(rep.timestamp) })}</a>`, meta, takeaway, actions: actionButtons(rep.ref, actionsFor(rep)) })}${stats}
+${problemsBanner(rep)}
+<div class="grid">${versus}${fig1}${fig2}${fig3}<div class="col6">${fig4}${fig6}</div><div class="col6">${fig5}${fig7}</div>${usageFig(rep)}</div>
+${runsSection(rep, logs, runsState)}
 ${details("full", t("exp.full", "Full matrix — scores with repeat spreads"), full)}
 ${details("totals", t("exp.totals", "Per-subject totals — checks, judge, cost, tokens, time"), totals)}`;
 }

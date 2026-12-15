@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { UserError } from "./config";
 import { runsRoot } from "./root";
-import type { Criterion, Experiment, RunPlan, RunRecord, RunStatus, Selectors, Subject, Test } from "./types";
+import type { Criterion, Experiment, LogsDeleted, RunPlan, RunRecord, RunStatus, Selectors, Subject, Test } from "./types";
 
 export function timestamp(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
@@ -91,6 +91,12 @@ export interface SummaryRun {
   judge_spread: number | null;
   duration_ms: number | null;
   cost_usd: number | null;
+  /** Kiro credits of the subject and the judges. Missing in summaries written before bench recorded it. */
+  credits?: number | null;
+  /** Attempts of the subject, rate-limit waits included. */
+  attempts?: number;
+  /** How many times the run waited after a rate limit. */
+  rate_limited?: number;
   /** Rubric id to the mean 1-5 score over the judges that scored. */
   criteria: Record<string, number>;
 }
@@ -120,6 +126,8 @@ export interface Summary {
   rerun_of?: string | null;
   /** Each retry of this experiment run in its own folder, oldest first. */
   retries?: RetryEntry[];
+  /** Set once every run's logs are deleted. */
+  logs_deleted?: LogsDeleted;
   counts: Partial<Record<RunStatus, number>>;
   subjects: (Mean & { label: string })[];
   benchmarks: (Mean & { id: string; title: string })[];
@@ -144,14 +152,35 @@ export function mean(xs: (number | null)[]): number | null {
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }
 
+/**
+ * Means over runs. A judge_failed run has no score and is left out of every mean but `checks`:
+ * its checks still ran. Failed runs with a score count toward `score` as before, but only next
+ * to a done run with a score: runs that all failed or lost their judges give no score, so they
+ * can never make a subject best on their own.
+ */
 export function meanOf(runs: SummaryRun[]): Mean {
+  const counted = runs.filter((r) => r.status !== "judge_failed");
+  const full = counted.some((r) => r.status === "done" && r.score !== null);
   return {
     runs: runs.length,
-    scored: runs.filter((r) => r.score !== null).length,
-    score: mean(runs.map((r) => r.score)),
+    scored: full ? counted.filter((r) => r.score !== null).length : 0,
+    score: full ? mean(counted.map((r) => r.score)) : null,
     checks: mean(runs.map((r) => r.checks_score)),
-    judge: mean(runs.map((r) => r.judge_score)),
-    spread: mean(runs.map((r) => r.judge_spread)),
+    judge: mean(counted.map((r) => r.judge_score)),
+    spread: mean(counted.map((r) => r.judge_spread)),
+  };
+}
+
+/** The summary with its counts and means computed again from its runs, after their statuses changed. */
+export function recountSummary(s: Summary): Summary {
+  const counts: Partial<Record<RunStatus, number>> = {};
+  for (const r of s.runs) counts[r.status] = (counts[r.status] ?? 0) + 1;
+  return {
+    ...s,
+    counts,
+    subjects: s.subjects.map((m) => ({ label: m.label, ...meanOf(s.runs.filter((r) => r.subject === m.label)) })),
+    benchmarks: s.benchmarks.map((b) => ({ id: b.id, title: b.title, ...meanOf(s.runs.filter((r) => r.benchmark === b.id)) })),
+    cells: s.cells.map((c) => ({ benchmark: c.benchmark, subject: c.subject, ...meanOf(s.runs.filter((r) => r.benchmark === c.benchmark && r.subject === c.subject)) })),
   };
 }
 
@@ -174,8 +203,15 @@ export function summaryRun(plan: RunPlan, rec: RunRecord | undefined, fallback: 
     judge_spread: rec?.judge_spread ?? null,
     duration_ms: rec?.duration_ms ?? null,
     cost_usd: rec?.cost_usd ?? null,
+    credits: rec ? addNullable(rec.usage?.credits ?? null, rec.judge_usage?.credits ?? null) : null,
+    attempts: rec?.attempts ?? 0,
+    rate_limited: rec?.rate_limited?.length ?? 0,
     criteria,
   };
+}
+
+function addNullable(a: number | null, b: number | null): number | null {
+  return a === null && b === null ? null : (a ?? 0) + (b ?? 0);
 }
 
 /** summary.json from the plans and the records finished so far. Unfinished runs count as `pending`. */

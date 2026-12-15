@@ -4,7 +4,7 @@
 // live dot grid of a running experiment.
 import { api } from "../api.js";
 import { dotGrid } from "../charts.js";
-import { bmHref, clock, color, count, duration, esc, html, isNum, levelRank, money, num, shortDate, stampLabel, swatch, tip } from "../format.js";
+import { bmHref, clock, color, count, duration, esc, html, isNum, isoStamp, levelRank, money, num, shortDate, stampLabel, swatch, tip } from "../format.js";
 import { costSplit, costStat, empty, fig, header, planText, statline } from "../parts.js";
 import { defLabel, defTh } from "../glossary.js";
 import { getRoot } from "../root.js";
@@ -142,13 +142,6 @@ ${fig({ title: t("runner.start", "Start another"), span: 4, body: html`<div clas
   ctx.setRedraw(draw);
 }
 
-/** ISO time → bench stamp, for shortDate. */
-function isoStamp(iso) {
-  const d = new Date(iso);
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-}
-
 // ---- the editor ----
 /**
  * The editor. With `from` ({ ref, mode }) it edits the snapshot of that experiment run for Edit and
@@ -182,6 +175,9 @@ async function editor(main, ctx, file, from = null) {
     // From mode: the experiment file the run came from, and whether a launch also saves the edits to it.
     source: null,
     alsoSave: false,
+    // Check models: the latest pre-flight answer, for the inputs it was asked about (key).
+    probe: null,
+    probing: false,
   };
   if (from) {
     const e = await api.editable(from.ref);
@@ -289,7 +285,7 @@ async function editor(main, ctx, file, from = null) {
         const key = inputKey(S);
         const v = await api.validate(inputs(S));
         if (g !== S.gen) return;
-        S.v = v;
+        S.v = withProbe(S, v);
         S.vKey = key;
         S.checking = false;
         draw();
@@ -577,6 +573,9 @@ async function editor(main, ctx, file, from = null) {
       case "run":
         await launch();
         break;
+      case "probe":
+        await probe();
+        break;
       case "cancel-run":
         if (S.liveRef && confirm(`Stop ${S.liveRef}? Active runs are stopped; the rest are marked cancelled.`)) {
           try {
@@ -608,6 +607,25 @@ async function editor(main, ctx, file, from = null) {
     }
   }
 
+  /** Check models: one tiny call per distinct harness × model on the server; failures show on their subject or judge rows. */
+  async function probe() {
+    S.probing = true;
+    draw();
+    try {
+      const key = inputKey(S);
+      const out = await api.probe(inputs(S));
+      // The probe repeats the other problems of the check; only its own model failures are new here.
+      S.probe = { key, results: out.results ?? [], problems: (out.problems ?? []).filter((p) => p.code === "model-unreachable") };
+      if (!S.probe.results.length) S.note = { msg: out.errors ? "The models are checked once nothing else is wrong: fix the errors first." : "There is no model to check: command subjects are not called.", bad: !!out.errors };
+      else if (S.probe.results.every((r) => r.ok)) S.note = { msg: `Every model answered (${count(S.probe.results.length, "model")}).`, bad: false };
+      if (key === inputKey(S)) S.v = withProbe(S, S.v);
+    } catch (err) {
+      S.note = { msg: `The model check failed: ${err.message}`, bad: true };
+    }
+    S.probing = false;
+    draw();
+  }
+
   async function launch() {
     if (!gate(S).ok) return;
     // From mode never saves on its own: the edit goes as text, and to the source file only when asked.
@@ -634,6 +652,9 @@ async function editor(main, ctx, file, from = null) {
       // Every refusal is a 409: stale means the file or the options changed since the check; else it has errors.
       S.note = { msg: err.status === 409 ? (err.body?.stale ? `Not started: the file or the selection changed since the last check, so it was checked again${why ? ` — ${why}` : "."}` : `Not started: ${why || err.message}`) : err.message, bad: true };
       if (err.status === 409) {
+        // The server's pre-flight refused: its model-unreachable problems show like a Check models answer.
+        const unreachable = (err.body?.problems ?? []).filter((p) => p.code === "model-unreachable");
+        if (unreachable.length) S.probe = { key: inputKey(S), results: [], problems: unreachable };
         S.launching = false;
         await revalidate(true);
         return;
@@ -772,6 +793,12 @@ function inputs(S, withText = true) {
 const launchRuns = (S) => (S.from?.mode === "retry" ? (S.v.plan?.again ?? 0) + (S.v.plan?.rejudged ?? 0) : S.v.plan?.runs ?? 0);
 const inputKey = (S) => JSON.stringify(inputs(S));
 const severity = (p) => (p.severity === "warning" ? "warning" : "error");
+/** A validation with the latest Check models failures added, while they answer the same inputs; any edit drops them until the next check. */
+function withProbe(S, v) {
+  if (!S.probe?.problems.length || S.probe.key !== inputKey(S)) return v;
+  const problems = [...(v.problems ?? []).filter((p) => p.code !== "model-unreachable"), ...S.probe.problems];
+  return { ...v, problems, errors: problems.filter((p) => severity(p) === "error").length };
+}
 const errorsOf = (v) => (isNum(v?.errors) ? v.errors : (v?.problems ?? []).filter((p) => severity(p) === "error").length);
 const warningsOf = (v) => (isNum(v?.warnings) ? v.warnings : (v?.problems ?? []).filter((p) => severity(p) === "warning").length);
 /** "2 errors and 1 warning", or "". */
@@ -1234,8 +1261,15 @@ ${tags.length ? html`<div class="field" style="grid-column:span 2"><span class="
 </div>
 <button class="btn why" id="runbtn" data-act="run" style="width:100%"${g.ok ? "" : " disabled"}>${label}</button>
 <div class="figcap" style="margin-top:8px">${count(runs, "run")} · ${isNum(estCost) || isNum(estWall) ? `~${isNum(estCost) ? money(estCost) : "$—"} · ~${isNum(estWall) ? duration(estWall) : "—"}` : "no past runs to estimate from"}${parallel ? ` · parallel ${parallel}` : " · one at a time"}${warningsOf(S.v) && g.ok ? html` · <span class="counts"><span class="w">${count(warningsOf(S.v), "warning")}</span></span>, not blocking` : ""}</div>
+${probeRow(S)}
 ${railProblems(S)}`,
   });
+}
+
+/** Check models: the button, then each harness × model the last check called, while it answers the current inputs. */
+function probeRow(S) {
+  const res = S.probe && S.probe.key === inputKey(S) ? S.probe.results : [];
+  return html`<div class="probe"><button class="btn ghost" data-act="probe"${S.probing ? " disabled" : ""}>${defLabel("checkModels", S.probing ? t("runner.probing", "Checking models…") : t("runner.probe", "Check models"))}</button>${res.length ? html`<div class="small">${res.map((r) => html`<div class="${r.ok ? "ok" : "bad"}" title="${r.message ?? ""}">${r.ok ? "✓" : "✗"} <span class="mono">${r.harness} · ${r.model ?? "default model"}</span>${r.cached ? html` <span class="muted">${t("runner.probeCached", "cached")}</span>` : ""}</div>`)}</div>` : ""}</div>`;
 }
 
 /** Every error, then the warnings (three, the rest folded): each opens its place in the sheet, or its line in the source. */

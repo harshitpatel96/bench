@@ -79,7 +79,7 @@ async function quick(ctx, ref, mode) {
 }
 
 /** A small in-page confirm box (a native dialog could not show the plan's hover definitions). */
-function modal() {
+export function modal() {
   const el = document.createElement("div");
   el.className = "modal";
   document.body.append(el);

@@ -8,6 +8,7 @@ import { UserError, workRoot } from "./config";
 import { listAgents, listHarnesses, listModels } from "./discover";
 import { type Validated, validateExperiment } from "./experiment";
 import { MODEL_PLACEHOLDER, defaultInitName, exampleModel, initDir, initRoot } from "./init";
+import { cleanLogs, cleanPlan, deleteLogs } from "./logs";
 import { addProject, expandHome, listedAt, projectStatus, projectsFile, readProjects, removeProject, rootAt } from "./projects";
 import {
   type Summary,
@@ -37,12 +38,12 @@ import { captureDiff, installHidden, prepareWorkFolder, runChecks } from "./work
 class UsageError extends UserError {}
 
 const USAGE = `usage:
-  bench run <experiment.yaml> [selectors] [--parallel N] [--dry-run] [--include-disabled] [--json]
+  bench run <experiment.yaml> [selectors] [--parallel N] [--dry-run] [--no-preflight] [--include-disabled] [--json]
   bench run [experiment.yaml] --resume <run> [--parallel N] [--dry-run] [--json]
   bench run [experiment.yaml] --rerun <run> [--parallel N] [--dry-run] [--json]
   bench list [selectors] [--json]
   bench validate [benchmark ...] [--json]
-  bench check <experiment.yaml> [selectors] [--include-disabled] [--json]
+  bench check <experiment.yaml> [selectors] [--include-disabled] [--probe] [--json]
   bench results [experiment] [--json]
   bench show <run> [--by benchmark|subject|criterion] [--json]
   bench compare <run> <run> [...] [--json]
@@ -56,14 +57,19 @@ const USAGE = `usage:
   bench projects add [path] [--name N]
   bench projects remove <id>
   bench service install|uninstall|start|stop|restart|status|logs
+  bench logs clean [--dry-run] [--json]
+  bench logs delete <run> [--keys <run key>,...] [--json]
 
 selectors (AND across kinds, OR within one; repeat a flag for several):
   --area <area>  --level <level>  --test <benchmark-id or glob>  --subject <label>  --tag <tag>
 
+bench run first calls each model once ("Reply with exactly: ok") and refuses to start when one
+cannot be reached; --no-preflight skips that. bench check --probe runs the same check.
+
 <run> is a results folder, <experiment>/<timestamp>, or <experiment> for its latest run.`;
 
-const VALUE_FLAGS = ["area", "level", "test", "subject", "tag", "parallel", "by", "port", "host", "name", "resume", "rerun", "source"];
-const BOOL_FLAGS = ["dry-run", "include-disabled", "json", "help", "open", "force", "foreground"];
+const VALUE_FLAGS = ["area", "level", "test", "subject", "tag", "parallel", "by", "port", "host", "name", "resume", "rerun", "source", "keys"];
+const BOOL_FLAGS = ["dry-run", "include-disabled", "json", "help", "open", "force", "foreground", "no-preflight", "probe"];
 const SELECTOR_FLAGS = ["area", "level", "test", "subject", "tag"];
 
 interface Args {
@@ -117,7 +123,7 @@ async function validateFile(file: string, args: Args, probe: boolean): Promise<{
   } catch {
     throw new UserError(`cannot read experiment file ${file}`);
   }
-  const v = await validateExperiment(text, file, loadCatalog(), { selectors: selectors(args), includeDisabled: args.bools["include-disabled"] === true, probe });
+  const v = await validateExperiment(text, file, loadCatalog(), { selectors: selectors(args), includeDisabled: args.bools["include-disabled"] === true, probe, models: args.bools.probe === true });
   return { v, located: locateProblems(text, v.problems.items) };
 }
 
@@ -155,7 +161,7 @@ function planJson(p: RunPlan) {
   };
 }
 
-const STATUS_MARK: Record<RunStatus, string> = { queued: "·", running: "…", done: "✓", failed: "✗", timeout: "⏱", cancelled: "⊘" };
+const STATUS_MARK: Record<RunStatus, string> = { queued: "·", running: "…", done: "✓", failed: "✗", timeout: "⏱", cancelled: "⊘", judge_failed: "◐" };
 
 function finishLine(rec: RunRecord): string {
   const parts = [
@@ -217,8 +223,8 @@ async function cmdRun(args: Args): Promise<number> {
   }
   const shown = file ?? `${fromRef} (snapshot)`;
   const catalog = loadCatalog();
-  // A dry run skips the Docker model probes, which take seconds.
-  const v = await validateExperiment(text, parseFile, catalog, { selectors: sel, includeDisabled, probe: !args.bools["dry-run"] });
+  // A dry run skips the Docker probes and the model check, which take seconds.
+  const v = await validateExperiment(text, parseFile, catalog, { selectors: sel, includeDisabled, probe: !args.bools["dry-run"], models: !args.bools["dry-run"] && !args.bools["no-preflight"] });
   const retry = resume && v.experiment ? planRetry(fromDir!, old!, v.selected, catalog) : null;
   if (resume && v.experiment) retryProblems(old!, v.experiment.name, retry, isBenchRun, v.problems);
   const lines = problemLines(shown, v, locateProblems(text, v.problems.items));
@@ -432,6 +438,7 @@ async function cmdCheck(args: Args): Promise<number> {
       ok: errors === 0,
       errors,
       warnings: v.problems.warnings.length,
+      models: v.models,
       problems: located.map((p, i) => ({ ...p, text: v.problems.items[i].text })),
       runs: plans.length,
       tests: exp?.tests.map((t) => ({
@@ -452,6 +459,7 @@ async function cmdCheck(args: Args): Promise<number> {
   }
   console.log(`✓ ${file}: ${plural(exp.tests.length, "test")}, ${plural(plans.length, "run")} selected`);
   console.log(table(["test", "benchmark", "enabled", "subjects", "judges", " runs"], exp.tests.map((t) => [String(t.index), t.benchmark, t.enabled ? "yes" : "no", t.subjects.map((s) => s.label).join(", "), t.judges.map((j) => j.label).join(", ") || "—", String(plans.filter((p) => p.test.index === t.index).length)])));
+  for (const m of v.models) console.log(`${m.ok ? "✓" : "✗"} ${m.harness}${m.model ? ` ${m.model}` : ""}${m.ok ? (m.cached ? dim(" (checked in the last 10 min)") : "") : `: ${m.message}`}`);
   if (lines.length) console.log(lines.join("\n"));
   return 0;
 }
@@ -766,6 +774,43 @@ function cmdService(args: Args): number {
   return runService(action as ServiceAction);
 }
 
+function fmtBytes(n: number): string {
+  return n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/**
+ * `logs clean`: the retention cleanup of this root, as `bench ui` runs it hourly; `--dry-run`
+ * lists what it would delete. `logs delete <run>`: the logs of an experiment run, or with
+ * `--keys` of some of its runs. Scores stay; a running experiment run is refused.
+ */
+function cmdLogs(args: Args): number {
+  const [sub, ...rest] = args.positional;
+  if (sub === "clean") {
+    if (rest.length || args.values.keys) throw new UsageError("usage: bench logs clean [--dry-run] [--json]");
+    const plan = args.bools["dry-run"] ? cleanPlan() : cleanLogs();
+    if (args.bools.json) printJson(plan);
+    else {
+      const verb = args.bools["dry-run"] ? "would delete" : "deleted";
+      if (plan.retention_days === null) console.log("log retention is off (keep forever): nothing to clean");
+      else if (!plan.items.length) console.log(`no experiment run is older than ${plan.retention_days} days with logs left`);
+      else {
+        console.log(table(["experiment run", "finished", "runs", "logs"], plan.items.map((i) => [i.ref, i.finished_at ?? "—", String(i.runs), fmtBytes(i.bytes)])));
+        console.log(`${verb} the logs of ${plural(plan.items.length, "experiment run")}: ${fmtBytes(plan.bytes)} (retention ${plan.retention_days} days)`);
+      }
+    }
+    return 0;
+  }
+  if (sub === "delete") {
+    if (rest.length !== 1 || args.bools["dry-run"]) throw new UsageError("usage: bench logs delete <run> [--keys <run key>,...] [--json]");
+    const keys = args.values.keys?.flatMap((k) => k.split(",")).filter(Boolean) ?? null;
+    const r = deleteLogs(resolveRun(rest[0]), keys, "user");
+    if (args.bools.json) printJson(r);
+    else console.log(`deleted the logs of ${plural(r.runs, "run")}: ${fmtBytes(r.bytes)}; scores, checks, diffs, and final answers stay`);
+    return 0;
+  }
+  throw new UsageError(`unknown logs command "${sub ?? ""}" (clean, delete)`);
+}
+
 /**
  * On a terminal, one stderr line when this command works in a root (not the bench-tool fallback)
  * that the bench UI does not list. A bench.yaml or projects.json that cannot be read is left to
@@ -781,10 +826,10 @@ function notListedHint(): void {
 }
 
 const COMMANDS: Record<string, { flags: string[]; run: (a: Args) => number | Promise<number> }> = {
-  run: { flags: [...SELECTOR_FLAGS, "parallel", "dry-run", "include-disabled", "json", "resume", "rerun", "source"], run: cmdRun },
+  run: { flags: [...SELECTOR_FLAGS, "parallel", "dry-run", "no-preflight", "include-disabled", "json", "resume", "rerun", "source"], run: cmdRun },
   list: { flags: [...SELECTOR_FLAGS, "json"], run: cmdList },
   validate: { flags: ["json"], run: cmdValidate },
-  check: { flags: [...SELECTOR_FLAGS, "include-disabled", "json"], run: cmdCheck },
+  check: { flags: [...SELECTOR_FLAGS, "include-disabled", "probe", "json"], run: cmdCheck },
   results: { flags: ["json"], run: cmdResults },
   show: { flags: ["by", "json"], run: cmdShow },
   compare: { flags: ["json"], run: cmdCompare },
@@ -796,6 +841,7 @@ const COMMANDS: Record<string, { flags: string[]; run: (a: Args) => number | Pro
   init: { flags: ["name", "force"], run: cmdInit },
   projects: { flags: ["name", "json"], run: cmdProjects },
   service: { flags: [], run: cmdService },
+  logs: { flags: ["dry-run", "keys", "json"], run: cmdLogs },
 };
 
 async function main(argv: string[]): Promise<number> {

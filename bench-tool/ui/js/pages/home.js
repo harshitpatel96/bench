@@ -3,7 +3,7 @@ import { api } from "../api.js";
 import { leaderboard, slope, sparkline } from "../charts.js";
 import { color, count, duration, esc, hhmm, html, isNum, money, num, raw, shortDate, signed, stampDate, stampLabel, sum, swatch, tip } from "../format.js";
 import { costStat, details, empty, eta, fig, header, progress, statline } from "../parts.js";
-import { defTh } from "../glossary.js";
+import { defTh, defTip } from "../glossary.js";
 import { getRoot } from "../root.js";
 import { slot, t, tf } from "../theme.js";
 import { base } from "../project.js";
@@ -146,7 +146,8 @@ function record(rows) {
   return html`<div class="wrapx"><table class="bt"><thead><tr><th>${t("word.Run", "Run")}</th><th>Matrix</th>${defTh("meanScore", t("home.col.mean", "Mean score"))}${defTh("bestRun", t("stat.best", "Best subject"))}${defTh("cost", t("stat.cost", "Cost"), "num")}${defTh("wall", t("stat.wall", "Wall"), "num")}<th>Trend</th></tr></thead><tbody>${rows.map((r) => {
     const p = progress(r.counts);
     const best = [...r.subjects].filter((s) => isNum(s.score)).sort((a, b) => b.score - a.score)[0];
-    const failed = p.failed ? html` <span class="small neg">${p.failed} ${t("status.failed", "failed")}</span>` : "";
+    const jf = r.counts?.judge_failed ?? 0;
+    const failed = html`${p.failed ? html` <span class="small neg">${p.failed} ${t("status.failed", "failed")}</span>` : ""}${jf ? html` <span class="small warnc has-def" data-tip="${defTip("judgeFailed", t("status.judge_failed", "judge failed"))}">${jf} ${t("status.judge_failed", "judge failed")}</span>` : ""}`;
     let score;
     if (r.status === "running") score = html`<span class="small"><span class="live"></span>${t("status.live", "live")} — ${p.finished} of ${p.total}</span>`;
     else if (r.status === "interrupted") score = html`<span class="small bad">${t("status.interrupted", "interrupted")}</span><span class="small"> — ${p.finished} of ${p.total}</span>`;
@@ -154,7 +155,7 @@ function record(rows) {
     else score = html`<span class="small">${r.status === "cancelled" ? t("status.cancelled", "cancelled") : t("phrase.noScoreShort", "no score")}</span>${failed}`;
     const wall = r.status === "running" ? html`began ${hhmm(r.started_at)}` : duration(r.wall_ms);
     const d = stampDate(r.timestamp);
-    return html`<tr><td style="white-space:nowrap"><a href="${base()}/e/${r.ref}"><b>${r.experiment}</b></a><span class="small" title="${d ? d.toString() : ""}"> /${r.timestamp}</span>${r.retryable && r.status !== "running" ? html` ${actionButtons(r.ref, ["retry"], { small: true })}` : ""}</td>
+    return html`<tr><td style="white-space:nowrap"><a href="${base()}/x/${r.experiment}" data-tip="${t("exp.openExperiment", "Every run of this experiment, by date")}"><b>${r.experiment}</b></a><a class="small" href="${base()}/e/${r.ref}" title="${d ? d.toString() : ""}"> /${r.timestamp}</a>${r.retryable && r.status !== "running" ? html` ${actionButtons(r.ref, ["retry"], { small: true })}` : ""}</td>
 <td class="small">${r.benchmarks} bm × ${r.subjects.length} subj × ${r.repeats}</td>
 <td>${score}</td>
 <td style="white-space:nowrap">${best ? html`${swatch(best.label, r.subject_info?.[best.label], `best of this run: ${num(best.score)}`)}${best.label} <b>${num(best.score)}</b>` : "—"}</td>

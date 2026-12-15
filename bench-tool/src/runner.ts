@@ -6,6 +6,7 @@ import path from "node:path";
 import { JUDGE_TIMEOUT_SEC, workRoot } from "./config";
 import { planHash } from "./experiment";
 import { finalScore, identityTerms, judgePrompt, panelScore, runJudge } from "./grading";
+import { addUsage, noUsage } from "./harness";
 import { publicSubject, writeJson } from "./results";
 import { type Place, prepareContainer, visiblePath } from "./sandbox";
 import { runSubject } from "./subject";
@@ -71,7 +72,9 @@ export function newRecord(plan: RunPlan): RunRecord {
 
 /**
  * Runs the test's judges on the finished work folder, then sets the run's judge score, final
- * score, status, and error. `failure` is the subject's failure, if any.
+ * score, status, and error. `failure` is the subject's failure, if any. A judge that hits a rate
+ * limit waits and is asked again, up to five waits. When every judge fails on a run whose
+ * subject finished, the run is `judge_failed` and has no score.
  */
 async function judgeAndScore(
   plan: RunPlan,
@@ -95,8 +98,9 @@ async function judgeAndScore(
       terms: identityTerms(plan.steps.flatMap((s) => s.subjects)),
     });
     for (const judge of plan.test.judges) {
-      judges.push(
-        await runJudge({
+      const who = `judge ${judge.label}`;
+      for (;;) {
+        const result = await runJudge({
           judge,
           prompt,
           rubric: bm.rubric,
@@ -108,12 +112,23 @@ async function judgeAndScore(
           image: plan.image,
           timeout_ms: JUDGE_TIMEOUT_SEC * 1000,
           signal,
-        }),
-      );
+        });
+        const dir = path.join(runDir, "judges", judge.label);
+        const limited = result.status === "failed" ? rateLimitLine([path.join(dir, "stderr.log"), path.join(dir, "transcript.md")]) ?? (RATE_RE.test(result.error ?? "") ? result.error : null) : null;
+        const waits = (rec.rate_limited ?? []).filter((w) => w.who === who).length;
+        if (limited && waits < RATE_WAITS_S.length && !signal.aborted) {
+          await rateWait(rec, runDir, who, limited, signal);
+          if (!signal.aborted) continue;
+        }
+        if (limited && waits >= RATE_WAITS_S.length) result.error = `rate limited (${RATE_WAITS_S.length} waits): ${limited}`;
+        judges.push(result);
+        break;
+      }
       if (signal.aborted) break;
     }
   }
   rec.judges = judges;
+  rec.judge_usage = judges.reduce((u, j) => addUsage(u, j.usage), noUsage());
   const panel = panelScore(judges);
   rec.judge_score = panel.score;
   rec.judge_spread = panel.spread;
@@ -122,6 +137,9 @@ async function judgeAndScore(
   else if (failure) {
     rec.status = failure.timeout ? "timeout" : "failed";
     rec.error = failure.reason;
+  } else if (judges.length > 0 && judges.every((j) => j.status === "failed")) {
+    rec.status = "judge_failed";
+    rec.score = null;
   } else rec.status = "done";
   if (!signal.aborted) {
     const failed = judges.filter((j) => j.status === "failed");
@@ -132,6 +150,55 @@ async function judgeAndScore(
 interface Attempt {
   /** Set when a subject crashed or timed out and another attempt may follow. */
   retry: string | null;
+  /** Set when a subject hit a rate limit: the same attempt runs again after a wait. */
+  rateLimited?: string;
+}
+
+/** Waits after rate limits, in order; then the run fails. */
+const RATE_WAITS_S = [30, 60, 120, 240, 300];
+const RATE_RE = /\b429\b|ThrottlingException|rate_limit_error|too many requests/i;
+
+/** The first line of `files` that names a rate limit, or null. */
+export function rateLimitLine(files: string[]): string | null {
+  for (const f of files) {
+    let text: string;
+    try {
+      text = fs.readFileSync(f, "utf8");
+    } catch {
+      continue;
+    }
+    const line = text.split("\n").find((l) => RATE_RE.test(l));
+    if (line) return line.trim().slice(0, 300);
+  }
+  return null;
+}
+
+/** The wait before the n-th retry after a rate limit (from 0); BENCH_RATE_WAIT_MS sets every wait (for tests). */
+function rateWaitMs(n: number): number {
+  const override = Number(process.env.BENCH_RATE_WAIT_MS);
+  return Number.isFinite(override) && override >= 0 && process.env.BENCH_RATE_WAIT_MS ? override : RATE_WAITS_S[Math.min(n, RATE_WAITS_S.length - 1)] * 1000;
+}
+
+/** Sleeps `ms`, or less when `signal` aborts. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const done = () => {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", done);
+    resolve();
+  };
+  const timer = setTimeout(done, ms);
+  signal.addEventListener("abort", done);
+  return promise;
+}
+
+/** Records one rate-limit wait in run.json, then waits. */
+async function rateWait(rec: RunRecord, runDir: string, who: string, message: string, signal: AbortSignal): Promise<void> {
+  const n = (rec.rate_limited ?? []).filter((w) => w.who === who).length;
+  const ms = rateWaitMs(n);
+  rec.rate_limited = [...(rec.rate_limited ?? []), { at: new Date().toISOString(), waited_ms: ms, message, who }];
+  writeJson(path.join(runDir, "run.json"), rec);
+  await pause(ms, signal);
 }
 
 /** Concatenates the steps' prompt, transcript, and raw output into the run folder. */
@@ -151,7 +218,7 @@ function joinSteps(runDir: string, steps: StepRecord[]): void {
   fs.writeFileSync(path.join(runDir, "raw.jsonl"), steps.map((s) => read(s.dir, "raw.jsonl")).join(""));
 }
 
-async function attempt(plan: RunPlan, runDir: string, rec: RunRecord, last: boolean, signal: AbortSignal): Promise<Attempt> {
+async function attempt(plan: RunPlan, runDir: string, rec: RunRecord, last: boolean, signal: AbortSignal, waitsLeft: number): Promise<Attempt> {
   const bm = plan.benchmark;
   const root = path.join(workRoot(), randomBytes(8).toString("hex"));
   const work = path.join(root, "work");
@@ -203,7 +270,10 @@ async function attempt(plan: RunPlan, runDir: string, rec: RunRecord, last: bool
           exit_code: res.proc.exit_code,
           timed_out: res.proc.timed_out,
           duration_ms: res.proc.duration_ms,
-          ...res.usage,
+          cost_usd: res.usage.cost_usd,
+          input_tokens: res.usage.input_tokens,
+          output_tokens: res.usage.output_tokens,
+          usage: res.usage,
           dir,
         });
         finals.push({ step: step.index, role: step.subjects.length > 1 ? `${step.role} ${k + 1}` : step.role, text: res.final_message });
@@ -214,8 +284,15 @@ async function attempt(plan: RunPlan, runDir: string, rec: RunRecord, last: bool
           break steps;
         }
         if (res.proc.exit_code !== 0) {
+          const limited = rateLimitLine([path.join(runDir, dir, "stderr.log"), path.join(runDir, dir, "transcript.md")]);
+          if (limited && waitsLeft > 0 && !signal.aborted) {
+            fs.rmSync(root, { recursive: true, force: true });
+            return { retry: null, rateLimited: limited };
+          }
           const tail = stderrTail(path.join(runDir, dir, "stderr.log"));
-          failure = { reason: `${who} exited with code ${res.proc.exit_code}${tail ? `:\n${tail}` : ""}`, timeout: false };
+          failure = limited
+            ? { reason: `rate limited (${RATE_WAITS_S.length} waits): ${limited}`, timeout: false }
+            : { reason: `${who} exited with code ${res.proc.exit_code}${tail ? `:\n${tail}` : ""}`, timeout: false };
           break steps;
         }
       }
@@ -225,6 +302,7 @@ async function attempt(plan: RunPlan, runDir: string, rec: RunRecord, last: bool
     rec.cost_usd = sum(rec.steps.map((s) => s.cost_usd));
     rec.input_tokens = sum(rec.steps.map((s) => s.input_tokens));
     rec.output_tokens = sum(rec.steps.map((s) => s.output_tokens));
+    rec.usage = rec.steps.reduce((u, s) => addUsage(u, s.usage), noUsage());
     if (failure && !last && !signal.aborted) {
       // The next attempt starts from a fresh work folder; nothing refers to this one.
       fs.rmSync(root, { recursive: true, force: true });
@@ -262,11 +340,16 @@ async function attempt(plan: RunPlan, runDir: string, rec: RunRecord, last: bool
   }
 }
 
-/** Runs one plan to the end, with retries after a crash or a timeout. Writes run.json at start and end. */
+/**
+ * Runs one plan to the end, with retries after a crash or a timeout. A rate limit waits and
+ * runs the same attempt again (up to five waits), without using up a retry. Writes run.json
+ * at start and end.
+ */
 export async function executeRun(plan: RunPlan, resultsDir: string, signal: AbortSignal): Promise<RunRecord> {
   const runDir = path.join(resultsDir, "runs", plan.key);
   const rec = newRecord(plan);
   rec.started_at = new Date().toISOString();
+  let retried = 0;
   for (;;) {
     rec.attempts++;
     rec.status = "running";
@@ -274,9 +357,19 @@ export async function executeRun(plan: RunPlan, resultsDir: string, signal: Abor
     fs.rmSync(runDir, { recursive: true, force: true });
     fs.mkdirSync(runDir, { recursive: true });
     writeJson(path.join(runDir, "run.json"), rec);
-    const { retry } = await attempt(plan, runDir, rec, rec.attempts > plan.test.retries, signal);
-    if (retry === null) break;
-    rec.retried.push(retry);
+    const waits = (rec.rate_limited ?? []).filter((w) => w.who === "subject").length;
+    const res = await attempt(plan, runDir, rec, retried >= plan.test.retries, signal, RATE_WAITS_S.length - waits);
+    if (res.rateLimited) {
+      await rateWait(rec, runDir, "subject", res.rateLimited, signal);
+      if (signal.aborted) {
+        rec.status = "cancelled";
+        break;
+      }
+      continue;
+    }
+    if (res.retry === null) break;
+    retried++;
+    rec.retried.push(res.retry);
   }
   rec.finished_at = new Date().toISOString();
   writeJson(path.join(runDir, "run.json"), rec);

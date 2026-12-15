@@ -4,7 +4,7 @@
 import { api } from "../api.js";
 import { divCell, divergingBars, dumbbells, matrix, slope } from "../charts.js";
 import { bmHref, bmName, color, count, esc, html, isNum, num, runHref, shortDate, signed, stampLabel, swatch, tip } from "../format.js";
-import { critDef, critLabel, criterionRows, details, empty, fig, header, indexReport, progress, rubricDefs, statline } from "../parts.js";
+import { critDef, critLabel, criterionRows, details, empty, fig, header, indexReport, judgeFailedMark, progress, rubricDefs, statline } from "../parts.js";
 import { defLabel, defTh } from "../glossary.js";
 import { t, tf } from "../theme.js";
 import { base, inHref } from "../project.js";
@@ -30,7 +30,7 @@ function picker(main, ctx, rows, refs) {
     ctx.patch(html`${header({ kicker: t("cmp.kicker", "Compare"), title: t("cmp.pickTitle", "Pick the runs to compare"), meta: "two to four experiment runs · subjects join on their label, benchmarks on their id · deltas read the newest run minus the one before it", takeaway: n >= 2 ? html`<b>${count(n, "run")}</b> chosen.` : html`Choose <b>${2 - n}</b> more.` })}
 ${rows.length ? html`<table class="bt picker" style="margin-top:22px"><thead><tr><th></th><th>Run</th><th>Started</th><th>Matrix</th>${defTh("meanScore", "Mean", "num")}<th>Subjects</th><th>Status</th></tr></thead><tbody>${rows.map((r) => {
       const p = progress(r.counts);
-      return html`<tr><td><input type="checkbox" data-ref="${r.ref}"${chosen.has(r.ref) ? " checked" : ""}${!chosen.has(r.ref) && n >= 4 ? " disabled" : ""}></td><td class="nowrap"><b>${r.experiment}</b><span class="small"> /${r.timestamp}</span></td><td class="small">${stampLabel(r.timestamp)}</td><td class="small">${r.benchmarks} bm × ${r.subjects.length} subj × ${r.repeats}</td><td class="num">${num(r.mean)}</td><td class="small">${r.subjects.map((s, i) => html`${i ? " · " : ""}${s.label}`)}</td><td class="small">${r.status === "running" ? html`<span class="live"></span>live ${p.finished}/${p.total}` : r.status}</td></tr>`;
+      return html`<tr><td><input type="checkbox" data-ref="${r.ref}"${chosen.has(r.ref) ? " checked" : ""}${!chosen.has(r.ref) && n >= 4 ? " disabled" : ""}></td><td class="nowrap"><b>${r.experiment}</b><span class="small"> /${r.timestamp}</span></td><td class="small">${stampLabel(r.timestamp)}</td><td class="small">${r.benchmarks} bm × ${r.subjects.length} subj × ${r.repeats}</td><td class="num">${num(r.mean)}</td><td class="small">${r.subjects.map((s, i) => html`${i ? " · " : ""}${s.label}`)}</td><td class="small">${r.status === "running" ? html`<span class="live"></span>live ${p.finished}/${p.total}` : r.status}${r.counts?.judge_failed ? html` · <span class="warnc">${r.counts.judge_failed} ${t("status.judge_failed", "judge failed")}</span>` : ""}</td></tr>`;
     })}</tbody></table>
 <div class="savebar"><span class="small">${n > 4 ? "Four runs at most." : ""}</span><button class="btn" id="go"${n < 2 || n > 4 ? " disabled" : ""}>Compare ${n || ""} run${n === 1 ? "" : "s"}</button></div>`
       : empty(html`No experiment runs yet. <a href="${base()}/run">Run one →</a>`)}`);
@@ -67,7 +67,7 @@ function page(reports) {
   const L = n - 1;
   const B = n - 2;
   const last = reports[L];
-  const base = reports[B];
+  const baseRep = reports[B];
 
   const labels = [];
   for (const r of reports) for (const s of r.subjects) if (!labels.includes(s.label)) labels.push(s.label);
@@ -156,10 +156,10 @@ function page(reports) {
 
   // Fig 4 — criterion Δ matrix (judge score points, 0–100).
   const critL = last.criteria ?? [];
-  const critB = base.criteria ?? [];
+  const critB = baseRep.criteria ?? [];
   const critRowsAll = criterionRows([...critL, ...critB]);
   const cc = (list, id, l) => list.find((c) => c.criterion === id && c.subject === l && isNum(c.mean)) ?? null;
-  const defs = rubricDefs(last.rubrics, base.rubrics);
+  const defs = rubricDefs(last.rubrics, baseRep.rubrics);
   const pts = (m) => ((m - 1) / 4) * 100;
   const dvals = [];
   for (const r of critRowsAll) for (const l of labels) {
@@ -221,7 +221,9 @@ function page(reports) {
     if (!inB && !inL) return html`<td class="num muted">—</td>`;
     if (!inB) return html`<td class="num small">new${isNum(b) ? html` · ${Math.round(b)}` : ""}</td>`;
     if (!inL) return html`<td class="num small">not in ${tags[L]}</td>`;
-    return html`<td class="num small">${isNum(a) ? Math.round(a) : "✗"}→${isNum(b) ? Math.round(b) : "✗"}</td>`;
+    // A cell whose runs lost every judge has no score: its marker in the score's place, not a failure cross.
+    const side = (i, v) => (isNum(v) ? Math.round(v) : ix[i].runs(bm, l).some((r) => r.status === "judge_failed") ? judgeFailedMark() : "✗");
+    return html`<td class="num small">${side(B, a)}→${side(L, b)}</td>`;
   })}</tr>`)}</tbody></table></div>`;
 
   const nWord = { 2: "two", 3: "three", 4: "four" }[n];

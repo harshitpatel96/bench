@@ -29,7 +29,7 @@ function run(benchmark: string, subject: string, repeat: number, judges: JudgeRe
   return {
     run: { key, benchmark, subject, repeat, status: "done", error: null, score: 80, checks_score: 100, judge_score: 60, judge_spread: null, duration_ms: 1000, cost_usd: 0.5, criteria },
     rec: {
-      key, benchmark, subject, repeat, judges, input_tokens: 10, output_tokens: 20, finished_at: "2026-12-11T00:10:00.000Z",
+      key, benchmark, subject, repeat, status: "done", steps: [], judges, input_tokens: 10, output_tokens: 20, finished_at: "2026-12-11T00:10:00.000Z",
       subject_info: { label: subject, harness: "omp", model: "m", agent: null, thinking: null, args: [], command: null, env: { SECRET: "v" } },
     } as unknown as RunRecord,
   };

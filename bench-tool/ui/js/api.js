@@ -55,4 +55,26 @@ export const api = {
   save: (path, text, create = false) => call("PUT", `${apiBase()}/experiments/file`, { path, text, ...(create ? { create: true } : {}) }),
   launch: (body) => call("POST", `${apiBase()}/launch`, body),
   cancel: (ref) => call("POST", `${apiBase()}/launch/cancel`, { ref }),
+  // Logs, retention, and the pre-flight model check (docs/design/logs-usage.md).
+  /** The Experiment page rows of one experiment: its experiment runs by date, with logs size and retention. */
+  experimentRuns: (name) => call("GET", `${apiBase()}/experiments/${q(name)}/runs`),
+  /** Logs of one experiment run: { logs_bytes, retention_days, logs_until, logs_deleted, runs: { key: { bytes, until, deleted } } }. */
+  runLogs: (ref) => call("GET", `${apiBase()}/results/${parts(ref)}/logs`),
+  /** Deletes whole experiment runs (their folders). */
+  deleteResults: (refs) => call("POST", `${apiBase()}/results/delete`, { refs }),
+  /** body: { refs } or { ref, keys } → deletes logs; scores stay. */
+  deleteLogs: (body) => call("POST", `${apiBase()}/logs/delete`, body),
+  /** body as validate → { results: { harness, model, ok, message, cached }[], problems, errors }. */
+  probe: (body) => call("POST", `${apiBase()}/experiments/probe`, body),
+  projectSettings: () => call("GET", `${apiBase()}/settings`),
+  /** body: { retention_days: N | null } or { reset: true }. */
+  saveProjectSettings: (body) => call("POST", `${apiBase()}/settings`, body),
+  settings: () => call("GET", "/api/settings"),
+  saveSettings: (body) => call("POST", "/api/settings", body),
+  /** The cleanup dry run across every listed project. */
+  logsPreview: () => call("GET", "/api/logs/preview"),
+  logsClean: () => call("POST", "/api/logs/clean", {}),
+  // The run log (Log tab of the run page).
+  /** One run's events after a byte offset: { events, offset, done, logs_deleted? }; `judge` reads that judge's lane. */
+  log: (ref, key, { after = 0, judge } = {}) => call("GET", `${apiBase()}/results/${parts(ref)}/runs/${parts(key)}/log?after=${after}${judge ? `&judge=${q(judge)}` : ""}`),
 };

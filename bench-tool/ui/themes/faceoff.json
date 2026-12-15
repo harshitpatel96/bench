@@ -27,7 +27,7 @@
     "word.regressions": "giveaways",
     "word.judge": "ref",
     "word.judges": "refs",
-    "word.Judge": "Ref",
+    "log.judge": "Ref",
     "status.failed": "penalty",
     "status.timeout": "delay of game",
     "status.live": "live",
@@ -36,7 +36,7 @@
     "stat.failures": "Penalties",
     "stat.spread": "Judge split",
     "stat.wall": "Game time",
-    "stat.panel": "Refs",
+    "run.tab.judges": "Refs",
     "stat.runs30": "Games · 30 d",
     "stat.agentRuns30": "Face-offs taken",
     "stat.spend30": "Purse · 30 d",
@@ -78,6 +78,6 @@
     "run.fig1": "How the score is built",
     "run.fig2": "The refs, criterion by criterion",
     "run.fig4": "What the refs wrote",
-    "run.work": "The tape"
+    "run.tab.log": "Tape"
   }
 }

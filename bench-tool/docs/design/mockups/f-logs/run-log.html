@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bench — coding/hard/order-pricing-refactor · amazon-ergo · r2</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+::root{color-scheme:light}
+body{font:15.5px/1.55 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;
+ background:#f8f5ef;color:#1b1812;font-variant-numeric:oldstyle-nums}
+a{color:#a03123;text-decoration:none}a:hover{text-decoration:underline}
+a.bm{color:inherit;border-bottom:1px dotted #a89f8d}
+a.bm:hover{color:#a03123;border-bottom:1px solid #a03123;text-decoration:none}
+[data-tip]{cursor:pointer}
+.tip{position:fixed;z-index:99;display:none;background:#fffdf7;border:1px solid #1b1812;
+ box-shadow:5px 5px 0 rgba(27,24,18,.12);padding:8px 12px;max-width:340px;pointer-events:none;
+ font:12.5px/1.5 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#1b1812;border-radius:2px}
+.tip b{font-weight:700}
+.sheet{max-width:1320px;margin:0 auto;padding:26px 46px 70px}
+.masthead{display:flex;align-items:baseline;gap:16px;border-bottom:3px double #1b1812;padding-bottom:9px}
+.masthead .t{font-size:23px;font-weight:700}
+.masthead .t i{font-style:normal;color:#a03123}
+.masthead .sub{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#6f6758}
+.masthead .root{margin-left:16px;font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase}
+.masthead .root a{color:#1b1812;font-weight:700}
+.masthead .root .arrow{color:#8c8371;margin:0 6px}
+.masthead .projpick{margin-left:8px}
+.masthead .projpick select{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;background:#fffdf7;border:1px solid #d9d2c2;padding:2px 6px;border-radius:2px}
+.masthead nav{margin-left:auto;display:flex;gap:22px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;
+ text-transform:uppercase;letter-spacing:.12em}
+.masthead nav a{color:#6f6758}.masthead nav a.active{color:#1b1812;border-bottom:2px solid #a03123;padding-bottom:2px}
+.kicker{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;
+ color:#a03123;margin:26px 0 6px;font-weight:700}
+h1{font-size:24px;line-height:1.12;font-weight:700;letter-spacing:-.01em}
+h1 a.h1l{color:inherit;border-bottom:3px solid #a03123}
+.meta{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;color:#6f6758;margin-top:7px}
+.meta b{color:#1b1812;font-weight:600}
+.statline{display:flex;gap:32px;flex-wrap:wrap;border-top:2px solid #1b1812;border-bottom:1px solid #1b1812;
+ padding:14px 2px;margin:22px 0 20px}
+.statline .s .k{font:10.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.13em;
+ text-transform:uppercase;color:#6f6758;display:block;margin-bottom:1px}
+.statline .s .v{font-size:22px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.statline .s .v small{font-size:12.5px;color:#6f6758;font-weight:400}
+.statline .s .v .crim{color:#a03123}
+.errban{background:#f5e8e3;border:1px solid #a03123;padding:10px 14px;margin:0 0 16px;border-radius:2px;font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif}
+.errban b{color:#a03123}
+.errban .step{color:#6f6758}
+.log-wrap{display:flex;gap:20px}
+.log-main{flex:1;min-width:0}
+.minimap{width:180px;position:sticky;top:20px;max-height:calc(100vh - 40px);overflow-y:auto}
+.minimap .mm-title{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#6f6758;margin-bottom:8px;font-weight:700}
+.minimap .mm-item{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;padding:4px 8px;margin:2px 0;border-radius:2px;cursor:pointer;color:#6f6758}
+.minimap .mm-item:hover{background:#f0ebdf}
+.minimap .mm-item.err{color:#a03123}
+.minimap .mm-item .n{font-weight:700;margin-right:6px}
+.timeline{border-top:1px solid #1b1812;padding-top:12px}
+.step{margin-bottom:24px}
+.step-title{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;
+ color:#a03123;font-weight:700;margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid #e8e1d1}
+.turn{border-bottom:1px solid #e8e1d1;padding:10px 0}
+.turn:last-child{border-bottom:none}
+.turn-hdr{display:flex;gap:12px;align-items:baseline;margin-bottom:6px}
+.turn-hdr .tnum{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;color:#8c8371;min-width:32px}
+.turn-hdr .who{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;font-weight:700}
+.turn-hdr .who.prompt{color:#6f6758}.turn-hdr .who.agent{color:#27456b}.turn-hdr .who.tool{color:#1f6f50}.turn-hdr .who.judge{color:#6d3f6b}
+.turn-hdr .meta{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#8c8371;margin:0}
+.turn-hdr .meta b{color:#6f6758;font-weight:600}
+.turn-body{margin-left:44px}
+.msg{white-space:pre-wrap;line-height:1.5}
+.thinking{background:#f0ebdf;padding:8px 12px;border-radius:2px;margin:4px 0;font:13px 'Iowan Old Style',Georgia,serif;color:#6f6758;font-style:italic}
+.thinking summary{cursor:pointer;font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#6f6758;font-style:normal;font-weight:700}
+.thinking[open] summary{margin-bottom:6px}
+.toolcall{background:#fffdf7;border:1px solid #e0d9c6;padding:8px 12px;border-radius:2px;margin:6px 0}
+.toolcall .tc-hdr{display:flex;gap:8px;align-items:baseline;cursor:pointer}
+.toolcall .tc-hdr .name{font:13px 'SF Mono',Menlo,Consolas,monospace;color:#1f6f50;font-weight:600}
+.toolcall .tc-hdr .args{font:12px 'SF Mono',Menlo,Consolas,monospace;color:#6f6758;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toolcall .tc-hdr .exp{font:11px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#8c8371;margin-left:auto}
+.toolcall .tc-body{margin-top:8px;display:none}
+.toolcall.open .tc-body{display:block}
+.toolcall .tc-body pre{font:11px 'SF Mono',Menlo,Consolas,monospace;background:#f0ebdf;padding:8px 10px;border-radius:2px;overflow-x:auto;white-space:pre-wrap;word-break:break-all;max-height:200px}
+.toolcall .tc-result{margin-top:6px;padding:6px 10px;background:#e6efe2;border-radius:2px;font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif}
+.toolcall .tc-result.err{background:#f5e8e3;color:#a03123}
+.toolcall .tc-result .exit{font-weight:700}
+.tabs{display:flex;border-bottom:2px solid #1b1812;margin:20px 0 0}
+.tabs button{font:12px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.11em;text-transform:uppercase;
+ background:none;border:none;padding:9px 20px;color:#6f6758;cursor:pointer;font-weight:700}
+.tabs button.active{background:#1b1812;color:#f8f5ef}
+.tabpane{display:none}.tabpane.active{display:block}
+.pos{color:#1f6f50}.neg{color:#a03123}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+.checks-only{font:9px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:.05em;text-transform:uppercase;background:#f0ebdf;color:#6f6758;padding:1px 4px;border-radius:2px;vertical-align:1px;margin-left:4px}
+</style></head><body><div class="sheet">
+<div class="masthead"><a class="t" href="/">bench<i>.</i></a><span class="sub">the experiment record</span><span class="root"><a href="/">benchmarks</a><span class="arrow">‣</span></span><label class="projpick"><select><option>benchmarks</option><option>my-service-evals</option></select></label><nav><a href="/">Projects</a><a class="active" href="/">Experiments</a><a href="/compare">Compare</a><a href="/run">Run</a><a href="settings.html">Settings</a></nav></div>
+
+<div class="kicker">Run</div>
+<h1><a href="#" class="bm">coding/hard/order-pricing-refactor</a> × <span class="sw" style="background:#bc5210"></span>amazon-ergo × r2</h1>
+<div class="meta"><span class="neg">failed</span> · <a href="experiment-run.html">ergo-vs-gpt-sol 14 Dec</a> · score <b>80</b> <span class="checks-only">checks only</span></div>
+
+<div class="errban">
+<b>Run failed:</b> step 1 (agent) exited with code 1<br>
+<span class="step">Last error: Kiro HTTP 429 ThrottlingException, repeated 54× after 10 auto-retries</span>
+</div>
+
+<div class="statline">
+ <span class="s"><span class="k" data-tip="Time from run start to finish (including retries)">Wall time</span><span class="v">5m 34s</span></span>
+ <span class="s"><span class="k" data-tip="Number of agent turns">Turns</span><span class="v">8</span></span>
+ <span class="s"><span class="k" data-tip="Number of tool calls">Tool calls</span><span class="v">9</span></span>
+ <span class="s"><span class="k" data-tip="Kiro reports credits, not tokens">Tokens</span><span class="v">—</span></span>
+ <span class="s"><span class="k" data-tip="Total credits consumed">Credits</span><span class="v">3.36</span></span>
+ <span class="s"><span class="k" data-tip="Total cost in USD">Cost</span><span class="v">$0</span></span>
+</div>
+
+<div class="tabs">
+<button class="active" data-tab="log">Log</button>
+<button data-tab="diff">Diff</button>
+<button data-tab="prompt">Prompt</button>
+<button data-tab="checks">Checks</button>
+<button data-tab="judges">Judges</button>
+</div>
+
+<div class="tabpane active" id="tab-log">
+<div class="log-wrap">
+<div class="minimap">
+<div class="mm-title">Jump to</div>
+<div class="mm-item" data-goto="turn1"><span class="n">1</span> Prompt<span class="t" style="float:right">0:00</span></div>
+<div class="mm-item" data-goto="turn2"><span class="n">2</span> read, glob<span class="t" style="float:right">0:02</span></div>
+<div class="mm-item" data-goto="turn3"><span class="n">3</span> read, glob<span class="t" style="float:right">0:08</span></div>
+<div class="mm-item" data-goto="turn4"><span class="n">4</span> write<span class="t" style="float:right">0:45</span></div>
+<div class="mm-item" data-goto="turn5"><span class="n">5</span> write<span class="t" style="float:right">1:12</span></div>
+<div class="mm-item" data-goto="turn6"><span class="n">6</span> edit<span class="t" style="float:right">1:34</span></div>
+<div class="mm-item err" data-goto="turn7"><span class="n">7</span> Error (429)<span class="t" style="float:right">2:00</span></div>
+<div class="mm-item err" data-goto="turn8"><span class="n">8</span> Retries failed<span class="t" style="float:right">5:34</span></div>
+<div class="mm-item" data-goto="judge1" style="margin-top:12px;border-top:1px solid #e8e1d1;padding-top:10px"><span class="n">J1</span> judge-1<span class="t" style="float:right">5:36</span></div>
+</div>
+<div class="log-main">
+<div class="timeline">
+<div class="step">
+<div class="step-title">Step 1 — Agent (amazon-ergo)</div>
+
+<div class="turn" id="turn1">
+<div class="turn-hdr">
+<span class="tnum">#1</span>
+<span class="who prompt">prompt</span>
+<span class="meta"><b>0:00</b> · 0 credits</span>
+</div>
+<div class="turn-body">
+<div class="msg">Please refactor `pricing/calculate.ts` for readability, then add a new promotion: "buy 3 books, the cheapest is free".
+
+The current code works (tests pass) but is hard to follow - nested conditions, duplicated logic, and no comments. After refactoring, implement the promotion so it integrates cleanly.</div>
+</div>
+</div>
+
+<div class="turn" id="turn2">
+<div class="turn-hdr">
+<span class="tnum">#2</span>
+<span class="who agent">agent</span>
+<span class="meta"><b>0:02</b> · 0.81 credits</span>
+</div>
+<div class="turn-body">
+<details class="thinking"><summary>thinking (collapsed)</summary>
+Planning to explore the repository structure and read the relevant files.
+</details>
+<div class="toolcall">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">read</span>
+<span class="args">{path: "pricing/calculate.ts"}</span>
+<span class="exp">▶ expand</span>
+</div>
+<div class="tc-body">
+<div class="tc-result"><span class="exit pos">ok</span> · 3.0k chars · 12ms</div>
+</div>
+</div>
+<div class="toolcall">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">glob</span>
+<span class="args">{pattern: "**/*"}</span>
+<span class="exp">▶ expand</span>
+</div>
+<div class="tc-body">
+<div class="tc-result"><span class="exit pos">ok</span> · 59 chars · 8ms</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="turn" id="turn3">
+<div class="turn-hdr">
+<span class="tnum">#3</span>
+<span class="who agent">agent</span>
+<span class="meta"><b>0:08</b> · 0.07 credits</span>
+</div>
+<div class="turn-body">
+<details class="thinking"><summary>thinking (collapsed)</summary>
+Planning to read the types and tests.
+</details>
+<div class="toolcall">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">read</span>
+<span class="args">{path: "pricing/types.ts"}</span>
+<span class="exp">▶ expand</span>
+</div>
+<div class="tc-body">
+<div class="tc-result"><span class="exit pos">ok</span> · 344 chars · 6ms</div>
+</div>
+</div>
+<div class="toolcall">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">read</span>
+<span class="args">{path: "tests/calculate.test.ts"}</span>
+<span class="exp">▶ expand</span>
+</div>
+<div class="tc-body">
+<div class="tc-result"><span class="exit pos">ok</span> · 3.2k chars · 9ms</div>
+</div>
+</div>
+<div class="toolcall">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">glob</span>
+<span class="args">{pattern: "*.json"}</span>
+<span class="exp">▶ expand</span>
+</div>
+<div class="tc-body">
+<div class="tc-result"><span class="exit pos">ok</span> · 31 chars · 5ms</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="turn" id="turn4">
+<div class="turn-hdr">
+<span class="tnum">#4</span>
+<span class="who agent">agent</span>
+<span class="meta"><b>0:45</b> · 0.47 credits</span>
+</div>
+<div class="turn-body">
+<details class="thinking" open><summary>thinking</summary>
+**Analyzing the current logic.** … **Planning the refactor.** Plan to refactor book pricing to add a free cheapest book, then test.
+</details>
+<div class="toolcall">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">write</span>
+<span class="args">{path: "pricing/calculate.ts", content: "…"}</span>
+<span class="exp">▶ expand</span>
+</div>
+<div class="tc-body">
+<pre>import type { CartItem, OrderTotal, OrderOptions } from "./types";
+
+const BOOK_PRICE_CAP = 50; // 2-for-50 deal: no book costs more than $50
+const BOOK_DEAL_MIN_BOOKS = 2;
+const FREE_BOOK_MIN_BOOKS = 3; // buy 3 books, cheapest one is free
+…</pre>
+<div class="tc-result"><span class="exit pos">ok</span> · 2.4k chars · 14ms</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="turn" id="turn5">
+<div class="turn-hdr">
+<span class="tnum">#5</span>
+<span class="who agent">agent</span>
+<span class="meta"><b>1:12</b> · 0.18 credits</span>
+</div>
+<div class="turn-body">
+<div class="toolcall">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">write</span>
+<span class="args">{path: "pricing/calculate.ts", content: "…"}</span>
+<span class="exp">▶ expand</span>
+</div>
+<div class="tc-body">
+<div class="tc-result"><span class="exit pos">ok</span> · 2.3k chars · 11ms</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="turn" id="turn6">
+<div class="turn-hdr">
+<span class="tnum">#6</span>
+<span class="who agent">agent</span>
+<span class="meta"><b>1:34</b> · 0.15 credits</span>
+</div>
+<div class="turn-body">
+<div class="toolcall open">
+<div class="tc-hdr" onclick="this.parentElement.classList.toggle('open')">
+<span class="name">edit</span>
+<span class="args">{input: "[tests/calculate.test.ts#29FB] PUT >85: …"}</span>
+<span class="exp">▼ collapse</span>
+</div>
+<div class="tc-body">
+<pre>test("buy 3 books, the cheapest is free", () => {
+  const items: CartItem[] = [
+    { id: "1", name: "Book A", price: 30, category: "book", quantity: 1 },
+    { id: "2", name: "Book B", price: 25, category: "book", quantity: 1 },
+…</pre>
+<div class="tc-result"><span class="exit pos">ok</span> · 2.4k chars · 18ms</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="turn" id="turn7" style="background:#f5e8e3;margin:-10px;padding:10px">
+<div class="turn-hdr">
+<span class="tnum">#7</span>
+<span class="who agent">agent</span>
+<span class="meta neg"><b>error</b> · 1:54</span>
+</div>
+<div class="turn-body">
+<div class="toolcall open">
+<div class="tc-hdr">
+<span class="name">edit</span>
+<span class="args">{path: "pricing/calculate.ts", …}</span>
+</div>
+<div class="tc-body">
+<div class="tc-result err"><span class="exit neg">error</span> · Kiro HTTP 429 ThrottlingException: Too many requests, please wait before trying again.</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="turn" id="turn8" style="background:#f5e8e3;margin:-10px;padding:10px">
+<div class="turn-hdr">
+<span class="tnum">#8</span>
+<span class="who agent">agent</span>
+<span class="meta neg"><b>failed</b> · 5:34</span>
+</div>
+<div class="turn-body">
+<div style="font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#a03123">
+<b>Auto-retry exhausted (10 attempts):</b><br>
+Kiro HTTP 429 ThrottlingException: Too many requests, please wait before trying again.<br>
+<span style="color:#6f6758;font-size:12px">Backoff: 1s → 2s → 4s → 8s → 16s → 32s → …</span>
+</div>
+</div>
+</div>
+
+</div><!-- step -->
+
+<div class="step" style="margin-top:32px">
+<div class="step-title">Judge — judge-1 (claude-fable-5-1)</div>
+
+<div class="turn" id="judge1" style="background:#f0ebdf">
+<div class="turn-hdr">
+<span class="tnum">J1</span>
+<span class="who judge">judge-1</span>
+<span class="meta neg"><b>failed</b> · 1.6s · $0</span>
+</div>
+<div class="turn-body">
+<div style="font:13px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#a03123">
+<b>Judge failed:</b> the judge gave no JSON with a criteria list (judge exit code 1)
+</div>
+</div>
+</div>
+</div>
+
+</div><!-- timeline -->
+</div><!-- log-main -->
+</div><!-- log-wrap -->
+</div><!-- tab-log -->
+
+<div class="tabpane" id="tab-diff">
+<pre style="font:12px 'SF Mono',Menlo,Consolas,monospace;background:#f0ebdf;padding:16px;border-radius:2px;overflow-x:auto">diff --git a/pricing/calculate.ts b/pricing/calculate.ts
+--- a/pricing/calculate.ts
++++ b/pricing/calculate.ts
+@@ -1,5 +1,12 @@
++const BOOK_PRICE_CAP = 50;
++const BOOK_DEAL_MIN_BOOKS = 2;
++const FREE_BOOK_MIN_BOOKS = 3;
+ …</pre>
+</div>
+
+<div class="tabpane" id="tab-prompt">
+<pre style="font:14px 'Iowan Old Style',Georgia,serif;white-space:pre-wrap">Please refactor `pricing/calculate.ts` for readability, then add a new promotion: "buy 3 books, the cheapest is free".
+
+The current code works (tests pass) but is hard to follow - nested conditions, duplicated logic, and no comments. After refactoring, implement the promotion so it integrates cleanly.</pre>
+</div>
+
+<div class="tabpane" id="tab-checks">
+<table class="bt" style="margin-top:0">
+<thead><tr><th>Check</th><th>Status</th><th class="num">Exit</th><th class="num">Time</th></tr></thead>
+<tbody>
+<tr><td>Original fixture tests pass</td><td class="neg">failed</td><td class="num">1</td><td class="num">12ms</td></tr>
+<tr><td>Hidden pricing tests</td><td class="pos">passed</td><td class="num">0</td><td class="num">10ms</td></tr>
+<tr><td>No files changed outside pricing/ and tests/</td><td class="pos">passed</td><td class="num">0</td><td class="num">5ms</td></tr>
+</tbody></table>
+</div>
+
+<div class="tabpane" id="tab-judges">
+<table class="bt" style="margin-top:0">
+<thead><tr><th>Judge</th><th>Status</th><th class="num">Score</th><th class="num">Time</th><th class="num">Cost</th><th>Error</th></tr></thead>
+<tbody>
+<tr>
+<td><span class="sw" style="background:#6d3f6b"></span>judge-1 <span class="small">(claude-fable-5-1)</span></td>
+<td class="neg">failed</td>
+<td class="num">—</td>
+<td class="num">1.6s</td>
+<td class="num">$0</td>
+<td class="small neg">judge gave no JSON with criteria list (exit 1)</td>
+</tr>
+</tbody></table>
+</div>
+
+</div><!-- sheet -->
+
+<script>
+// Tooltip
+(function(){
+ var tip=document.createElement('div');tip.className='tip';document.body.appendChild(tip);
+ document.addEventListener('mouseover',function(e){
+  var el=e.target.closest&&e.target.closest('[data-tip]');
+  if(el){tip.innerHTML=el.getAttribute('data-tip');tip.style.display='block';}
+  else tip.style.display='none';
+ });
+ document.addEventListener('mousemove',function(e){
+  if(tip.style.display==='block'){
+   var x=e.clientX+14,y=e.clientY+14;
+   if(x+tip.offsetWidth>window.innerWidth-20)x=e.clientX-tip.offsetWidth-14;
+   if(y+tip.offsetHeight>window.innerHeight-20)y=e.clientY-tip.offsetHeight-14;
+   tip.style.left=x+'px';tip.style.top=y+'px';
+  }
+ });
+})();
+// Tabs
+document.querySelectorAll('.tabs button').forEach(function(btn){
+ btn.addEventListener('click',function(){
+  document.querySelectorAll('.tabs button').forEach(function(b){b.classList.remove('active');});
+  document.querySelectorAll('.tabpane').forEach(function(p){p.classList.remove('active');});
+  btn.classList.add('active');
+  document.getElementById('tab-'+btn.dataset.tab).classList.add('active');
+ });
+});
+// Minimap jump
+document.querySelectorAll('.minimap .mm-item').forEach(function(item){
+ item.addEventListener('click',function(){
+  var el=document.getElementById(item.dataset.goto);
+  if(el)el.scrollIntoView({behavior:'smooth',block:'start'});
+ });
+});
+</script></body></html>

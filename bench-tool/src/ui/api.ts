@@ -14,6 +14,19 @@ import { type ResultEntry, type Summary, fillDescriptions, listResults, loadSumm
 import { type FromMode, type RetryPlan, type Snapshot, editableText, planRetry, readSnapshot, retryCounts, retryProblems } from "../retry";
 import { experimentsRoot, isArea, readRootConfig, repoRoot, rootConfig, runsRoot, withRoot } from "../root";
 import { type Benchmark, type Experiment, HARNESSES, type Harness, type Selectors } from "../types";
+import { cleanLogs, cleanPlan } from "../logs";
+import {
+  allProjectsClean,
+  deleteLogsEndpoint,
+  deleteResults,
+  experimentRunLogs,
+  experimentRuns,
+  globalSettings,
+  projectSettings,
+  runLog,
+  saveGlobalSettings,
+  saveProjectSettings,
+} from "./logs-api";
 import { firstSentence, readmeSections, splitReadme } from "./markdown";
 import {
   benchmarkCriteria,
@@ -67,7 +80,7 @@ export function realInside(root: string, p: string): string {
 }
 
 /** One decoded path segment: no separators, no `.` or `..`. */
-function segment(raw: string): string {
+export function segment(raw: string): string {
   let s: string;
   try {
     s = decodeURIComponent(raw);
@@ -78,7 +91,7 @@ function segment(raw: string): string {
   return s;
 }
 
-async function body(req: Request): Promise<Obj> {
+export async function body(req: Request): Promise<Obj> {
   let v: unknown;
   try {
     v = await req.json();
@@ -202,7 +215,7 @@ function run(exp: string, ts: string, rawKey: string) {
   const rec = readRecord(entry.dir, key);
   if (!rec) throw new HttpError(404, `${key} has not started`);
   const runDir = realInside(entry.dir, path.join(entry.dir, "runs", key));
-  return runDetail(entry.summary, rec, loadResolvedTests(entry.dir), runFiles(runDir));
+  return { ...runDetail(entry.summary, rec, loadResolvedTests(entry.dir), runFiles(runDir)), logs_deleted: rec.logs_deleted ?? null };
 }
 
 const FILE_CAP = 2 * 1024 * 1024;
@@ -383,18 +396,19 @@ interface Checked {
 /**
  * Everything `bench check` and `bench run` would refuse or warn about, from the same
  * validateExperiment: the file, the catalog, the harnesses' models and agents, the selection,
- * and the environment for the selected runs; with `probe`, also the Docker model probes. Each
+ * and the environment for the selected runs; with `probe`, also the Docker model probes, and
+ * with `models`, the pre-flight model check (only once nothing else is wrong). Each
  * problem has the line of its path; a test's value that comes from `defaults` has the line of
  * the default.
  */
-async function check(text: string, file: string, inputs: RunInputs, probe: boolean): Promise<Checked> {
+async function check(text: string, file: string, inputs: RunInputs, probe: boolean, models = false): Promise<Checked> {
   let doc: unknown = null;
   try {
     doc = Bun.YAML.parse(text);
   } catch {
     // validateExperiment reports it.
   }
-  const v = await validateExperiment(text, file, catalog(), { selectors: inputs.selectors, includeDisabled: inputs.includeDisabled, probe });
+  const v = await validateExperiment(text, file, catalog(), { selectors: inputs.selectors, includeDisabled: inputs.includeDisabled, probe, models });
   const from = inputs.from;
   const retry = from?.mode === "retry" && v.experiment ? planRetry(from.dir, from.summary, v.selected, catalog()) : null;
   if (from?.mode === "retry" && v.experiment) retryProblems(from.summary, v.experiment.name, retry, isBenchRun, v.problems);
@@ -442,6 +456,14 @@ async function validate(b: Obj) {
       : null,
     estimate: exp ? estimateRuns(costed.map((p) => ({ benchmark: p.benchmark.id, subject: p.subject.label })), inputs.parallel ?? exp.parallel, pastRuns(listResults())) : null,
   };
+}
+
+/** The pre-flight model check ("Check models") for a validate body: one tiny call per model. */
+async function probe(b: Obj) {
+  if (typeof b.text !== "string") throw new HttpError(400, "text must be a string");
+  const inputs = runInputs(b);
+  const c = await check(b.text, textFile(inputs.from), inputs, false, true);
+  return { results: c.v.models, problems: c.problems, errors: c.errors, warnings: c.warnings };
 }
 
 /** The experiment run's snapshot as an experiment document to edit, with its selection and its source file. */
@@ -600,7 +622,8 @@ async function launch(b: Obj) {
     shown = "the edited experiment";
   }
   const revision = revisionOf(text, inputs);
-  const c = await check(text, parsed, inputs, true);
+  // The model check costs a model call per model: only for a launch that could start.
+  const c = await check(text, parsed, inputs, true, b.revision === revision);
   const gate = { revision, problems: c.problems, errors: c.errors, warnings: c.warnings };
   if (typeof b.revision !== "string" || !b.revision) throw new HttpError(409, "revision is required: validate the same text with the same selectors, options, and from first", { ...gate, stale: true });
   if (b.revision !== revision) throw new HttpError(409, `${shown} or the run options changed since that validation; validate again`, { ...gate, stale: true });
@@ -632,6 +655,8 @@ async function launch(b: Obj) {
   for (const [k, list] of Object.entries(inputs.selectors)) for (const v of list) args.push(`--${k}=${v}`);
   if (inputs.parallel !== null) args.push(`--parallel=${inputs.parallel}`);
   if (inputs.includeDisabled) args.push("--include-disabled");
+  // Checked just now, above.
+  args.push("--no-preflight");
 
   const since = timestamp(new Date(Date.now() - 2000));
   const log = path.join(parent, `.launch-${id}.log`);
@@ -808,6 +833,10 @@ const GLOBAL_ROUTES: Route[] = [
   }],
   ["POST", /^\/api\/projects\/add$/, async (r) => addProjectEndpoint(await body(r))],
   ["POST", /^\/api\/projects\/remove$/, async (r) => removeProjectEndpoint(await body(r))],
+  ["GET", /^\/api\/settings$/, () => globalSettings()],
+  ["POST", /^\/api\/settings$/, async (r) => saveGlobalSettings(await body(r))],
+  ["GET", /^\/api\/logs\/preview$/, () => allProjectsClean(true)],
+  ["POST", /^\/api\/logs\/clean$/, () => allProjectsClean(false)],
 ];
 
 /** The endpoints of one project, served under /api/p/<id>/ for that project's root; patterns are without the prefix. */
@@ -815,6 +844,9 @@ const PROJECT_ROUTES: Route[] = [
   ["GET", /^\/api\/root$/, () => root()],
   ["GET", /^\/api\/results$/, () => results()],
   ["GET", /^\/api\/results\/([^/]+)\/([^/]+)$/, (_r, _u, [e, t]) => report(e, t)],
+  // Before the run route, whose key pattern would take `/log` too.
+  ["GET", /^\/api\/results\/([^/]+)\/([^/]+)\/runs\/(.+)\/log$/, (_r, u, [e, t, k]) => runLog(e, t, k, u)],
+  ["GET", /^\/api\/results\/([^/]+)\/([^/]+)\/logs$/, (_r, _u, [e, t]) => experimentRunLogs(e, t)],
   ["GET", /^\/api\/results\/([^/]+)\/([^/]+)\/runs\/(.+)$/, (_r, _u, [e, t, k]) => run(e, t, k)],
   ["GET", /^\/api\/results\/([^/]+)\/([^/]+)\/file$/, (_r, u, [e, t]) => runFile(e, t, u)],
   ["GET", /^\/api\/results\/([^/]+)\/([^/]+)\/editable$/, (_r, _u, [e, t]) => editable(segment(e), segment(t))],
@@ -828,9 +860,17 @@ const PROJECT_ROUTES: Route[] = [
   ["GET", /^\/api\/experiments\/file$/, (_r, u) => readExperiment(u.searchParams.get("path"))],
   ["PUT", /^\/api\/experiments\/file$/, async (r) => saveExperiment(await body(r))],
   ["POST", /^\/api\/experiments\/validate$/, async (r) => validate(await body(r))],
+  ["POST", /^\/api\/experiments\/probe$/, async (r) => probe(await body(r))],
   ["POST", /^\/api\/experiments\/render$/, async (r) => render(await body(r))],
   ["POST", /^\/api\/launch$/, async (r) => launch(await body(r))],
   ["POST", /^\/api\/launch\/cancel$/, async (r) => cancel(await body(r))],
+  ["GET", /^\/api\/experiments\/([^/]+)\/runs$/, (_r, _u, [n]) => experimentRuns(n)],
+  ["POST", /^\/api\/results\/delete$/, async (r) => deleteResults(await body(r))],
+  ["POST", /^\/api\/logs\/delete$/, async (r) => deleteLogsEndpoint(await body(r))],
+  ["GET", /^\/api\/logs\/preview$/, () => cleanPlan()],
+  ["POST", /^\/api\/logs\/clean$/, () => cleanLogs()],
+  ["GET", /^\/api\/settings$/, () => projectSettings()],
+  ["POST", /^\/api\/settings$/, async (r) => saveProjectSettings(await body(r))],
 ];
 
 async function dispatch(routes: Route[], req: Request, url: URL, pathname: string, shown = pathname): Promise<Response> {
