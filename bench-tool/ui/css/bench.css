@@ -502,8 +502,8 @@ svg .c-spark{stroke:var(--muted);fill:none}svg .c-sparkdot{fill:var(--muted)}
 .setpage p{max-width:680px}
 .setrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0}
 .setrow .k{font:10.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-.setrow input#days{font:18px var(--font-display);width:110px;padding:5px 10px;background:var(--card);color:var(--ink);border:1px solid var(--rule);border-radius:var(--radius)}
-.setrow input#days:disabled{opacity:.45}
+.setrow input#days,.setrow input#share{font:18px var(--font-display);width:110px;padding:5px 10px;background:var(--card);color:var(--ink);border:1px solid var(--rule);border-radius:var(--radius)}
+.setrow input#days:disabled,.setrow input#share:disabled{opacity:.45}
 .setrow.radio{cursor:pointer}
 .setrow.radio input[type=radio]{accent-color:var(--accent)}
 .whatlogs{background:var(--panel);padding:12px 16px;margin:16px 0;font-size:14px;max-width:860px}
@@ -511,3 +511,67 @@ svg .c-spark{stroke:var(--muted);fill:none}svg .c-sparkdot{fill:var(--muted)}
 .probe{margin-top:12px}
 .probe .btn{width:100%}
 .probe .small div{margin-top:4px;overflow-wrap:anywhere}
+/* ---- Experiments page: the standings (ui/js/standings.js, pages/home.js) ---- */
+.winsw{display:flex;align-items:center;gap:10px;font:12px var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.winsw .mini-toggle{margin-left:0}
+.statline .provm{font:9.5px var(--font-sans);letter-spacing:.1em;text-transform:uppercase;color:var(--warn);margin-left:6px}
+.sttabs{margin-top:26px}
+.tabs .tabnote{margin-left:auto;align-self:center;font:12px var(--font-sans);color:var(--muted)}
+.rank td.rk{color:var(--muted);width:22px}
+.rank td.rk sup{color:var(--warn);font-size:.7em}
+.rank td.wr{white-space:nowrap}
+.rank tr.rrow{cursor:pointer}
+.rank tr.rrow:hover>td,.rank tr.rrow.open>td{background:var(--hover)}
+.rank .caret{color:var(--accent);font-size:.75em}
+.rank tr.unr td{color:var(--faint)}
+.rank tr.unr td.small{white-space:normal}
+.rank tr.panelrow>td{background:var(--panel);padding:12px 14px 16px}
+.wrbar{display:inline-block;position:relative;width:96px;height:10px;background:var(--track);vertical-align:-1px;margin-right:8px}
+.wrbar i{position:absolute;left:0;top:0;bottom:0}
+.wrbar em{position:absolute;left:50%;top:-3px;bottom:-3px;border-left:1px solid var(--ink);opacity:.5}
+.seeall{margin:8px 0 4px}
+.mpanel{font-size:14px}
+.mpanel .ph{font:12.5px var(--font-sans);color:var(--muted);margin-bottom:8px}
+.mpanel .ph b{color:var(--ink);text-transform:uppercase;letter-spacing:.08em;font-size:11px}
+.mpanel .pk{font:700 10.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
+.mpanel .pk .small,.mpanel .pk .mono{font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
+.mpanel table.setp{background:var(--card);width:100%}
+.mpanel table.setp tr.rrow{cursor:pointer}
+.mpanel table.setp tr.rrow:hover td,.mpanel table.setp tr.open td{background:var(--hover)}
+.mpanel .caret{color:var(--accent);font-size:.75em}
+.xshort{list-style:none;padding:0;margin:0}
+.xshort li{padding:2px 0}
+.bgt{border-collapse:separate;border-spacing:6px;margin:0 -6px}
+.bgt th{font:10.5px var(--font-sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);text-align:left;font-weight:600;padding:0 2px}
+.bgt th.ar{white-space:nowrap;padding-right:8px;vertical-align:top;padding-top:6px}
+.bgt td.bgcell{vertical-align:top;min-width:120px}
+.bgc{display:flex;justify-content:space-between;gap:10px;align-items:baseline;padding:4px 8px;margin-bottom:5px;background:var(--card);color:var(--ink);border:1px solid var(--rule-soft);border-radius:var(--radius);font:12px var(--font-sans);text-decoration:none}
+.bgc:hover{text-decoration:none;outline:1px solid var(--ink)}
+.bgc .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.bgc .v{font-weight:700;font-variant-numeric:tabular-nums}
+.bgc.none{background:transparent;border:1px dashed var(--rule);color:var(--faint)}
+.bgc.none .v{font-weight:400;font-size:11px}
+.bgmore{display:inline-block;font:11.5px var(--font-sans);color:var(--muted);border-bottom:1px dotted var(--link-rule);cursor:default}
+.metgrid{margin-top:16px}
+.metgrid .k{font:700 10.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.metgrid .k .small{font-weight:400;letter-spacing:0;text-transform:none}
+.mx td.mxc.self{background:var(--panel)}
+.mx td.mxc.never{color:var(--faint);font-size:11px}
+.fig .stlines{margin:0 0 8px}
+.stempty{border:1px solid var(--rule);background:var(--card);padding:16px 20px;margin:4px 0 10px;font:15px var(--font-sans);color:var(--ink)}
+.stempty .small{margin-top:6px}
+.pin{font:10px var(--font-sans);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);padding:0 5px;margin-left:8px;vertical-align:2px}
+.rlbar .dr{display:inline-flex;align-items:center;gap:5px;font:12.5px var(--font-sans);color:var(--muted)}
+.rlbar .dr input{min-width:0;width:128px}
+.rlbar input[type=search]{min-width:160px;flex:1 1 160px}
+.rltab .meanbar{width:60px}
+.rltab tr.pinned td{background:var(--hover)}
+.ststats .statline{gap:26px;flex-wrap:nowrap;overflow-x:auto}
+.ststats .statline .s .v.nm{font-size:19px}
+.ststats .statline .s .v.nm span{display:inline-block;max-width:180px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+.rltab td{white-space:nowrap}
+.rltab td:nth-child(2),.rltab td:nth-child(3){white-space:normal}
+.rank .bgt td,.rank .bgt th{border:none;padding:0 2px;background:transparent}
+.rank .bgt th.ar{padding:6px 8px 0 0}
+.bgc .v{white-space:nowrap}
+.rank>tbody>tr.rrow>td{white-space:nowrap}

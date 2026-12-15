@@ -53,7 +53,7 @@ describe("bench.yaml", () => {
     const p = new Problems();
     parseRootConfig("name: [a]\nresults: ../out\nexperiments: .hidden\nimage: img:1\ncolour: red\n", "/x", p);
     expect(p.list).toEqual([
-      'top level: unknown key "colour" (known: name, results, experiments, image, logs)',
+      'top level: unknown key "colour" (known: name, results, experiments, image, logs, standings)',
       'results: "../out" must be one folder name inside the root, not a path or a hidden folder',
       'experiments: ".hidden" must be one folder name inside the root, not a path or a hidden folder',
       "name: must be a string",

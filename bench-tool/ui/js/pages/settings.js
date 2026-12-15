@@ -108,19 +108,44 @@ ${WHAT()}
 
 // ---- project ----
 
+const DEFAULT_SHARE = 0.5;
+/** The min share as the percent the box shows. */
+const sharePct = (s) => String(Math.round((s.standings_min_share ?? DEFAULT_SHARE) * 100));
+/** The box's percent: a whole number 1–100, or an error. */
+function parseShare(raw) {
+  const v = raw.trim();
+  if (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > 100) return { error: t("settings.badShare", "The share must be a whole percent from 1 to 100.") };
+  return { share: Number(v) / 100 };
+}
+/** "50% of 10 benchmarks: a model needs 5" — the minimum is never below 2. */
+function shareLine(share, benchmarks) {
+  const n = Math.max(2, Math.ceil(share * (benchmarks ?? 0)));
+  return tf("settings.shareLine", "{p}% of {total}: a model needs {n}", { p: Math.round(share * 100), total: count(benchmarks ?? 0, "benchmark"), n });
+}
+
+/** The standings' minimum to rank: the share of benchmarks a row needs head-to-heads on, with what it means here. */
+function shareSection(s, S) {
+  const v = parseShare(S.share);
+  const dirty = !v.error && v.share !== s.standings_min_share;
+  return html`<div class="sechead">${t("settings.standings", "Standings · minimum to rank")}</div>
+<div class="setrow"><label class="k" for="share">${defLabel("minShare", t("settings.minShare", "Minimum share"))}</label><input id="share" data-set="share" inputmode="numeric" value="${S.share}" spellcheck="false"><span>%</span><button class="btn" data-sact="share-save"${dirty && !S.busy ? "" : " disabled"}>${t("phrase.save", "Save")}</button>${s.standings_min_share_set ? html`<button class="btn ghost" data-sact="share-reset"${S.busy ? " disabled" : ""}>${tf("settings.shareReset", "Reset to {p}%", { p: DEFAULT_SHARE * 100 })}</button>` : ""}</div>
+<p class="small">${v.error ? html`<span class="proof">${v.error}</span>` : html`<b>${shareLine(v.share, s.benchmarks)}</b>`} ${t("settings.shareWhy", "scored head-to-heads on that many benchmarks before it is ranked on the Experiments page; below that it is listed as unranked. The default is 50%.")}</p>
+${S.shareNote ? html`<div class="${S.shareNote.bad ? "errbox" : "okbox"}">${S.shareNote.msg}</div>` : ""}`;
+}
+
 async function projectPage(main, ctx) {
   ctx.title("project settings");
   let [s, root] = await Promise.all([api.projectSettings(), getRoot()]);
   const overridden = () => "retention_days" in s;
-  const S = { mode: overridden() ? "own" : "global", raw: overridden() && isNum(s.retention_days) ? String(s.retention_days) : "", note: null, busy: false };
+  const S = { mode: overridden() ? "own" : "global", raw: overridden() && isNum(s.retention_days) ? String(s.retention_days) : "", share: sharePct(s), note: null, shareNote: null, busy: false };
   const draw = () => {
     const parsed = parseDays(S.raw);
     const want = S.mode === "global" ? undefined : parsed.days;
     const dirty = S.mode === "global" ? overridden() : !parsed.error && (!overridden() || s.retention_days !== want);
     const name = root?.name ?? projectId();
-    ctx.patch(html`${header({ kicker: tf("settings.projectKicker", "{project} · settings", { project: name }), title: t("settings.projectTitle", "Log retention for this project"), meta: html`${t("settings.optional", "Optional.")} ${tf("settings.projectMeta", "This project follows the global setting, {d} (the default is {n} days), unless you set an override here.", { d: daysText(s.global_days), n: DEFAULT_DAYS })} <a href="/settings">${t("settings.globalLink", "Global settings →")}</a>` })}
+    ctx.patch(html`${header({ kicker: tf("settings.projectKicker", "{project} · settings", { project: name }), title: t("settings.projectTitle2", "Settings for this project"), meta: html`${t("settings.optional", "Optional.")} ${tf("settings.projectMeta", "This project follows the global setting, {d} (the default is {n} days), unless you set an override here.", { d: daysText(s.global_days), n: DEFAULT_DAYS })} <a href="/settings">${t("settings.globalLink", "Global settings →")}</a>` })}
 <div class="setpage">
-<div class="sechead">${t("settings.override", "Override")}</div>
+<div class="sechead">${t("settings.retentionOverride", "Log retention · override")}</div>
 <label class="setrow radio"><input type="radio" name="mode" data-set="mode" value="global"${S.mode === "global" ? " checked" : ""}><span>${tf("settings.useGlobal", "Use the global setting ({d})", { d: daysText(s.global_days) })}</span></label>
 <label class="setrow radio"><input type="radio" name="mode" data-set="mode" value="own"${S.mode === "own" ? " checked" : ""}><span>${defLabel("retention", t("settings.keepFor", "Keep logs for"))}</span><input id="days" data-set="days" inputmode="numeric" value="${S.raw}" placeholder="${t("settings.emptyForever", "forever")}" spellcheck="false"${S.mode === "own" ? "" : " disabled"}><span>${t("word.days", "days")}</span></label>
 <div class="setrow"><button class="btn" data-sact="save"${dirty && !S.busy && !(S.mode === "own" && parsed.error) ? "" : " disabled"}>${t("phrase.save", "Save")}</button>${overridden() ? html`<button class="btn ghost" data-sact="reset"${S.busy ? " disabled" : ""}>${t("settings.reset", "Reset to global")}</button>` : ""}<span class="small">${tf("settings.effective", "Now: logs are kept for {d}{src}.", { d: daysText(s.effective_days), src: overridden() ? "" : t("settings.fromGlobal", ", from the global setting") })} ${tf("settings.projectLogs", "This project's logs use {size}.", { size: bytes(s.logs_bytes ?? 0) })}</span></div>
@@ -128,6 +153,7 @@ ${S.mode === "own" && parsed.error ? html`<div class="proof" style="display:bloc
 ${S.mode === "own" && !parsed.error && parsed.days === null ? foreverWarning(s.logs_bytes, t("settings.inProject", "in this project")) : ""}
 ${S.note ? html`<div class="${S.note.bad ? "errbox" : "okbox"}">${S.note.msg}</div>` : ""}
 <p class="small">${t("settings.writesYaml", "Saved as logs: retention_days in this project's bench.yaml; the rest of the file, comments included, stays as it is.")}</p>
+${shareSection(s, S)}
 ${WHAT()}
 </div>`);
   };
@@ -152,26 +178,51 @@ ${WHAT()}
     if (parsed.error) return;
     return post({ retention_days: parsed.days }, () => tf("settings.savedProject", "Saved: this project keeps logs for {d}.", { d: daysText(s.retention_days) }));
   };
-  wire(main, ctx, { draw, S, save, reset });
+  const shareSave = async () => {
+    const v = parseShare(S.share);
+    if (v.error) return;
+    await postShare({ standings_min_share: v.share });
+  };
+  const shareReset = () => postShare({ reset_standings: true });
+  const postShare = async (body) => {
+    S.busy = true;
+    draw();
+    try {
+      s = await api.saveProjectSettings(body);
+      S.share = sharePct(s);
+      S.shareNote = { bad: false, msg: tf("settings.shareSaved", "Saved: {line}.", { line: shareLine(s.standings_min_share, s.benchmarks) }) };
+    } catch (err) {
+      S.shareNote = { bad: true, msg: err.message };
+    }
+    S.busy = false;
+    draw();
+  };
+  wire(main, ctx, { draw, S, save, reset, acts: { "share-save": shareSave, "share-reset": shareReset } });
   draw();
   ctx.setRedraw(draw);
 }
 
 /** The pages' events: typing in the days box redraws without losing the caret; buttons act. */
-function wire(main, ctx, { draw, S, save, clean, reset }) {
+function wire(main, ctx, { draw, S, save, clean, reset, acts = {} }) {
   const keepCaret = () => {
     const a = document.activeElement;
-    const pos = a?.id === "days" ? a.selectionStart : null;
+    const id = ["days", "share"].includes(a?.id) ? a.id : null;
+    const pos = id ? a.selectionStart : null;
     draw();
     if (pos !== null) {
-      const el = main.querySelector("#days");
+      const el = main.querySelector(`#${id}`);
       el?.focus();
       el?.setSelectionRange(pos, pos);
     }
   };
   const onInput = (e) => {
-    if (e.target.dataset?.set !== "days") return;
-    S.raw = e.target.value;
+    const k = e.target.dataset?.set;
+    if (k !== "days" && k !== "share") return;
+    if (k === "days") S.raw = e.target.value;
+    else {
+      S.share = e.target.value;
+      S.shareNote = null;
+    }
     S.note = null;
     keepCaret();
   };
@@ -188,9 +239,12 @@ function wire(main, ctx, { draw, S, save, clean, reset }) {
     if (b.dataset.sact === "save") await save();
     else if (b.dataset.sact === "preview") await clean();
     else if (b.dataset.sact === "reset") await reset();
+    else await acts[b.dataset.sact]?.();
   };
   const onKey = (e) => {
-    if (e.key === "Enter" && e.target.id === "days") save();
+    if (e.key !== "Enter") return;
+    if (e.target.id === "days") save();
+    else if (e.target.id === "share") acts["share-save"]?.();
   };
   main.addEventListener("input", onInput);
   main.addEventListener("change", onChange);

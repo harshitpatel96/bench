@@ -176,6 +176,49 @@ Means (`subjects[]`, `benchmarks[]`, `cells[]`, and `ResultRow.subjects[]`): a `
 
 `GET /api/results/<exp>/<ts>/editable` → `{ text: string; selectors: Selectors /* every key */; include_disabled: boolean; parallel: number; source: string | null }`: the experiment run's `experiment.yaml` snapshot as an experiment document to edit, for Edit and retry and Edit and rerun ([retry-rerun.md](retry-rerun.md)). The tests that ran, with their subjects written out; a setting that every test has goes to `defaults` with its most common value, and a common `repeats` to the top. `source`, `selection`, and the computed `timeout_sec` are left out; the selection comes back as `selectors` and `include_disabled`. `source` is `<experiments>/x.yaml` while the file it ran from is still in the experiments folder, else null. Parsing `text` gives the same runs with the same plan hashes as the snapshot, so a retry of it unedited keeps every done run.
 
+### Standings
+
+`GET /api/standings?window=30d|90d|all` (default `all`; anything else is 400) → the Experiments page's standings, as defined in [standings.md](standings.md):
+
+```ts
+interface Standings {
+  window: "30d" | "90d" | "all";
+  stats: {
+    experiment_runs: number; live: number; agent_runs: number;   // every experiment run in the window, live ones included
+    spend: { subjects: number | null; judges: number | null };
+    live_now: { ref: string; finished: number; total: number } | null; // the newest live experiment run
+    best_model: Rival | null; worst_model: Rival | null;          // worst is null with fewer than two ranked rows
+    best_harness: Rival | null; worst_harness: Rival | null;
+    harness_note: string | null;                                  // why there is no best harness, e.g. "only omp has run"
+  };
+  models: (Row & { setups: string[] /* keys in setups[] */ })[];
+  harnesses: (Row & { effect: number | null; models: number })[]; // only harnesses with a same-model pair
+  setups: (Row & { harness: Harness; model: string | null; agent: string /* "base" */; thinking: string /* "default" */; labels: string[] })[];
+  met: Record<string, Record<string, { w: number; l: number; t: number }>>; // model × model, from the first's side; only pairs that met
+  season: { models: SeasonLine[]; harnesses: SeasonLine[]; setups: SeasonLine[] };   // in row order
+  benchmarks: { id: string; area: string; level: string | null; name: string }[];    // every benchmark of the project
+  min_benchmarks: number;                                          // max(2, ceil(min_share × benchmarks))
+  min_share: number;
+}
+interface Rival { key: string; name: string; win_rate: number | null; w: number; l: number; t: number; mean: number | null; provisional: boolean }
+interface Row {
+  key: string; name: string; raw_ids: string[];
+  rank: number | null; provisional: boolean; unranked_reason: string | null; // e.g. "ran 4 of 10, needs 5", "all 30 failed"
+  win_rate: number | null /* 0–1 */; w: number; l: number; t: number; comparisons: number;
+  mean: number | null;      // over benchmarks, each once
+  benchmarks: number;       // benchmarks with a scored head-to-head (what the minimum counts)
+  runs: number;             // finished experiment runs with a score
+  group: number | null;     // connected group of the comparison graph, 0 holding the top row; null without comparisons
+  per_benchmark: Record<string, { score: number; runs: number; w: number; l: number; t: number }>;
+  experiment_runs: { ref: string; at: string; score: number | null; runs: number }[]; // newest first
+}
+interface SeasonLine { key: string; points: { ref: string; at: string /* start ISO */; mean: number }[] } // oldest first; no single-subject runs
+```
+
+Rows come ranked first (win rate, then mean, then comparisons), then unranked. Only finished experiment runs (any status but running) count toward rows, met and season, while the stats count every experiment run in the window, by start time. A subject that ran no run in a finished experiment run of the window has no row. `command` subjects are left out. The answer is cached per window, keyed by every summary.json's mtime and size, each experiment run's status, the benchmark list and `min_share`.
+
+`min_share` is `standings.min_share` in bench.yaml (above 0, at most 1; default 0.5). `GET /api/settings` (one project's) adds `standings_min_share` (the value that applies), `standings_min_share_set` (bench.yaml has the key) and `benchmarks` (the project's count). `POST /api/settings` takes `{ standings_min_share: 0 < x ≤ 1 }` or `{ reset_standings: true }`, alone or with the retention keys, and writes bench.yaml in place like the retention.
+
 ### Live
 
 `GET /api/live` → `{ runs: LiveRun[] }`: every run (queued, active, and finished, for the dot grid) of every experiment run whose status is running:

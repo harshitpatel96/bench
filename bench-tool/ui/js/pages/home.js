@@ -1,35 +1,152 @@
-// Home (experiments.html): takeaway, stat strip, latest-run leaderboard, the season slope, the record.
+// Home (Experiments page, docs/design/standings.md): the standings over a time window — stat
+// strip, Fig. 1 ranking and Fig. 2 season under the tabs Models · Harnesses · Setups — then the
+// experiment-runs list with its filters. Window, tab and list filters live in the URL.
 import { api } from "../api.js";
-import { leaderboard, slope, sparkline } from "../charts.js";
-import { color, count, duration, esc, hhmm, html, isNum, money, num, raw, shortDate, signed, stampDate, stampLabel, sum, swatch, tip } from "../format.js";
-import { costStat, details, empty, eta, fig, header, progress, statline } from "../parts.js";
-import { defTh, defTip } from "../glossary.js";
+import { color, count, duration, esc, hhmm, html, isNum, money, num, raw, stampDate, stampLabel, swatch } from "../format.js";
+import { defLabel, defTh, defTip } from "../glossary.js";
+import { costSplit, details, empty, fig, header, progress, statline } from "../parts.js";
 import { getRoot } from "../root.js";
-import { slot, t, tf } from "../theme.js";
+import { TAB, fig1, fig2, harnessesEmpty, pct, wlt } from "../standings.js";
+import { t, tf } from "../theme.js";
 import { base } from "../project.js";
 import { actionButtons, installActions } from "../retry.js";
 
 const DAY = 86_400_000;
-const SETTLED = ["done", "cancelled"];
+const WINDOWS = { "30d": 30, "90d": 90, all: null };
+const TABS = ["models", "harnesses", "setups"];
+const PAGE = 25;
+/** The list's status chips; each experiment run falls in exactly one besides All. */
+const CHIPS = ["all", "live", "done", "judge_failed", "failed"];
+
+/** What a row of the list is: live; failed or cancelled; judge failed (no score, its judges failed); done. */
+function kind(r) {
+  if (r.status === "running") return "live";
+  if (r.status === "cancelled" || r.status === "interrupted") return "failed";
+  if (!isNum(r.mean)) return (r.counts?.judge_failed ?? 0) > 0 ? "judge_failed" : "failed";
+  return "done";
+}
 
 export async function render(main, ctx) {
   ctx.title("experiments");
+  const q = ctx.query;
+  const st = {
+    window: q.get("window") in WINDOWS ? q.get("window") : "all",
+    tab: TABS.includes(q.get("tab")) ? q.get("tab") : "models",
+    all: false,
+    open: null,
+    openSetup: null,
+    lines: new Map(), // tab → Set of keys toggled on in Fig. 2 (absent: the top 5)
+    f: { status: CHIPS.includes(q.get("status")) ? q.get("status") : "all", exp: q.get("exp") ?? "", from: q.get("from") ?? "", to: q.get("to") ?? "", q: q.get("q") ?? "" },
+    n: Math.max(PAGE, Number(q.get("n")) || PAGE),
+  };
   let rows = await api.results();
   // A root with no results yet: what to do first, from its experiments, benchmarks, and README.
-  const start = rows.length ? null : await Promise.all([getRoot(), api.experiments(), api.benchmarks()]).then(([root, exps, cat]) => ({ root, exps, bms: cat.benchmarks }));
-  const draw = () => {
-    const scored = (r) => r.subjects.some((s) => isNum(s.score));
-    // A live or interrupted run holds partial scores; the board shows the latest settled run.
-    const featured = rows.find((r) => scored(r) && SETTLED.includes(r.status)) ?? rows.find(scored);
-    ctx.patch(rows.length ? page(rows, featured, featured?.subject_info ?? {}) : firstSteps(start));
+  if (!rows.length) {
+    const start = await Promise.all([getRoot(), api.experiments(), api.benchmarks()]).then(([root, exps, cat]) => ({ root, exps, bms: cat.benchmarks }));
+    const draw0 = () => ctx.patch(firstSteps(start));
+    draw0();
+    ctx.setRedraw(draw0);
+    return;
+  }
+  let S = await api.standings(st.window);
+  const draw = () => ctx.patch(page(S, rows, st));
+  /** Keeps the window, the tab and the list's filters in the address, without a new history entry. */
+  const keepUrl = () => {
+    const u = new URL(location.href);
+    const set = (k, v, dflt = "") => (v && v !== dflt ? u.searchParams.set(k, v) : u.searchParams.delete(k));
+    set("window", st.window, "all");
+    set("tab", st.tab, "models");
+    set("status", st.f.status, "all");
+    set("exp", st.f.exp);
+    set("from", st.f.from);
+    set("to", st.f.to);
+    set("q", st.f.q);
+    set("n", st.n > PAGE ? String(st.n) : "");
+    history.replaceState(null, "", u);
+  };
+  /** Redraws only the list body, so the search box keeps its caret. */
+  const drawList = () => {
+    const el = main.querySelector("#rl-body");
+    if (el) el.innerHTML = String(listBody(rows, st));
+    const ch = main.querySelector("#rl-chips");
+    if (ch) ch.innerHTML = String(listChips(rows, st));
   };
   draw();
   ctx.setRedraw(draw);
   ctx.onLeave(installActions(main, ctx));
   ctx.every(5000, async () => {
     if (!rows.some((r) => r.status === "running")) return;
-    rows = await api.results();
+    [rows, S] = await Promise.all([api.results(), api.standings(st.window)]);
     draw();
+  });
+
+  const onClick = async (e) => {
+    const el = e.target.closest?.("[data-win],[data-sttab],[data-strow],[data-stsetup],[data-st],[data-stline],[data-rlchip],[data-rlmore]");
+    if (!el || e.target.closest("a")) return;
+    const d = el.dataset;
+    if (d.win) {
+      if (d.win === st.window) return;
+      st.window = d.win;
+      st.open = st.openSetup = null;
+      keepUrl();
+      S = await api.standings(st.window);
+      return draw();
+    }
+    if (d.sttab) {
+      st.tab = d.sttab;
+      st.open = st.openSetup = null;
+      st.all = false;
+      keepUrl();
+      return draw();
+    }
+    if (d.stsetup) {
+      st.openSetup = st.openSetup === d.stsetup ? null : d.stsetup;
+      return draw();
+    }
+    if (d.strow) {
+      st.open = st.open === d.strow ? null : d.strow;
+      st.openSetup = null;
+      return draw();
+    }
+    if (d.st === "all") {
+      st.all = !st.all;
+      return draw();
+    }
+    if (d.stline) {
+      const ranked = (S[st.tab] ?? []).filter((r) => isNum(r.rank)).slice(0, 5).map((r) => r.key);
+      const on = st.lines.get(st.tab) ?? new Set(ranked);
+      on.has(d.stline) ? on.delete(d.stline) : on.add(d.stline);
+      st.lines.set(st.tab, on);
+      return draw();
+    }
+    if (d.rlchip) {
+      st.f.status = d.rlchip;
+      st.n = PAGE;
+      keepUrl();
+      return drawList();
+    }
+    if (d.rlmore !== undefined) {
+      st.n += PAGE;
+      keepUrl();
+      return drawList();
+    }
+  };
+  const onFilter = (e) => {
+    const k = e.target.dataset?.rl;
+    // The search box filters as you type; its change event on blur would redraw the chips under a click.
+    if (!k || (e.type === "change" && e.target.type === "search")) return;
+    st.f[k] = e.target.value;
+    st.n = PAGE;
+    keepUrl();
+    drawList();
+  };
+  main.addEventListener("click", onClick);
+  main.addEventListener("input", onFilter);
+  main.addEventListener("change", onFilter);
+  ctx.onLeave(() => {
+    main.removeEventListener("click", onClick);
+    main.removeEventListener("input", onFilter);
+    main.removeEventListener("change", onFilter);
   });
 }
 
@@ -53,112 +170,127 @@ ${readme ? fig({ title: readme.title || "README.md", sub: html`<span class="mono
 </div>`;
 }
 
-function page(rows, featured, info) {
-  const kicker = t("home.kicker", "Experiments");
-  const now = Date.now();
-  const recent = rows.filter((r) => now - Date.parse(r.started_at) < 30 * DAY);
-  const live = rows.filter((r) => r.status === "running");
-  const lv = live[0];
-  const lvp = lv ? progress(lv.counts) : null;
-  const lvEta = lv ? eta(lv.started_at, lv.counts) : null;
-  const prev = featured ? rows.find((r) => r.experiment === featured.experiment && r.timestamp < featured.timestamp && SETTLED.includes(r.status) && r.subjects.some((s) => isNum(s.score))) ?? null : null;
 
-  const subjects = featured ? [...featured.subjects].sort((a, b) => (b.score ?? -1) - (a.score ?? -1)) : [];
-  for (const s of featured?.subjects ?? []) color(s.label);
-  const prevScore = (label) => prev?.subjects.find((s) => s.label === label)?.score ?? null;
+/** The window's start, or null for all time. */
+function since(win) {
+  const d = WINDOWS[win];
+  return d ? Date.now() - d * DAY : null;
+}
 
-  // Takeaway: leader, biggest mover since the previous run, live progress.
-  const bits = [];
-  const best = subjects.find((s) => isNum(s.score));
-  if (best) bits.push(html`<b>${best.label}</b>${slot("hero-badge", { label: best.label, score: best.score, info: info[best.label] })} ${t("phrase.leads", "leads")} ${featured.experiment} ${t("phrase.at", "at")} <b>${num(best.score)}</b>`);
-  const movers = subjects.filter((s) => isNum(s.score) && isNum(prevScore(s.label))).map((s) => ({ s, d: s.score - prevScore(s.label) }));
-  movers.sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
-  if (movers[0] && Math.abs(movers[0].d) >= 0.05) bits.push(html`<b>${movers[0].s.label}</b> ${signed(movers[0].d)} ${t("phrase.since", "since")} ${shortDate(prev.timestamp)}`);
-  if (lv) bits.push(html`${live.length === 1 ? t("phrase.oneLive", "one run is live") : `${count(live.length, "run")} ${t("phrase.areLive", "are live")}`} (${lvp.finished} of ${lvp.total})`);
-  const takeaway = bits.length ? html`${bits.map((b, i) => html`${i ? "; " : ""}${b}`)}.` : html`No run has a score yet.`;
+const winName = (w) => ({ "30d": t("st.win30", "last 30 days"), "90d": t("st.win90", "last 90 days"), all: t("st.winAll", "all time") })[w];
 
-  const fMean = featured?.mean;
-  const prevMean = prev?.mean;
+/** A best or worst stat: the name, its win rate, and its record under it; "provisional" when its rank is. */
+function rankStat(k, def, r, note) {
+  if (!r) return { k, def, v: "—", under: note ?? t("st.noRank", "none ranked yet") };
+  const prov = r.provisional ? html` <span class="provm has-def" data-tip="${defTip("provisional", t("st.provisional", "provisional"))}">${t("st.provisional", "provisional")}</span>` : "";
+  return { k, def, cls: "nm", v: html`<span data-tip="${esc(r.name)}">${r.name}</span>`, small: pct(r.win_rate), under: html`${wlt(r)} · ${t("st.meanWord", "mean")} ${num(r.mean)}${prov}` };
+}
+
+function page(S, rows, st) {
+  const s = S.stats ?? {};
+  const live = s.live_now;
+  for (const m of S.models ?? []) color(m.name);
   const stats = statline([
-    { k: t("stat.runs30", "Experiment runs · 30 d"), def: "runs30", v: recent.length, small: live.length ? `(${live.length} ${t("status.live", "live")})` : "" },
-    { k: t("stat.agentRuns30", "Agent runs · 30 d"), def: "agentRuns30", v: recent.reduce((a, r) => a + r.runs, 0) },
-    { ...costStat(t("stat.spend30", "Spend · 30 d"), sum(recent.map((r) => r.cost_usd)) ?? 0, sum(recent.map((r) => r.subject_cost_usd)), sum(recent.map((r) => r.judge_cost_usd))), def: "spend30" },
-    featured && { k: tf("stat.expMean", "{exp} mean", { exp: featured.experiment }), def: "expMean", v: num(fMean), small: isNum(fMean) && isNum(prevMean) ? `${signed(fMean - prevMean)} vs prior` : "" },
-    { k: t("stat.live", "Live now"), def: "live", v: lv ? html`<span class="crim">${lvp.finished}</span>` : t("phrase.none", "none"), small: lv ? html`of ${lvp.total}${isNum(lvEta) ? html` · eta ${duration(lvEta)}` : ""}` : "" },
+    { k: t("st.stat.expRuns", "Experiment runs"), def: "stExpRuns", v: s.experiment_runs ?? 0, small: s.live ? `(${s.live} ${t("status.live", "live")})` : "" },
+    { k: t("st.stat.agentRuns", "Agent runs"), def: "stAgentRuns", v: s.agent_runs ?? 0 },
+    { k: t("st.stat.spend", "Spend"), def: "stSpend", v: money((s.spend?.subjects ?? 0) + (s.spend?.judges ?? 0)), under: costSplit(s.spend?.subjects, s.spend?.judges) },
+    { k: t("st.stat.live", "Live now"), def: "live", v: live ? html`<span class="crim">${live.finished}</span>` : t("phrase.none", "none"), small: live ? `of ${live.total}` : "", under: live ? html`<a href="${base()}/e/${live.ref}">${live.ref.split("/")[0]}</a>` : "" },
+    rankStat(t("st.stat.bestModel", "Best model"), "bestModel", s.best_model),
+    rankStat(t("st.stat.worstModel", "Worst model"), "worstModel", s.worst_model),
+    rankStat(t("st.stat.bestHarness", "Best harness"), "bestHarness", s.best_harness, s.harness_note),
+    rankStat(t("st.stat.worstHarness", "Worst harness"), "worstHarness", s.worst_harness, s.harness_note),
   ]);
 
-  let figs = "";
-  if (featured) {
-    const lb = leaderboard(
-      subjects.map((s) => {
-        const p = prevScore(s.label);
-        return {
-          label: s.label,
-          value: s.score,
-          prev: p,
-          color: color(s.label),
-          tip: tip(s.label, info[s.label], `${esc(featured.experiment)} ${esc(shortDate(featured.timestamp))}: <b>${num(s.score)}</b>${isNum(p) && isNum(s.score) ? ` (${signed(s.score - p)} vs ${esc(shortDate(prev.timestamp))})` : ""}`),
-          title: `${s.label}: ${num(s.score)}`,
-          prevTitle: prev ? `${shortDate(prev.timestamp)}: ${num(p)}` : null,
-          missing: s.runs > s.scored ? t("phrase.notScoredYet", "not scored yet") : t("phrase.noScoreShort", "no score"),
-          demo: s === subjects[1] || subjects.length === 1,
-        };
-      }),
-      { width: 700, labelW: 102, barH: 27, pitch: 44, valueRoom: 150 },
-    );
-    const season = rows.filter((r) => r.experiment === featured.experiment && SETTLED.includes(r.status) && r.subjects.some((s) => isNum(s.score))).reverse().slice(-6);
-    const labels = [...new Set(season.flatMap((r) => r.subjects.map((s) => s.label)))];
-    const cols = season.map((r) => (season.filter((o) => shortDate(o.timestamp) === shortDate(r.timestamp)).length > 1 ? stampLabel(r.timestamp) : shortDate(r.timestamp)));
-    const series = labels.map((label) => {
-      const values = season.map((r) => r.subjects.find((s) => s.label === label)?.score ?? null);
-      return {
-        label,
-        color: color(label),
-        values,
-        tips: values.map((v, i) => tip(label, info[label], `${esc(cols[i])}: ${num(v)}`)),
-        titles: values.map((v, i) => `${label} · ${cols[i]}: ${num(v)}`),
-      };
-    });
-    const moves = series.map((s) => {
-      const v = s.values.filter(isNum);
-      return { label: s.label, net: v.length > 1 ? v.at(-1) - v[0] : 0, swing: v.length > 1 ? Math.max(...v) - Math.min(...v) : 0 };
-    }).sort((a, b) => b.swing - a.swing);
-    const top = moves[0];
-    const seasonCap = season.length < 2
-      ? "One run so far; the slope starts with the next one."
-      : (top?.swing ?? 0) < 1
-        ? "Every subject is flat within a point across these runs."
-        : html`<b>${top.label}</b> moved most: a ${num(top.swing)}-point swing over ${count(season.length, "run")}, ${signed(top.net)} from first to last.`;
-    figs = html`<div class="grid">
-${fig({ no: 1, title: tf("home.fig1", "{exp}, {date} — final score by subject", { exp: featured.experiment, date: shortDate(featured.timestamp) }), sub: html`${t("home.fig1.sub", "Bar = latest run")}${prev ? html` · ${tf("exp.fig1.tick", "black tick = {date} run", { date: shortDate(prev.timestamp) })}` : ""} · ${t("phrase.hoverBar", "hover a bar for the model")}`, span: 7, body: lb, cap: html`${best ? html`<b>${best.label} ${num(best.score)}</b> ${subjects.length > 1 ? t("phrase.topsBoard", "tops the board") : t("phrase.onlySubject", "is the only subject")}${featured.status === "running" ? ` ${t("phrase.soFar", "so far")}` : ""}. ` : ""}<a href="${base()}/e/${featured.ref}">${t("home.openRun", "Open the run →")}</a>` })}
-${fig({ no: 2, title: t("home.fig2", "The season — mean score across runs"), sub: html`${featured.experiment}, ${count(season.length, "run")}, per subject · ${t("phrase.hoverPoint", "hover a point for the model")}`, span: 5, body: slope(cols, series, { width: 470, height: 272 }), cap: seasonCap })}
-</div>`;
-  } else {
-    figs = empty(html`No run has a score yet${lv ? html` — <a href="${base()}/e/${lv.ref}">watch the live run →</a>` : ""}.`);
-  }
+  // Takeaway: facts about single rows only, so no claim orders models that never met.
+  const ranked = (S.models ?? []).filter((m) => isNum(m.rank));
+  const top = ranked[0];
+  const bestMean = [...ranked].sort((a, b) => (b.mean ?? -1) - (a.mean ?? -1))[0];
+  const bits = [];
+  if (top) bits.push(html`<b>${top.name}</b> ${tf("st.wins", "wins {p} of its head-to-heads", { p: pct(top.win_rate) })} (${wlt(top)})`);
+  if (bestMean && bestMean !== top) bits.push(html`<b>${bestMean.name}</b> ${t("st.bestMeanAt", "has the best mean at")} ${num(bestMean.mean)}`);
+  if (live) bits.push(html`${s.live === 1 ? t("phrase.oneLive", "one run is live") : `${count(s.live, "run")} ${t("phrase.areLive", "are live")}`} (${live.finished} of ${live.total})`);
+  const takeaway = bits.length ? html`${bits.map((b, i) => html`${i ? "; " : ""}${b}`)}.` : html`${tf("st.noneRanked", "No model has enough head-to-heads to rank in {w} (each needs {n} benchmarks).", { w: winName(st.window), n: S.min_benchmarks ?? "—" })}`;
 
-  return html`${header({ kicker, title: t("home.title", "Latest results"), takeaway })}${stats}${figs}
-${details("record", t("home.record", "The record — every experiment run"), record(rows), true)}`;
+  const winSwitch = html`<div class="winsw">${defLabel("window", t("st.window", "Window"))}<span class="mini-toggle">${Object.keys(WINDOWS).map((w) => html`<button class="${st.window === w ? "active" : ""}" data-win="${w}">${w === "all" ? t("st.all", "all") : w.replace("d", " d")}</button>`)}</span></div>`;
+  const tabs = html`<div class="tabs sttabs">${TABS.map((k) => html`<button class="${st.tab === k ? "active" : ""}" data-sttab="${k}">${TAB[k].Title()}</button>`)}<span class="tabnote">${t("st.tabNote", "The tab sets both figures")}</span></div>`;
+  const view = { tab: st.tab, all: st.all, open: st.open, openSetup: st.openSetup, lines: st.lines.get(st.tab) ?? null };
+  const figs = st.tab === "harnesses" && !(S.harnesses ?? []).length ? harnessesEmpty(S) : html`<div class="grid">${fig1(S, view)}${fig2(S, view)}</div>`;
+
+  return html`${header({ kicker: html`${t("home.kicker", "Experiments")} · ${winName(st.window)}`, title: t("st.title", "The standings"), takeaway, actions: winSwitch })}<div class="ststats">${stats}</div>
+${tabs}${figs}
+<div class="sechead" id="runs-list">${t("st.listTitle", "Experiment runs")} <span class="small">— ${t("st.listSub", "every experiment run in the window, newest first")}</span></div>
+${listBar(rows, st)}
+<div id="rl-body">${listBody(rows, st)}</div>`;
+}
+
+// ---- the experiment-runs list ----
+
+/** The rows in the window, before the list's own filters. */
+const inWindow = (rows, st) => {
+  const from = since(st.window);
+  return from === null ? rows : rows.filter((r) => Date.parse(r.started_at) >= from);
+};
+
+function matches(r, f) {
+  if (f.exp && r.experiment !== f.exp) return false;
+  const day = r.timestamp.slice(0, 8);
+  if (f.from && day < f.from.replaceAll("-", "")) return false;
+  if (f.to && day > f.to.replaceAll("-", "")) return false;
+  const q = f.q.trim().toLowerCase();
+  if (q) {
+    const hay = [r.ref, ...r.subjects.map((s) => s.label), ...Object.values(r.subject_info ?? {}).map((i) => i?.model ?? "")].join(" ").toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
+}
+
+const CHIP_LABEL = {
+  all: () => t("st.chip.all", "All"),
+  live: () => t("st.chip.live", "Live"),
+  done: () => t("st.chip.done", "Done"),
+  judge_failed: () => t("st.chip.jf", "Judge failed"),
+  failed: () => t("st.chip.failed", "Failed or cancelled"),
+};
+
+function listChips(rows, st) {
+  const base0 = inWindow(rows, st).filter((r) => matches(r, st.f));
+  return html`${CHIPS.map((c) => html`<button class="${st.f.status === c ? "on" : ""}" data-rlchip="${c}"${c === "judge_failed" ? html` data-tip="${defTip("listJudgeFailed", CHIP_LABEL[c]())}"` : ""}>${CHIP_LABEL[c]()} <span class="n">${c === "all" ? base0.length : base0.filter((r) => kind(r) === c).length}</span></button>`)}`;
+}
+
+function listBar(rows, st) {
+  const exps = [...new Set(inWindow(rows, st).map((r) => r.experiment))].sort();
+  return html`<div class="runsbar rlbar"><span class="rchips" id="rl-chips">${listChips(rows, st)}</span><select data-rl="exp" aria-label="Experiment"><option value="">${t("st.allExps", "All experiments")}</option>${exps.map((x) => html`<option${st.f.exp === x ? " selected" : ""}>${x}</option>`)}</select><span class="dr">${t("st.from", "from")} <input type="date" data-rl="from" value="${st.f.from}" aria-label="From"> ${t("st.to", "to")} <input type="date" data-rl="to" value="${st.f.to}" aria-label="To"></span><input type="search" data-rl="q" value="${st.f.q}" placeholder="${t("st.searchRuns", "Search runs, subjects, models")}" spellcheck="false"></div>`;
+}
+
+function listBody(rows, st) {
+  const win = inWindow(rows, st);
+  const pinned = win.filter((r) => r.status === "running");
+  const rest = win.filter((r) => r.status !== "running" && matches(r, st.f) && (st.f.status === "all" || kind(r) === st.f.status));
+  const shown = [...pinned, ...rest.slice(0, st.n)];
+  if (!shown.length) return empty(t("st.listNone", "No experiment run matches these filters."));
+  const total = pinned.length + rest.length;
+  return html`${record(shown)}<div class="selbar"><button class="btn ghost" data-rlmore${rest.length > st.n ? "" : " disabled"}>${t("st.showMore", "Show more")}</button><span class="small">${tf("st.shownOf", "{n} of {total} shown", { n: shown.length, total })} · ${t("st.listHint", "25 rows at a time; live rows always on top")}</span></div>`;
 }
 
 function record(rows) {
-  const trend = (row) => rows.filter((r) => r.experiment === row.experiment && r.timestamp <= row.timestamp && isNum(r.mean) && (r === row || SETTLED.includes(r.status))).reverse().map((r) => r.mean);
-  return html`<div class="wrapx"><table class="bt"><thead><tr><th>${t("word.Run", "Run")}</th><th>Matrix</th>${defTh("meanScore", t("home.col.mean", "Mean score"))}${defTh("bestRun", t("stat.best", "Best subject"))}${defTh("cost", t("stat.cost", "Cost"), "num")}${defTh("wall", t("stat.wall", "Wall"), "num")}<th>Trend</th></tr></thead><tbody>${rows.map((r) => {
+  return html`<div class="wrapx"><table class="bt rltab"><thead><tr><th>${t("st.colRun", "Experiment run")}</th><th>${t("runs.col.status", "Status")}</th><th>Matrix</th>${defTh("meanScore", t("home.col.mean", "Mean score"))}${defTh("bestRun", t("stat.best", "Best subject"))}${defTh("cost", t("st.colSpend", "Spend"), "num")}${defTh("wall", t("stat.wall", "Wall"), "num")}<th>${t("st.colStarted", "Started")}</th></tr></thead><tbody>${rows.map((r) => {
     const p = progress(r.counts);
     const best = [...r.subjects].filter((s) => isNum(s.score)).sort((a, b) => b.score - a.score)[0];
     const jf = r.counts?.judge_failed ?? 0;
     const failed = html`${p.failed ? html` <span class="small neg">${p.failed} ${t("status.failed", "failed")}</span>` : ""}${jf ? html` <span class="small warnc has-def" data-tip="${defTip("judgeFailed", t("status.judge_failed", "judge failed"))}">${jf} ${t("status.judge_failed", "judge failed")}</span>` : ""}`;
-    let score;
-    if (r.status === "running") score = html`<span class="small"><span class="live"></span>${t("status.live", "live")} — ${p.finished} of ${p.total}</span>`;
-    else if (r.status === "interrupted") score = html`<span class="small bad">${t("status.interrupted", "interrupted")}</span><span class="small"> — ${p.finished} of ${p.total}</span>`;
-    else if (isNum(r.mean)) score = html`<b style="font-size:16.5px">${num(r.mean)}</b> <span class="meanbar"><span style="width:${Math.round(Math.max(0, Math.min(100, r.mean)))}%"></span></span>${r.status === "cancelled" ? html` <span class="small">${t("status.cancelled", "cancelled")}</span>` : ""}${failed}`;
-    else score = html`<span class="small">${r.status === "cancelled" ? t("status.cancelled", "cancelled") : t("phrase.noScoreShort", "no score")}</span>${failed}`;
+    let status;
+    if (r.status === "running") status = html`<span class="small"><span class="live"></span>${t("status.live", "live")} — ${p.finished} of ${p.total}</span>`;
+    else if (r.status === "interrupted") status = html`<span class="small bad">${t("status.interrupted", "interrupted")}</span><span class="small"> — ${p.finished} of ${p.total}</span>`;
+    else if (isNum(r.mean)) status = html`<span class="small">${r.status === "cancelled" ? t("status.cancelled", "cancelled") : t("status.done", "done")}</span>${failed}`;
+    else status = html`<span class="small">${t("phrase.noScoreShort", "no score")}${r.status === "cancelled" ? ` · ${t("status.cancelled", "cancelled")}` : ""}</span>${failed}`;
+    const score = isNum(r.mean) ? html`<b style="font-size:16.5px">${num(r.mean)}</b> <span class="meanbar"><span style="width:${Math.round(Math.max(0, Math.min(100, r.mean)))}%"></span></span>` : html`<span class="muted">—</span>`;
     const wall = r.status === "running" ? html`began ${hhmm(r.started_at)}` : duration(r.wall_ms);
     const d = stampDate(r.timestamp);
-    return html`<tr><td style="white-space:nowrap"><a href="${base()}/x/${r.experiment}" data-tip="${t("exp.openExperiment", "Every run of this experiment, by date")}"><b>${r.experiment}</b></a><a class="small" href="${base()}/e/${r.ref}" title="${d ? d.toString() : ""}"> /${r.timestamp}</a>${r.retryable && r.status !== "running" ? html` ${actionButtons(r.ref, ["retry"], { small: true })}` : ""}</td>
+    return html`<tr${r.status === "running" ? html` class="pinned"` : ""}><td class="nowrap"><a href="${base()}/x/${r.experiment}" data-tip="${t("exp.openExperiment", "Every run of this experiment, by date")}"><b>${r.experiment}</b></a><a class="small" href="${base()}/e/${r.ref}" title="${d ? d.toString() : ""}">/${r.timestamp}</a>${r.status === "running" ? html`<span class="pin">${t("st.pinned", "pinned")}</span>` : ""}${r.retryable && r.status !== "running" ? html` ${actionButtons(r.ref, ["retry"], { small: true })}` : ""}</td>
+<td class="nowrap">${status}</td>
 <td class="small">${r.benchmarks} bm × ${r.subjects.length} subj × ${r.repeats}</td>
-<td>${score}</td>
-<td style="white-space:nowrap">${best ? html`${swatch(best.label, r.subject_info?.[best.label], `best of this run: ${num(best.score)}`)}${best.label} <b>${num(best.score)}</b>` : "—"}</td>
-<td class="num">${money(r.cost_usd)}</td><td class="num">${wall}</td><td>${sparkline(trend(r))}</td></tr>`;
+<td class="nowrap">${score}</td>
+<td class="nowrap">${best ? html`${swatch(best.label, r.subject_info?.[best.label], `best of this run: ${num(best.score)}`)}${best.label} <b>${num(best.score)}</b>` : html`<span class="muted">—</span>`}</td>
+<td class="num">${money(r.cost_usd)}</td><td class="num">${wall}</td><td class="small nowrap">${stampLabel(r.timestamp)}</td></tr>`;
   })}</tbody></table></div>`;
 }

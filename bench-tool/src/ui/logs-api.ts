@@ -3,13 +3,13 @@
 // and per-project retention settings. api.ts routes to these; the cleanup timer of `bench ui` too.
 import fs from "node:fs";
 import path from "node:path";
-import type { Obj } from "../catalog";
+import { type Obj, loadCatalog } from "../catalog";
 import { readEvents } from "../events";
 import { RunningError, cleanLogs, cleanPlan, deleteExperimentRun, deleteLogs, experimentLogs, logsUntil } from "../logs";
 import { type Project, projectStatus, readProjects } from "../projects";
 import { type Summary, loadSummary, resultDirs } from "../results";
 import { readRootConfig, rootConfig, runsRoot, withRoot } from "../root";
-import { effectiveRetention, readSettings, retentionDays, settingsFile, writeProjectRetention, writeSettings } from "../settings";
+import { DEFAULT_MIN_SHARE, MIN_SHARE, RETENTION, effectiveRetention, minShare, readSettings, retentionDays, settingsFile, writeProjectSetting, writeSettings } from "../settings";
 import { HttpError, realInside, segment } from "./api";
 import { readRecord, resultRows, resultStatus } from "./report";
 
@@ -240,7 +240,11 @@ export function saveGlobalSettings(b: Obj) {
   return globalSettings();
 }
 
-/** GET settings of a project: its override (left out when bench.yaml has none), the global value, and the one that applies. */
+/**
+ * GET settings of a project: its retention override (left out when bench.yaml has none), the
+ * global value and the one that applies; the standings' minimum share (whether bench.yaml sets
+ * it) and the project's benchmark count.
+ */
 export function projectSettings(cfg = rootConfig()) {
   const global = readSettings().log_retention_days;
   return {
@@ -248,17 +252,25 @@ export function projectSettings(cfg = rootConfig()) {
     global_days: global,
     effective_days: effectiveRetention(cfg),
     logs_bytes: rootLogsBytes(),
+    standings_min_share: cfg.min_share ?? DEFAULT_MIN_SHARE,
+    standings_min_share_set: cfg.min_share !== undefined,
+    benchmarks: loadCatalog(cfg.dir).benchmarks.length,
   };
 }
 
-/** POST settings { retention_days: N | null } sets the override; { reset: true } removes it. */
+/**
+ * POST settings: `{ retention_days: N | null }` sets the retention override and `{ reset: true }`
+ * removes it; `{ standings_min_share: 0 < x ≤ 1 }` sets the standings' minimum share and
+ * `{ reset_standings: true }` removes it. One body may carry one of each.
+ */
 export function saveProjectSettings(b: Obj) {
-  const cfg = rootConfig();
+  let cfg = rootConfig();
   if (!cfg.file) throw new HttpError(400, `${cfg.dir} has no bench.yaml to hold the override; run "bench init" there first`);
-  let days: number | null | undefined;
-  if (b.reset === true) days = undefined;
-  else if (Object.hasOwn(b, "retention_days")) days = retentionDays(b.retention_days, "retention_days");
-  else throw new HttpError(400, "send { retention_days: N | null } or { reset: true }");
-  const next = writeProjectRetention(cfg.dir, days);
+  const retention = b.reset === true ? { value: undefined } : Object.hasOwn(b, "retention_days") ? { value: retentionDays(b.retention_days, "retention_days") } : null;
+  const share = b.reset_standings === true ? { value: undefined } : Object.hasOwn(b, "standings_min_share") ? { value: minShare(b.standings_min_share, "standings_min_share") } : null;
+  if (!retention && !share) throw new HttpError(400, "send { retention_days: N | null } or { reset: true }, and/or { standings_min_share: 0 < x ≤ 1 } or { reset_standings: true }");
+  if (retention) cfg = writeProjectSetting(cfg.dir, RETENTION, retention.value);
+  if (share) cfg = writeProjectSetting(cfg.dir, MIN_SHARE, share.value);
+  const next = cfg;
   return withRoot(next, () => projectSettings(next));
 }

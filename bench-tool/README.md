@@ -30,6 +30,8 @@ experiments: experiments   # experiment files folder inside the root; default ex
 image: bench-sandbox:base  # optional: default Docker image, after a test's and a benchmark's own
 logs:
   retention_days: 7        # optional: days to keep run logs, null = forever; default: the UI's global setting (7)
+standings:
+  min_share: 0.5           # optional: share of the benchmarks a model needs head-to-heads on to rank (at least 2); default 0.5
 ```
 
 `bench.yaml` is checked strictly: an unknown key, or a `results` or `experiments` that is not one plain folder name, stops every command. Top-level folders that are not areas: the results and experiments folders, `bench-tool`, `node_modules`, and dot-folders.
@@ -346,7 +348,10 @@ src/
   tui.ts          tables and bar charts for the terminal
   root.ts         finds the benchmarks root and reads bench.yaml
   logs.ts         what counts as run logs, their size, deleting them, and the retention cleanup
-  settings.ts     log retention: the global settings.json and bench.yaml's logs.retention_days
+  settings.ts     settings: the global settings.json, and bench.yaml's logs.retention_days and standings.min_share
+  standings.ts    the Experiments page's standings: merged model ids, setups, head-to-head win rates, season
+  probe.ts        the pre-flight model check: one tiny call per harness and model
+  events.ts       the run log: one normalized event list per run and judge, from each harness's stream
   init.ts         bench init: a new root with a sample benchmark
   projects.ts     the central UI's project list (projects.json): ids, guards, status
   service.ts      bench service: the systemd unit and launchd plist, and their commands

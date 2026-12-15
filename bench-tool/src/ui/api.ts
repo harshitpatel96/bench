@@ -13,6 +13,8 @@ import { type Project, addProblems, addProject, expandHome, projectId, projectSt
 import { type ResultEntry, type Summary, fillDescriptions, listResults, loadSummary, resultDirs, timestamp } from "../results";
 import { type FromMode, type RetryPlan, type Snapshot, editableText, planRetry, readSnapshot, retryCounts, retryProblems } from "../retry";
 import { experimentsRoot, isArea, readRootConfig, repoRoot, rootConfig, runsRoot, withRoot } from "../root";
+import { DEFAULT_MIN_SHARE } from "../settings";
+import { type StandingsWindow, WINDOWS, projectStandings } from "../standings";
 import { type Benchmark, type Experiment, HARNESSES, type Harness, type Selectors } from "../types";
 import { cleanLogs, cleanPlan } from "../logs";
 import {
@@ -159,6 +161,13 @@ function entryOf(exp: string, ts: string): ResultEntry {
 
 function results() {
   return resultRows(resultDirs(), runsRoot());
+}
+
+/** GET standings?window=30d|90d|all (docs/design/standings.md). */
+function standings(u: URL) {
+  const w = u.searchParams.get("window") ?? "all";
+  if (!(WINDOWS as readonly string[]).includes(w)) throw new HttpError(400, `window must be one of ${WINDOWS.join(", ")}`);
+  return projectStandings(w as StandingsWindow, catalog().benchmarks, rootConfig().min_share ?? DEFAULT_MIN_SHARE);
 }
 
 function report(exp: string, ts: string) {
@@ -843,6 +852,7 @@ const GLOBAL_ROUTES: Route[] = [
 const PROJECT_ROUTES: Route[] = [
   ["GET", /^\/api\/root$/, () => root()],
   ["GET", /^\/api\/results$/, () => results()],
+  ["GET", /^\/api\/standings$/, (_r, u) => standings(u)],
   ["GET", /^\/api\/results\/([^/]+)\/([^/]+)$/, (_r, _u, [e, t]) => report(e, t)],
   // Before the run route, whose key pattern would take `/log` too.
   ["GET", /^\/api\/results\/([^/]+)\/([^/]+)\/runs\/(.+)\/log$/, (_r, u, [e, t, k]) => runLog(e, t, k, u)],

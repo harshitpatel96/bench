@@ -7,7 +7,7 @@ import { Fields, Problems, parseYamlMapping } from "./catalog";
 import { TOOL_DIR, UserError } from "./config";
 
 export const ROOT_FILE = "bench.yaml";
-const ROOT_KEYS = ["name", "results", "experiments", "image", "logs"];
+const ROOT_KEYS = ["name", "results", "experiments", "image", "logs", "standings"];
 
 export interface RootConfig {
   /** Absolute path of the root folder. */
@@ -22,6 +22,8 @@ export interface RootConfig {
   image: string | null;
   /** `logs.retention_days`: the project's log retention, null to keep forever; undefined (no key) uses the global setting. */
   retention_days?: number | null;
+  /** `standings.min_share`: the share of the project's benchmarks a row needs to rank; undefined (no key) means the default, 0.5. */
+  min_share?: number;
   /** The bench.yaml, or null for a root without one ($BENCH_ROOT or the bench-tool parent). */
   file: string | null;
   /** How the root was found. */
@@ -52,6 +54,14 @@ export function parseRootConfig(text: string, dir: string, problems: Problems): 
     lf.only(["retention_days"]);
     if (Object.hasOwn(logs, "retention_days")) retention = logs.retention_days === null ? null : lf.num("retention_days", { int: true, min: 1 });
   }
+  const standings = f.mapping("standings");
+  let share: number | undefined;
+  if (standings) {
+    const sf = new Fields(standings, "standings", problems);
+    sf.only(["min_share"]);
+    share = sf.num("min_share");
+    if (share !== undefined && !(share > 0 && share <= 1)) share = sf.fail("min_share", "must be above 0 and at most 1");
+  }
   return {
     dir,
     name: f.str("name") ?? path.basename(dir),
@@ -59,6 +69,7 @@ export function parseRootConfig(text: string, dir: string, problems: Problems): 
     experiments,
     image: f.str("image") ?? null,
     ...(retention === undefined ? {} : { retention_days: retention }),
+    ...(share === undefined ? {} : { min_share: share }),
     file: path.join(dir, ROOT_FILE),
   };
 }

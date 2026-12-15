@@ -74,6 +74,8 @@ export const api = {
   /** The cleanup dry run across every listed project. */
   logsPreview: () => call("GET", "/api/logs/preview"),
   logsClean: () => call("POST", "/api/logs/clean", {}),
+  /** The Experiments page standings over a window ("30d" | "90d" | "all"), docs/design/standings.md. */
+  standings: (window = "all") => call("GET", `${apiBase()}/standings?window=${q(window)}`),
   // The run log (Log tab of the run page).
   /** One run's events after a byte offset: { events, offset, done, logs_deleted? }; `judge` reads that judge's lane. */
   log: (ref, key, { after = 0, judge } = {}) => call("GET", `${apiBase()}/results/${parts(ref)}/runs/${parts(key)}/log?after=${after}${judge ? `&judge=${q(judge)}` : ""}`),

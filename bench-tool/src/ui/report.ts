@@ -314,9 +314,19 @@ interface CachedRow {
   size: number;
   row: ResultRow;
   summary: Pick<Summary, "status" | "pid">;
+  /** The runs of the completed summary (judge_failed derived), for the standings. */
+  runs: RowRun[];
 }
 
+export type RowRun = Pick<SummaryRun, "benchmark" | "subject" | "status" | "score">;
+
 const rowCache = new Map<string, CachedRow>();
+
+/** The runs of a folder that resultRows listed, and the mtime and size they are as of; null when it did not. */
+export function rowRuns(dir: string): { stamp: string; runs: RowRun[] } | null {
+  const hit = rowCache.get(path.join(dir, "summary.json"));
+  return hit ? { stamp: `${hit.mtime}:${hit.size}`, runs: hit.runs } : null;
+}
 
 /** The run.json files of a summary's started runs, read without filling the run.json cache. */
 function freshRecords(dir: string, runs: SummaryRun[]): Map<string, RunRecord> {
@@ -355,8 +365,10 @@ export function resultRows(dirs: ResultDir[], resultsRoot: string, alive: (pid: 
         continue;
       }
       const records = freshRecords(d.dir, s.runs);
-      const row = resultRow({ ...d, summary: completeSummary(s, records) }, [], resultStatus(s, () => true), subjectInfoOf(loadResolvedTests(d.dir), records.values()), records, now);
-      hit = { mtime: st.mtimeMs, size: st.size, row, summary: { status: s.status, pid: s.pid } };
+      const done = completeSummary(s, records);
+      const row = resultRow({ ...d, summary: done }, [], resultStatus(s, () => true), subjectInfoOf(loadResolvedTests(d.dir), records.values()), records, now);
+      const runs = done.runs.map(({ benchmark, subject, status, score }) => ({ benchmark, subject, status, score }));
+      hit = { mtime: st.mtimeMs, size: st.size, row, summary: { status: s.status, pid: s.pid }, runs };
       rowCache.set(file, hit);
     }
     const status = resultStatus(hit.summary, alive);
