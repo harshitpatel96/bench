@@ -1,0 +1,46 @@
+[
+ {
+  "name": "experiments",
+  "path": "/mockups/g-experiments/experiments.html"
+ },
+ {
+  "name": "experiments-model-open",
+  "path": "/mockups/g-experiments/experiments-model-open.html"
+ },
+ {
+  "name": "experiments-harnesses",
+  "path": "/mockups/g-experiments/experiments-harnesses.html"
+ },
+ {
+  "name": "experiments-setups",
+  "path": "/mockups/g-experiments/experiments-setups.html"
+ },
+ {
+  "name": "experiments-runs-list",
+  "path": "/mockups/g-experiments/experiments-runs-list.html",
+  "actions": [
+   {
+    "scrollTo": "#runs"
+   },
+   {
+    "wait": 200
+   }
+  ]
+ },
+ {
+  "name": "experiments-model-open-all",
+  "path": "/mockups/g-experiments/experiments-model-open.html",
+  "actions": [
+   {
+    "scrollTo": ".seeall"
+   },
+   {
+    "wait": 200
+   }
+  ]
+ },
+ {
+  "name": "index",
+  "path": "/mockups/g-experiments/index.html"
+ }
+]

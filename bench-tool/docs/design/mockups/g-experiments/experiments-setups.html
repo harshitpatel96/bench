@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="broadsheet"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>bench — Experiments — setups</title>
+<!-- Mockup g-experiments/experiments-setups.html: static; CSS is ui/css/bench.css + ui/css/themes/broadsheet.css inlined, then the mockup's additions. -->
+<style>
+/* bench UI — layout and components of the Broadsheet design (docs/design/final-mockups), with
+   every colour, font, texture, rule weight, and radius taken from the theme's custom properties
+   (css/themes/<id>.css under [data-theme="<id>"]). No literal colour belongs in this file. */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:light}
+body{font:15.5px/1.55 var(--font-body);
+ background:var(--bg) var(--bg-image);color:var(--ink);font-variant-numeric:var(--num-variant)}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+a.bm{color:inherit;border-bottom:1px dotted var(--link-rule)}
+a.bm:hover{color:var(--accent);border-bottom:1px solid var(--accent);text-decoration:none}
+svg a{text-decoration:none}
+svg a text:hover{fill:var(--accent)}
+[data-tip]{cursor:pointer}
+.tip{position:fixed;z-index:99;display:none;background:var(--card);border:var(--tip-border);
+ box-shadow:5px 5px 0 var(--shadow);padding:8px 12px;max-width:340px;pointer-events:none;
+ font:12.5px/1.5 var(--font-sans);color:var(--ink);border-radius:var(--radius)}
+.tip b{font-weight:700}
+.tip .tdef{display:inline-block;margin-top:2px;color:var(--muted);font-size:12px;line-height:1.45}
+.has-def{text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:3px;
+ text-decoration-color:color-mix(in srgb,currentColor 55%,transparent)}
+.sheet{max-width:1320px;margin:0 auto;padding:26px 46px 70px}
+.masthead{display:flex;align-items:baseline;gap:16px;border-bottom:var(--masthead-rule);box-shadow:var(--masthead-shadow);padding-bottom:9px}
+.masthead .t{font-size:23px;font-weight:var(--brand-weight);font-family:var(--font-display);font-style:var(--h1-style)}
+.masthead .t i{font-style:normal;color:var(--accent)}
+.masthead .sub{font:11px var(--font-sans);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.masthead nav{margin-left:auto;display:flex;gap:22px;font:12px var(--font-sans);
+ text-transform:uppercase;letter-spacing:.12em}
+.masthead nav a{color:var(--muted)}.masthead nav a.active{color:var(--ink);border-bottom:2px solid var(--accent);padding-bottom:2px}
+.kicker{font:11px var(--font-label);letter-spacing:.16em;text-transform:uppercase;
+ color:var(--accent);margin:26px 0 6px;font-weight:700}
+h1{font-size:var(--h1-size);line-height:1.12;font-weight:var(--h1-weight);letter-spacing:var(--h1-spacing);text-transform:var(--h1-transform);font-style:var(--h1-style);max-width:1000px;font-family:var(--font-display)}
+h1 a.h1l{color:inherit;border-bottom:3px solid var(--accent)}
+h1 a.h1l:hover{color:var(--accent);text-decoration:none}
+.hrow{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.hrow h1{flex:1 1 auto;min-width:0}
+.actions{display:inline-flex;gap:10px;flex-wrap:wrap;align-items:center}
+.actions .btn{padding:9px 18px}
+.actions .btn.mini{padding:2px 9px;font-size:10px;letter-spacing:.08em;vertical-align:1px}
+.modal{position:fixed;inset:0;z-index:98;background:rgba(0,0,0,.35);display:flex;align-items:flex-start;justify-content:center;padding-top:16vh}
+.modal .box{background:var(--card);border:var(--tip-border);box-shadow:6px 6px 0 var(--shadow);border-radius:var(--radius);padding:20px 24px;max-width:560px;width:calc(100% - 40px);color:var(--ink)}
+.modal .box h3{margin:0 0 10px;font:700 17px var(--font-display)}
+.modal .box .plan{font-size:16px;margin-bottom:6px}
+.modal .box .row{display:flex;gap:12px;justify-content:flex-end;margin-top:18px}
+.meta{font:12px var(--font-sans);letter-spacing:.05em;color:var(--muted);margin-top:7px}
+.meta b{color:var(--ink);font-weight:600}
+.takeaway{font-size:17px;margin:12px 0 0;max-width:940px}
+.takeaway b{font-weight:700}
+.takeaway::before{content:var(--takeaway-mark);color:var(--accent);margin-right:8px;font-weight:700}
+.statline{display:flex;gap:40px;flex-wrap:wrap;border-top:var(--stat-rule-top);border-bottom:var(--stat-rule-bottom);
+ background:var(--stat-bg);color:var(--stat-ink);padding:var(--stat-pad);margin:22px 0 30px}
+.statline .s .k{font:10.5px var(--font-sans);letter-spacing:.13em;
+ text-transform:uppercase;color:var(--stat-key);display:block;margin-bottom:1px}
+.statline .s .v{font-size:25px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;font-family:var(--font-num);color:var(--stat-num)}
+.statline .s .v small{font-size:13.5px;color:var(--stat-key);font-weight:400}
+.statline .s .u{display:block;font:12.5px var(--font-sans);color:var(--stat-key);white-space:nowrap;margin-top:1px}
+.statline .s .v .crim,.statline .s .v.crim{color:var(--stat-neg)}
+.statline .s .v.pos{color:var(--stat-pos)}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:34px 40px;align-items:start}
+.fig{position:relative;border-top:var(--fig-rule);padding-top:13px;min-width:0}
+.fig::before{content:"";position:absolute;top:var(--fig-tab-top);left:0;width:36px;height:4px;background:var(--fig-tab)}
+.figtitle{font:12px var(--font-label);letter-spacing:.1em;text-transform:uppercase;
+ font-weight:700;color:var(--ink);margin-bottom:3px;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px}
+.figtitle .fno{color:var(--accent)}
+.figsub{font:12.5px var(--font-sans);color:var(--muted);margin-bottom:12px}
+.figcap{font:12.5px var(--font-sans);color:var(--muted);margin-top:9px;max-width:640px}
+.figcap b{color:var(--ink)}
+.legend{display:flex;gap:16px;font:12px var(--font-sans);color:var(--muted);margin-bottom:10px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.mini-toggle{margin-left:auto;display:inline-flex;border:1px solid var(--ink)}
+.mini-toggle button{font:10.5px var(--font-sans);letter-spacing:.1em;text-transform:uppercase;
+ background:none;border:none;padding:4px 12px;color:var(--muted);cursor:pointer;font-weight:700}
+.mini-toggle button.active{background:var(--ink);color:var(--paper)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+.bt{border-top:var(--table-rule);border-bottom:var(--table-rule)}
+.bt thead th{font:10.5px var(--font-label);letter-spacing:.11em;text-transform:uppercase;
+ color:var(--muted);font-weight:700;text-align:left;padding:8px 10px;border-bottom:var(--table-head-rule)}
+.bt td{padding:8px 10px;border-bottom:1px solid var(--rule-soft);vertical-align:baseline}
+.bt tbody tr:last-child td{border-bottom:none}
+.bt .num,.bt th.num{text-align:right;font-variant-numeric:tabular-nums oldstyle-nums}
+.small{font:12.5px var(--font-sans);color:var(--muted)}
+.mono{font-family:var(--font-mono);font-size:12.5px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+.pos{color:var(--pos)}.neg{color:var(--neg)}.zero{color:var(--faint)}
+.blind{font:10px var(--font-sans);letter-spacing:.11em;text-transform:uppercase;
+ background:var(--badge-bg);color:var(--badge-ink);padding:2px 8px;border-radius:var(--radius);vertical-align:2px;white-space:nowrap}
+.jonly{font:10px var(--font-sans);letter-spacing:.11em;text-transform:uppercase;
+ background:var(--accent);color:var(--accent-ink);padding:2px 8px;border-radius:var(--radius);vertical-align:2px;white-space:nowrap}
+.ok{color:var(--pos);font-weight:700}.bad{color:var(--neg);font-weight:700}
+.lvm{font:10px var(--font-sans);letter-spacing:.05em;border:1px solid var(--range);
+ color:var(--muted);padding:0 4px;margin-right:7px;vertical-align:1px}
+.mx{border-collapse:separate;border-spacing:3px;width:auto}
+.mx th{font:10.5px var(--font-sans);letter-spacing:.1em;text-transform:uppercase;
+ color:var(--muted);font-weight:700;text-align:center;padding:4px 6px;white-space:nowrap}
+.mx th:first-child,.mx td.mxr{text-align:left;padding-right:12px;white-space:nowrap}
+.mx td.mxr{font-size:14.5px}
+.mx td.mxc{text-align:center;padding:7px 10px;font-family:var(--font-display);
+ font-weight:700;font-size:15.5px;line-height:1.1;min-width:66px}
+.mx td.mxc:hover{outline:2px solid var(--ink);outline-offset:-1px}
+.mxs{display:block;font:10.5px var(--font-sans);font-weight:400;margin-top:2px}
+details{border-top:1px solid var(--rule);margin-top:26px}
+details summary{cursor:pointer;font:12px var(--font-label);letter-spacing:.11em;
+ text-transform:uppercase;color:var(--muted);padding:11px 0;list-style:none;font-weight:700}
+details summary::before{content:"▸ ";color:var(--accent)}
+details[open] summary::before{content:"▾ "}
+details .inner{padding:4px 0 18px}
+.tabs{display:flex;border-bottom:2px solid var(--ink);margin:0 0 18px}
+.tabs button{font:12px var(--font-sans);letter-spacing:.11em;text-transform:uppercase;
+ background:none;border:none;padding:9px 20px;color:var(--muted);cursor:pointer;font-weight:700}
+.tabs button.active{background:var(--ink);color:var(--paper)}
+.tabpane{display:none}.tabpane.active{display:block}
+.turn{display:grid;grid-template-columns:80px minmax(0,1fr);gap:16px;padding:10px 0;border-bottom:1px solid var(--rule-soft)}
+.turn .who{font:10.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;
+ color:var(--muted);padding-top:4px;font-weight:700}
+.turn .who.agent{color:var(--agent-ink)}.turn .who.tool{color:var(--pos)}
+.turn .body{white-space:pre-wrap}
+.turn .body.mono{font-family:var(--font-mono);font-size:12.5px;background:var(--panel);padding:9px 12px;border-radius:var(--radius)}
+pre.code{font-family:var(--font-mono);font-size:12.5px;line-height:1.6;background:var(--panel);
+ border:1px solid var(--panel-rule);padding:12px 14px;overflow-x:auto;border-radius:var(--radius)}
+pre.code .add{color:var(--pos)}pre.code .del{color:var(--accent)}pre.code .hunk{color:var(--muted)}pre.code .meta{font-weight:700}
+.field{margin-bottom:16px;min-width:0}
+.field .k{font:10.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;
+ color:var(--muted);display:block;margin-bottom:3px;font-weight:700}
+.field input,.field select{font:15px var(--font-display);background:transparent;border:none;
+ border-bottom:1px solid var(--link-rule);padding:2px 2px 4px;width:100%;color:var(--ink)}
+.field input:focus,.field select:focus{outline:none;border-bottom:2px solid var(--accent)}
+.field.err input,.field.err select{border-bottom:2px solid var(--neg);background:var(--err-bg)}
+.field.warn input,.field.warn select{border-bottom:2px solid var(--warn);background:var(--warn-bg)}
+.proof{color:var(--neg);font-size:13.5px}
+.proof::before{content:"✗ ";font-weight:700}
+.proof.warn{color:var(--warn)}
+.proof.warn::before{content:"! "}
+.proof.go{cursor:pointer}
+.proof.go:hover{text-decoration:underline}
+.frow{display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+.toggle{font:12px var(--font-sans);letter-spacing:.05em}
+.toggle b{color:var(--ink);border-bottom:2px solid var(--accent);font-weight:700}
+.toggle span{color:var(--faint)}
+.dag{color:var(--accent);font-weight:700}
+.btn{font:12.5px var(--font-sans);letter-spacing:.11em;text-transform:uppercase;
+ background:var(--ink);color:var(--paper);border:none;padding:12px 26px;cursor:pointer;border-radius:var(--radius);font-weight:700}
+.btn[disabled]{background:var(--faint);cursor:not-allowed}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+.yaml{font-family:var(--font-mono);font-size:12.5px;line-height:1.66;overflow-x:auto}
+.yaml .l{display:block;padding:0 8px;white-space:pre}
+.yaml .ln{display:inline-block;width:30px;color:var(--faintest);text-align:right;padding-right:12px;user-select:none}
+.yaml .l.bad{background:var(--err-bg);box-shadow:inset 2px 0 0 var(--accent)}
+.yaml .emsg{display:block;padding-left:50px;color:var(--accent);font:13px var(--font-body)}
+.listopen{border:1px solid var(--ink);background:var(--card);box-shadow:5px 5px 0 var(--shadow);margin-top:6px}
+.listopen .opt{padding:8px 12px;border-bottom:1px solid var(--rule-soft);display:flex;gap:10px;align-items:baseline;font-size:14.5px}
+.listopen .opt:last-child{border-bottom:none}
+.listopen .opt.hov{background:var(--hover)}
+.listopen .opt .pt{color:var(--accent);width:16px}
+.listopen .cap{font:11.5px var(--font-sans);color:var(--muted);padding:7px 12px;border-top:1px solid var(--ink)}
+.cat{display:grid;grid-template-columns:160px 125px minmax(0,1fr);border-top:2px solid var(--ink);border-bottom:2px solid var(--ink)}
+.cat .col{border-right:1px solid var(--rule);padding:10px 0}
+.cat .col:last-child{border-right:none;padding:10px 18px}
+.cat .it{padding:5px 14px;display:flex;justify-content:space-between;font-size:14.5px}
+.cat .it.sel{background:var(--ink);color:var(--paper)}
+.cat .it .n{color:var(--faint)}.cat .it.sel .n{color:var(--sel-sub)}
+.bo{padding:10px 0;border-bottom:1px solid var(--rule-soft);display:flex;gap:12px}
+.bo:last-child{border-bottom:none}
+.bo .bx{font-size:16px;width:20px;color:var(--pos)}
+.bo .meta2{font:13px var(--font-sans);color:var(--muted);margin-top:2px}
+.footer{margin-top:54px;border-top:1px solid var(--rule);padding-top:10px;font:12px var(--font-sans);
+ color:var(--faint);display:flex;gap:20px}
+.live{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:6px;vertical-align:1px}
+.what{display:grid;grid-template-columns:1fr 1fr;gap:20px 40px}
+.what .blk .k{font:10.5px var(--font-sans);letter-spacing:.13em;text-transform:uppercase;
+ color:var(--accent);font-weight:700;display:block;margin-bottom:4px}
+.what .blk{font-size:15px;line-height:1.5}
+.what .blk{min-width:0}
+.what .blk pre{font-family:var(--font-mono);font-size:12px;background:var(--panel);padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
+
+/* ---- product additions (same inks and type as above) ---- */
+.fig svg,.sheetsvg{max-width:100%;height:auto;overflow:visible}
+.mx td.mxc{cursor:pointer}
+.mx td.mxc.na{background:var(--panel);color:var(--faintest);cursor:default;font-weight:400}
+.mx td.mxc.na:hover{outline:none}
+.wrapx{overflow-x:auto;max-width:100%}
+.empty{font:13.5px/1.5 var(--font-sans);color:var(--muted);padding:16px 0;border-top:1px dashed var(--rule);border-bottom:1px dashed var(--rule);margin:6px 0}
+.empty b{color:var(--ink)}
+.loading{font:12.5px var(--font-sans);color:var(--faint);letter-spacing:.1em;text-transform:uppercase;padding:40px 0}
+.errbox{border:1px solid var(--accent);background:var(--err-bg);padding:12px 16px;margin:20px 0;font-size:15px}
+.errbox b{color:var(--accent)}
+.nowrap,.meta .mi{white-space:nowrap}
+.muted{color:var(--faint)}
+.rsw{display:inline-flex;gap:6px;margin-left:10px;vertical-align:1px}
+.rsw a,.rsw b{font:11px var(--font-sans);letter-spacing:.08em;padding:1px 7px;border:1px solid var(--range);color:var(--muted)}
+.rsw b{background:var(--ink);border-color:var(--ink);color:var(--paper);font-weight:700}
+.rsw a:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+.toggle button{background:none;border:none;font:inherit;letter-spacing:inherit;padding:0 0 1px;color:var(--faint);cursor:pointer;border-bottom:2px solid transparent}
+.toggle button.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:700}
+.toggle button:disabled{cursor:default}
+.toggle .inh{color:var(--faint);font-style:italic;margin-left:6px}
+.chips{display:flex;flex-wrap:wrap;gap:4px 10px;font:12.5px var(--font-sans)}
+.chips button{background:none;border:none;font:inherit;color:var(--faint);cursor:pointer;padding:0 0 1px;border-bottom:2px solid transparent}
+.chips button.on{color:var(--ink);border-bottom-color:var(--accent)}
+.chips button .sw{margin-right:5px}
+.chips button:not(.on) .sw{opacity:.35}
+.linkbtn{background:none;border:none;font:inherit;color:var(--accent);cursor:pointer;padding:0}
+.linkbtn:hover{text-decoration:underline}
+.linkbtn.quiet{color:var(--faint)}
+.bt tr.off td{color:var(--faint)}
+.bt tr.off a.bm{color:var(--faint)}
+.bt td .ena{background:none;border:none;cursor:pointer;font-size:15px;padding:0 4px}
+.field .hint{display:block;font:12.5px var(--font-sans);color:var(--muted);margin-top:4px}
+.field .proof{display:block;margin-top:5px}
+.field textarea{font:13px/1.5 var(--font-mono);width:100%;min-height:200px;background:var(--card);border:1px solid var(--link-rule);padding:10px;color:var(--ink)}
+.field.inh input{color:var(--faint);font-style:italic}
+.field .reset{font:11px var(--font-sans);letter-spacing:.06em;margin-left:8px;text-transform:none}
+.combo{position:relative}
+.combo .listopen{position:absolute;left:0;right:0;top:100%;z-index:20;max-height:330px;overflow-y:auto}
+.listopen .opt{cursor:pointer}
+.listopen .opt:hover{background:var(--hover)}
+.listopen .opt .nm{color:var(--muted);font:12px var(--font-sans);margin-left:auto;text-align:right}
+.cat .it{cursor:pointer}
+.cat .it:not(.sel):hover{background:var(--hover)}
+.cat .col{max-height:520px;overflow-y:auto}
+.bo .bx{cursor:pointer;background:none;border:none;text-align:left;padding:0}
+.bo.dis{opacity:.55}
+.bo .bx.off{color:var(--faint)}
+.picker td{vertical-align:middle}
+.picker input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px;vertical-align:-2px}
+.dropzone{border:1px dashed var(--link-rule);padding:14px;text-align:center;font:13px var(--font-sans);color:var(--muted)}
+.dropzone.over{border-color:var(--accent);background:var(--err-bg)}
+/* the YAML source editor: a textarea over a highlighted backdrop, same metrics */
+.yed{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);border:1px solid var(--panel-rule);background:var(--card);max-height:640px;overflow:auto}
+.yed .gut{font-family:var(--font-mono);font-size:12.5px;line-height:1.66;color:var(--faintest);text-align:right;padding:8px 10px 8px 0;user-select:none;background:var(--panel-soft)}
+.yed .gut span{display:block;position:relative}
+.yed .gut span.bad{color:var(--neg);font-weight:700}
+.yed .gut span.warn{color:var(--warn);font-weight:700}
+.yed .area{position:relative}
+.yed .back,.yed textarea{font-family:var(--font-mono);font-size:12.5px;line-height:1.66;padding:8px 10px;white-space:pre;tab-size:2;margin:0;border:0;width:100%;min-height:100%}
+.yed .back{position:absolute;inset:0;color:transparent;pointer-events:none}
+.yed .back span{display:block}
+.yed .back span.bad{background:var(--err-bg);box-shadow:inset 2px 0 0 var(--neg)}
+.yed .back span.warn{background:var(--warn-bg);box-shadow:inset 2px 0 0 var(--warn)}
+.yed .back span.msg{display:inline;font-family:var(--font-sans);font-size:11.5px;margin-left:2.5ch}
+.yed .back span.bad .msg{color:var(--neg)}.yed .back span.warn .msg{color:var(--warn)}
+.yed textarea{position:relative;background:transparent;color:var(--ink);resize:none;outline:none;overflow:hidden;display:block}
+.plist{border-top:1px solid var(--rule);margin-top:22px;padding-top:12px}
+.plist .grp{font:10.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:4px 0 8px}
+.plist .grp+.proof,.plist .proof{margin-bottom:6px;display:block}
+.plist .proof .linkbtn{font:12.5px var(--font-sans)}
+.plist .proof + .grp{margin-top:14px}
+.counts .e{color:var(--neg);font-weight:700}.counts .w{color:var(--warn);font-weight:700}.counts .ok{color:var(--pos)}
+.figtitle.err{color:var(--neg);border-left:3px solid var(--neg);padding-left:8px}
+.figtitle.warn{color:var(--warn);border-left:3px solid var(--warn);padding-left:8px}
+.secproofs{margin:-2px 0 10px 11px}.secproofs .proof{display:block;margin-bottom:3px}
+.bt tr.rowerr td{box-shadow:inset 0 -1px 0 var(--neg)}.bt tr.rowerr td:first-child{box-shadow:inset 3px 0 0 var(--neg)}
+.bt tr.rowwarn td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+.field.role{border-left:3px solid var(--rule-soft);padding:6px 0 4px 12px;margin-bottom:12px}
+.field.role.err{border-left-color:var(--neg);background:var(--err-bg)}.field.role.err>.k{color:var(--neg)}
+.field.role.warn{border-left-color:var(--warn);background:var(--warn-bg)}
+.field.role .bt{margin-top:4px}
+.field.unshown{border:1px solid var(--neg);background:var(--err-bg);padding:8px 12px;margin-bottom:16px}
+.field.unshown.warn{border-color:var(--warn);background:var(--warn-bg)}
+.field.unshown .proof{display:inline;margin-top:0}
+.raillist{margin-top:12px;border-top:1px solid var(--rule-soft);padding-top:8px}
+.raillist .grp{font:10.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:6px 0 4px}
+.raillist .proof{display:block;font-size:13px;margin-bottom:5px}
+.raillist details.more summary{font:12px var(--font-sans);color:var(--warn);cursor:pointer;margin-bottom:4px}
+.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%,40%{outline:2px solid var(--neg);outline-offset:3px;background-color:var(--err-bg)}100%{outline:2px solid transparent;outline-offset:3px}}
+.btn.why[disabled]{white-space:normal}
+.bt td.warnc,.bt td.warnc .mono{color:var(--warn)}
+.masthead .root{font:11px var(--font-mono);color:var(--muted);border:1px solid var(--link-rule);padding:1px 7px;border-radius:var(--radius)}
+.masthead .root:empty{display:none}
+.masthead .projpick select{font:11px var(--font-mono);color:var(--ink);background:transparent;border:none;border-bottom:1px solid var(--link-rule);padding:0 2px 1px;cursor:pointer;max-width:220px}
+.masthead .projpick select option{color:var(--ink);background:var(--card)}
+.masthead nav a[hidden]{display:none}
+.bt.projects .path{display:inline-block;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.filelist{margin:6px 0 10px;padding-left:20px;columns:2;column-gap:28px}
+.check{display:inline-flex;gap:8px;align-items:center;cursor:pointer}
+#addprev{min-height:22px}
+.steps{counter-reset:st;margin:6px 0 0;padding:0;list-style:none}
+.steps li{counter-increment:st;position:relative;padding:0 0 18px 40px}
+.steps li::before{content:counter(st);position:absolute;left:0;top:-2px;width:26px;height:26px;border-radius:50%;border:2px solid var(--accent);color:var(--accent);font:700 13px/22px var(--font-sans);text-align:center}
+.steps li b.h{display:block;font-size:16px;margin-bottom:3px}
+/* the readable diff */
+.dfile{border:1px solid var(--panel-rule);margin-bottom:16px;background:var(--card)}
+.dfile .dh{display:flex;gap:12px;align-items:baseline;padding:7px 12px;background:var(--panel);border-bottom:1px solid var(--panel-rule);font:12.5px var(--font-mono)}
+.dfile .dh b{font-weight:700}
+.dfile .dh .n{margin-left:auto;font:12px var(--font-sans)}
+.dtab{font-family:var(--font-mono);font-size:12.5px;line-height:1.55;width:100%;border-collapse:collapse}
+.dtab td{padding:0 8px;white-space:pre-wrap;word-break:break-all;vertical-align:top}
+.dtab td.ln{width:46px;color:var(--faintest);text-align:right;user-select:none;padding:0 6px;white-space:nowrap}
+.dtab td.mk{width:14px;padding:0 2px;user-select:none;color:var(--faint)}
+.dtab tr.add td{background:var(--add-bg)}.dtab tr.add td.mk{color:var(--pos)}
+.dtab tr.del td{background:var(--err-bg)}.dtab tr.del td.mk{color:var(--accent)}
+.dtab tr.hunk td{background:var(--panel-soft);color:var(--muted);padding:3px 8px}
+.subtabs{display:flex;gap:16px;margin:-6px 0 14px;font:12px var(--font-sans)}
+.subtabs button{background:none;border:none;color:var(--muted);cursor:pointer;padding:0 0 2px;font:inherit;border-bottom:2px solid transparent}
+.subtabs button.active{color:var(--ink);border-bottom-color:var(--accent)}
+.turn .body p{margin:0 0 6px}.turn .body p:last-child{margin:0}
+.turn .body.md{white-space:normal}
+.turn .body.md code{font-family:var(--font-mono);font-size:12.5px;background:var(--panel);padding:0 3px}
+.turn .body.md pre{font-family:var(--font-mono);font-size:12.5px;background:var(--panel);padding:8px 10px;white-space:pre-wrap;margin:4px 0}
+.turn .body.md ul,.turn .body.md ol,.what .blk ul,.what .blk ol{padding-left:20px}
+.what .blk p{margin:0 0 6px}
+.md code,.what code{font-family:var(--font-mono);font-size:12.5px}
+.trap{padding:5px 0;border-bottom:1px solid var(--rule-soft);font-size:14.5px}
+.trap>span:first-child{color:var(--accent);font-weight:700}
+.trap p{display:inline;margin:0}
+.livebar{display:flex;align-items:baseline;gap:12px}
+.livebar .btn{padding:6px 14px;font-size:11px}
+.savebar{display:flex;gap:12px;align-items:center;margin:18px 0 0;flex-wrap:wrap}
+.savebar .small{margin-right:auto}
+.newpath{display:flex;gap:10px;align-items:baseline}
+.newpath input{font:13px var(--font-mono);border:none;border-bottom:1px solid var(--link-rule);background:transparent;padding:2px;width:320px}
+.masthead a.t{color:inherit}.masthead a.t:hover{text-decoration:none}
+/* chart marks (charts.js gives each mark a class; subject colours come inline from --subject-n) */
+svg text{font-family:var(--font-sans);fill:var(--muted)}
+svg text.c-label{fill:var(--ink)}
+svg text.c-serif{font-family:var(--font-body);fill:var(--ink)}
+svg text.c-num{font-family:var(--font-num);fill:var(--ink);font-weight:700}
+svg text.c-pos{fill:var(--pos)}svg text.c-neg{fill:var(--neg)}svg text.c-zero{fill:var(--muted)}
+svg text.c-onbar{fill:var(--on-ink);font-weight:700}
+svg text.c-mark{fill:var(--accent)}
+svg a text:hover{fill:var(--accent)}
+svg .c-grid{stroke:var(--rule);fill:none}
+svg .c-axis0{stroke:var(--ink);fill:none}
+svg .c-tick{stroke:var(--ink);fill:none}
+svg .c-range{stroke:var(--range);fill:none}
+svg .c-markline{stroke:var(--accent);fill:none}
+svg .c-track{fill:var(--track)}
+svg .c-ghost{fill:transparent}
+svg .c-negbar{fill:var(--neg)}
+svg .c-checks{fill:var(--ink)}
+svg .c-judge{fill:var(--judge-bar)}
+svg .c-from{fill:none;stroke:var(--muted)}
+svg .c-down{fill:var(--neg)}svg .c-up{fill:var(--pos)}
+svg line.c-down{stroke:var(--neg);fill:none}svg line.c-up{stroke:var(--pos);fill:none}
+svg .c-j0{fill:var(--ink);stroke:none}
+svg .c-j1{fill:none;stroke:var(--accent)}
+svg .c-j2{fill:none;stroke:var(--ink)}
+svg .c-j3{fill:var(--accent);stroke:none}
+.jg0{color:var(--ink)}.jg1{color:var(--accent)}.jg2{color:var(--ink)}.jg3{color:var(--accent)}
+svg .c-done{fill:var(--ink)}
+svg .c-fail{fill:var(--neg)}
+svg .c-run{fill:none;stroke:var(--accent)}svg .c-runcore{fill:var(--accent)}
+svg .c-queued{fill:none;stroke:var(--queued)}
+svg .c-cancel{fill:var(--queued)}
+svg .c-spark{stroke:var(--muted);fill:none}svg .c-sparkdot{fill:var(--muted)}
+.meanbar{display:inline-block;width:110px;height:9px;background:var(--track);vertical-align:1px;margin-left:8px}
+.meanbar span{display:block;height:100%;background:var(--ink)}
+.mx td.mxc.fail{background:var(--panel);color:var(--neg);font-weight:700}
+.mx td.mxc.wait{background:var(--panel);color:var(--faint);font-weight:400}
+.mx td.mxc.fail .mxs,.mx td.mxc.wait .mxs{color:var(--muted)}
+/* themes: the switcher and set-piece slots */
+.themer{margin-left:22px;font:11px var(--font-sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:inline-flex;align-items:baseline;gap:6px}
+.themer select{font:11px var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink);background:transparent;border:none;border-bottom:1px solid var(--link-rule);padding:0 2px 1px;cursor:pointer}
+.themer select option{text-transform:none;color:var(--ink);background:var(--card)}
+.slot{display:inline}
+.slot[data-slot="versus"]{display:block;grid-column:span 12}
+.chips.all button{color:var(--ink)}
+.chips.all button .sw{opacity:1}
+.btn.ghost[disabled]{background:transparent;opacity:.45;cursor:not-allowed}
+.bt td .proof{display:block}
+.listopen .opt .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
+.bo .bx{align-self:flex-start;margin-top:2px}
+/* the versus card (slot:versus), laid out once; a theme that fills the slot sets the --vs-* tokens */
+.vs-wrap{margin-bottom:4px}
+.vs-card{display:grid;grid-template-columns:1fr auto 1fr;gap:20px;align-items:center;background:var(--vs-bg,var(--card));color:var(--vs-ink,var(--ink));border:var(--vs-border,1px solid var(--rule));box-shadow:var(--vs-shadow,none);transform:var(--vs-transform,none);padding:24px 32px;position:relative;margin:8px 0 14px;border-radius:var(--radius)}
+.vs-cor{display:flex;flex-direction:column;gap:2px;min-width:0}
+.vs-cor.a{text-align:right;align-items:flex-end}
+.vs-who{font:var(--vs-who-weight,800) 34px var(--font-display);letter-spacing:.02em;text-transform:var(--vs-who-transform,uppercase);font-style:var(--vs-who-style,normal);transform:var(--vs-who-skew,none)}
+.vs-mod{font:11.5px var(--font-sans);color:var(--vs-muted,var(--muted));overflow-wrap:anywhere}
+.vs-big{font:800 56px/1.05 var(--font-display);text-shadow:var(--vs-big-shadow,none)}
+.vs-dl{font:12.5px var(--font-sans);color:var(--vs-pos,var(--pos))}
+.vs-dl.neg{color:var(--vs-neg,var(--neg))}
+.vs-belt{font:800 11px var(--font-sans);letter-spacing:.14em;text-transform:uppercase;background:var(--vs-belt-bg,var(--accent));color:var(--vs-belt-ink,var(--accent-ink));padding:3px 10px;margin-top:8px;display:inline-block;transform:var(--vs-belt-transform,none)}
+.vs-mid{text-align:center}
+.vs-mid svg{display:block;margin:0 auto}
+.vs-tape{max-width:680px;margin:0 auto 6px;border-collapse:collapse;width:100%}
+.vs-tape td{padding:6px 12px;font-size:14px;border-bottom:1px solid var(--rule-soft);color:var(--ink)}
+.vs-tape .l,.vs-tape .r{width:40%;font-variant-numeric:tabular-nums;font-weight:600}
+.vs-tape .l{text-align:right}
+.vs-tape .k{text-align:center;font:10.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;color:var(--vs-key,var(--muted))}
+.th-badge{font:800 10px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;background:var(--accent);color:var(--accent-ink);padding:1px 6px;margin-left:8px;vertical-align:.2em;border-radius:var(--radius);white-space:nowrap}
+.th-mark{color:var(--badge-ink);margin-left:6px;font-size:.8em;vertical-align:.15em}
+/* two stacked columns, so a tall figure on one side does not leave a hole on the other */
+.col6{grid-column:span 6;display:flex;flex-direction:column;gap:34px;min-width:0}
+/* ---- run page: the Log tab (ui/js/log.js) ---- */
+.meta b.warnc{color:var(--warn)}.meta b.bad{color:var(--neg)}.meta b.ok{color:var(--pos)}
+.rl-ban{border:1px solid var(--rule);background:var(--panel);padding:10px 14px;margin:16px 0 0;border-radius:var(--radius);font:13px var(--font-sans);color:var(--ink)}
+.rl-ban .sub{color:var(--muted);margin-top:2px}
+.rl-ban.bad{border-color:var(--neg);background:var(--err-bg)}.rl-ban.bad>b{color:var(--neg)}
+.rl-ban.warn{border-color:var(--warn);background:var(--warn-bg)}.rl-ban.warn>b{color:var(--warn)}
+.rl-ban.on{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-color:var(--accent);background:var(--err-bg)}
+.rl-ban.on>b{color:var(--accent)}
+.rl-ban.on .sub{flex-basis:100%;order:9}
+.rl-ban .rl-follow{margin-left:auto;font:12.5px var(--font-sans);color:var(--muted)}
+.rl-ban .rl-follow input{accent-color:var(--accent)}
+.rl-ban.on .btn{padding:6px 14px;font-size:11px;background:var(--accent);color:var(--accent-ink)}
+.rl-ban.on .btn[disabled]{background:var(--faint)}
+.rl-ban+.rl-ban{margin-top:8px}
+.rl{display:flex;gap:22px;align-items:flex-start}
+.rl-jump{width:190px;flex:none;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto;font:12px var(--font-sans)}
+.rl-jt{font:10.5px var(--font-label);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:6px}
+.rl-ji{display:flex;gap:6px;padding:3px 8px;color:var(--muted);border-radius:var(--radius);white-space:nowrap;overflow:hidden}
+.rl-ji:hover{background:var(--hover);text-decoration:none;color:var(--ink)}
+.rl-ji .n{font-weight:700;min-width:22px;color:var(--ink)}
+.rl-ji .t{margin-left:auto;color:var(--faint);padding-left:6px}
+.rl-ji.err,.rl-ji.err .n{color:var(--neg)}
+.rl-ji.wait,.rl-ji.wait .n{color:var(--warn)}
+.rl-ji.quiet{color:var(--faint)}
+.rl-jsep{border-top:1px solid var(--rule-soft);margin:8px 0}
+.rl-main{flex:1;min-width:0}
+.rl-step{margin-bottom:22px}
+.rl-st{font:12px var(--font-label);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);font-weight:700;padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid var(--rule-soft)}
+.rl-st.judge{color:var(--muted)}
+.rl-g{display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:4px;padding:9px 0;border-bottom:1px solid var(--rule-soft)}
+.rl-g:last-child{border-bottom:none}
+.rl-g.bad{background:var(--err-bg);box-shadow:inset 3px 0 0 var(--neg)}
+.rl-g.wait{background:var(--warn-bg);box-shadow:inset 3px 0 0 var(--warn)}
+.rl-n{grid-row:1/3;font:11px var(--font-sans);color:var(--faint);padding:1px 0 0 2px}
+.rl-g.bad .rl-n,.rl-g.wait .rl-n{padding-left:8px}
+.rl-gh{grid-column:2;display:flex;gap:10px;align-items:baseline}
+.rl-gh .who{font:10.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:var(--muted)}
+.rl-gh .who.agent{color:var(--agent-ink)}
+.rl-gh .m{font:11px var(--font-sans);color:var(--faint)}
+.rl-gh .m b{color:var(--muted);font-weight:600}
+.rl-gb{grid-column:2;min-width:0;margin-top:4px}
+.rl-jstep{font:10px var(--font-label);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);font-weight:700;margin:10px 0 2px 8px}
+.rl-jstep:first-child{margin-top:0}
+.rl-msg{white-space:pre-wrap;overflow-wrap:anywhere;margin:2px 0 4px}
+.rl-think{border:none;margin:4px 0;background:var(--panel);padding:5px 12px;border-radius:var(--radius)}
+.rl-think summary{padding:2px 0;font-size:10.5px}
+.rl-think .rl-tt{white-space:pre-wrap;overflow-wrap:anywhere;font-style:italic;color:var(--muted);font-size:13.5px;padding:2px 0 6px}
+.rl-tool{background:var(--card);border:1px solid var(--panel-rule);border-radius:var(--radius);margin:5px 0;padding:6px 10px}
+.rl-tool.err{border-color:var(--neg)}
+.rl-th{display:flex;gap:8px;align-items:baseline;cursor:pointer;min-width:0}
+.rl-th .nm{font:600 12.5px var(--font-mono);color:var(--pos);flex:none}
+.rl-tool.err .rl-th .nm{color:var(--neg)}
+.rl-th .args{font:12px var(--font-mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.rl-th .exp{font:11px var(--font-sans);color:var(--faint);margin-left:auto;flex:none}
+.rl-tb pre{font:11.5px/1.5 var(--font-mono);background:var(--panel);padding:7px 10px;margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow-y:auto;border-radius:var(--radius)}
+.rl-tb pre.rl-res.err{background:var(--err-bg);color:var(--neg)}
+.rl-ak{font:10px var(--font-sans);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-top:6px}
+.rl-tres{margin-top:6px;padding:4px 10px;background:var(--add-bg);font:12px var(--font-sans);color:var(--ink);border-radius:var(--radius)}
+.rl-tres .rl-x{font-weight:700;color:var(--pos)}
+.rl-tres.err{background:var(--err-bg);color:var(--neg)}.rl-tres.err .rl-x{color:var(--neg)}
+.rl-err{color:var(--neg);font:13px var(--font-sans);margin:4px 0;overflow-wrap:anywhere}
+.rl-wait{color:var(--warn);font:13px var(--font-sans);margin:4px 0}
+.rl-wait .small{color:var(--muted)}
+.rl-end{margin:4px 0}
+.rl-more{margin:10px 0 22px;display:flex;gap:14px;align-items:baseline}
+.rl-more:empty{display:none}
+.rl-more .btn{padding:7px 16px;font-size:11px}
+.rl-files{list-style:none;padding:0}
+.rl-files li{padding:3px 0}
+.rl-files.lost li{text-decoration:line-through;color:var(--faint)}
+.rl-na{text-align:center;margin-top:22px}
+#runstats .statline{gap:18px 26px}
+#runstats .statline .s .v{font-size:21px}
+#runstats .statline .s .v small{font-size:12px}
+/* ---- logs, retention, usage, failures: Experiment page, experiment run Runs/usage/banner, Settings, Check models (B2) ---- */
+.masthead .projset{font:11px var(--font-sans);letter-spacing:.06em;color:var(--muted);margin-left:8px;border-bottom:1px dotted var(--link-rule)}
+.masthead .projset:hover,.masthead .projset.active{color:var(--accent);text-decoration:none}
+.warnc{color:var(--warn)}
+.ckb{font:9.5px var(--font-sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);background:var(--panel);border:1px solid var(--rule-soft);padding:0 5px;margin-left:5px;border-radius:var(--radius);vertical-align:1px;white-space:nowrap}
+.jfm{font:700 11px var(--font-sans);color:var(--warn);white-space:nowrap}
+.mx td.mxc.jf{color:var(--warn);background:var(--warn-bg)}
+.mx td.mxc.jf .mxs{color:var(--warn)}
+.okbox{border:1px solid var(--pos);padding:10px 14px;margin:16px 0;font:13.5px var(--font-sans);color:var(--ink)}
+.warnbox{border:1px solid var(--warn);background:var(--warn-bg);padding:10px 14px;margin:12px 0;font:13.5px/1.5 var(--font-sans);color:var(--ink)}
+.warnbox b{color:var(--warn)}
+.sechead{font:700 11.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink);margin:34px 0 10px;padding-top:12px;border-top:1px solid var(--rule)}
+.sechead .small{text-transform:none;letter-spacing:0;font-weight:400}
+.selbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:12px 0 0}
+.selbar .btn{padding:7px 16px;font-size:11px}
+.btn.danger{background:var(--neg);border-color:var(--neg)}
+.btn.danger[disabled]{background:var(--faint)}
+.bt tr.sel td{background:var(--hover)}
+.xruns input[type=checkbox],.runstab input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px;vertical-align:-2px}
+.banner{border:1px solid var(--warn);background:var(--warn-bg);padding:12px 16px;margin:22px 0 6px;color:var(--ink)}
+.banner .bk{font:700 11px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--warn);margin-bottom:6px}
+.banner .bp{padding:6px 0;display:grid;grid-template-columns:1fr auto;gap:2px 18px;align-items:center}
+.banner .bp+.bp{border-top:1px solid var(--rule-soft)}
+.banner .bt1{font-size:15px}
+.banner .bm1{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere;grid-column:1}
+.banner .bp>.small{grid-column:1}
+.banner .ba{grid-column:2;grid-row:1/span 3}
+.banner .ba .btn{padding:7px 14px;font-size:11px;white-space:nowrap}
+.runsbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 10px}
+.runsbar select,.runsbar input{font:13px var(--font-sans);color:var(--ink);background:var(--card);border:1px solid var(--rule);border-radius:var(--radius);padding:5px 8px}
+.runsbar input{min-width:220px}
+.rchips{display:inline-flex;gap:6px}
+.rchips button{font:11px var(--font-sans);letter-spacing:.08em;text-transform:uppercase;background:var(--panel);color:var(--muted);border:1px solid var(--rule-soft);border-radius:var(--radius);padding:5px 10px;cursor:pointer}
+.rchips button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.rchips button .n{font-weight:700;margin-left:4px}
+.runstab tbody tr[data-href]{cursor:pointer}
+.runstab tbody tr[data-href]:hover td{background:var(--hover)}
+.runstab tr.failrow td{background:var(--err-bg)}
+.runstab td{white-space:nowrap}
+.runstab td.errc{max-width:280px;overflow:hidden;text-overflow:ellipsis}
+.runstab .errsum{color:var(--neg)}
+.usage td.num{white-space:nowrap}
+.usage tr.judge td{color:var(--muted)}
+.setpage{max-width:860px}
+.setpage p{max-width:680px}
+.setrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0}
+.setrow .k{font:10.5px var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.setrow input#days{font:18px var(--font-display);width:110px;padding:5px 10px;background:var(--card);color:var(--ink);border:1px solid var(--rule);border-radius:var(--radius)}
+.setrow input#days:disabled{opacity:.45}
+.setrow.radio{cursor:pointer}
+.setrow.radio input[type=radio]{accent-color:var(--accent)}
+.whatlogs{background:var(--panel);padding:12px 16px;margin:16px 0;font-size:14px;max-width:860px}
+.whatlogs p{margin:6px 0}
+.probe{margin-top:12px}
+.probe .btn{width:100%}
+.probe .small div{margin-top:4px;overflow-wrap:anywhere}
+
+/* Broadsheet — the approved design (docs/design/final-mockups): paper, ink, crimson, editorial serif.
+   Every token a theme must set. Copy this file to start a new theme. */
+[data-theme="broadsheet"] {
+  /* type */
+  --font-body: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif;
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  --font-num: var(--font-display);
+  --font-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-mono: 'SF Mono', Menlo, Consolas, monospace;
+  --font-label: var(--font-sans);
+  --h1-style: normal;
+  --num-variant: oldstyle-nums;
+  --h1-size: 30px;
+  --h1-weight: 700;
+  --h1-spacing: -.01em;
+  --h1-transform: none;
+  --brand-weight: 700;
+  --takeaway-mark: "—";
+
+  /* surfaces and inks */
+  --bg: #f8f5ef;
+  --bg-image: none;
+  --paper: #f8f5ef;
+  --card: #fffdf7;
+  --panel: #f0ebdf;
+  --panel-soft: #f6f1e6;
+  --panel-rule: #e0d9c6;
+  --hover: #efe7d6;
+  --track: #eae3d3;
+  --ink: #1b1812;
+  --on-ink: #f8f5ef;
+  --muted: #6f6758;
+  --faint: #8c8371;
+  --faintest: #b3aa97;
+  --sel-sub: #cfc7b4;
+  --accent: #a03123;
+  --accent-ink: #f8f5ef;
+  --link: #a03123;
+  --pos: #1f6f50;
+  --neg: #a03123;
+  --err-bg: #f5e8e3;
+  --warn: #9a6400;
+  --warn-bg: #f7ecd6;
+  --add-bg: #e6efe2;
+  --agent-ink: #27456b;
+  --badge-bg: #1b1812;
+  --badge-ink: #e9bf62;
+  --judge-bar: #6b5e46;
+  --queued: #c9c1ad;
+  --shadow: rgba(27, 24, 18, .12);
+
+  /* rules and corners */
+  --rule: #d9d2c2;
+  --rule-soft: #e8e1d1;
+  --range: #b9b09c;
+  --link-rule: #a89f8d;
+  --radius: 2px;
+  --masthead-rule: 3px double #1b1812;
+  --masthead-shadow: none;
+  --fig-rule: 1px solid #1b1812;
+  --fig-tab: #a03123;
+  --fig-tab-top: -4px;
+  --table-rule: 2px solid #1b1812;
+  --tip-border: 1px solid #1b1812;
+  --table-head-rule: 1px solid #1b1812;
+
+  /* stat strip */
+  --stat-bg: transparent;
+  --stat-ink: #1b1812;
+  --stat-num: #1b1812;
+  --stat-key: #6f6758;
+  --stat-pos: #1f6f50;
+  --stat-neg: #a03123;
+  --stat-rule-top: 2px solid #1b1812;
+  --stat-rule-bottom: 1px solid #1b1812;
+  --stat-pad: 14px 2px;
+
+  /* subjects, in first-seen order on a page */
+  --subject-1: #8a7227;
+  --subject-2: #bc5210;
+  --subject-3: #27456b;
+  --subject-4: #1f6f50;
+  --subject-5: #6d3f6b;
+  --subject-6: #3f6f7a;
+  --subject-7: #7a5a2e;
+  --subject-8: #4a4f8c;
+
+  /* matrices: sequential ochre → khaki → sage; diverging rust ← paper → moss (hex only) */
+  --seq-0: #d8a84e;
+  --seq-mid: #cec495;
+  --seq-mid-at: .45;
+  --seq-1: #55774f;
+  --div-neg: #b4654f;
+  --div-zero: #f0ebdf;
+  --div-pos: #6f8f5f;
+  --cell-light-ink: #1b1812;
+  --cell-light-sub: #6f6758;
+  --cell-dark-ink: #f8f5ef;
+  --cell-dark-sub: #eee8da;
+  --cell-dark-from: .625;
+  --div-dark-from: .8;
+}
+
+/* g-experiments additions */
+.hrow .winsw{display:flex;align-items:center;gap:10px}
+.hrow .winsw .mini-toggle{margin-left:0}
+.winnote{font:12px var(--font-sans);color:var(--muted);text-align:right;min-height:15px;margin-top:4px}
+.statline.st8{gap:22px;justify-content:space-between;flex-wrap:nowrap}
+.statline.st8 .s .u{font-size:12px}
+.statline .s .v .nmv{font-size:18px}
+.statline .s .v .nmv.q{color:var(--faint)}
+.statline .s .k .wl{margin-left:0}
+.tabs.figtabs{margin:0 0 22px}
+.tabs .tabnote{margin-left:auto;align-self:center;font:12px var(--font-sans);color:var(--muted)}
+.rank{width:100%}
+.rank td{vertical-align:middle}
+.rank>thead th,.rank>tbody>tr.row>td{white-space:nowrap}
+.rank tr.unr td.small{white-space:normal}
+.rank tr.row{cursor:pointer}
+.rank tr.row:hover td{background:var(--hover)}
+.rank tr.row.open td,.rank tr.det td{background:var(--panel-soft)}
+.rank tr.det td{padding:4px 10px 14px}
+.rank td.rk{color:var(--muted);width:22px}
+.rank td.nm{white-space:nowrap}
+.rank td.nm .sub{display:block;margin:1px 0 0 17px;line-height:1.2}
+.rank .caret{color:var(--accent);font-size:11px;margin-left:4px}
+.rank tr.open .caret,.subt tr.on .caret{display:inline-block;transform:rotate(90deg)}
+.rank td.wr{white-space:nowrap}
+.wrbar{display:inline-block;position:relative;width:96px;height:10px;background:var(--track);vertical-align:-1px;margin-right:8px}
+.wrbar i{position:absolute;left:0;top:0;bottom:0}
+.wrbar em{position:absolute;left:50%;top:-3px;bottom:-3px;border-left:1px solid var(--ink);opacity:.5}
+.rank tr.unr td{color:var(--faint)}
+.seeall{margin-top:8px;font:12.5px var(--font-sans)}
+.dethead{font:700 10.5px var(--font-sans);letter-spacing:.11em;text-transform:uppercase;margin:6px 0 4px}
+.dethead .small{text-transform:none;letter-spacing:0;font-weight:400}
+.subt{width:100%;margin:0 0 8px;background:var(--card)}
+.subt td{padding:5px 8px}
+.subt tr.srow{cursor:pointer}.subt tr.srow:hover td{background:var(--hover)}
+.subt tr.sdet td{font:12.5px var(--font-sans);background:var(--card)}
+.detline{font:12.5px var(--font-sans);margin:5px 0;line-height:1.6}
+.detline .k,.subt .k{font:700 10px var(--font-sans);letter-spacing:.11em;text-transform:uppercase;color:var(--muted);margin-right:6px}
+.empty{border:1px solid var(--rule);background:var(--card);padding:16px 20px;margin:0 0 22px;font-size:16px}
+.empty .small{display:block;margin-top:6px}
+.sample{position:relative;border:1px dashed var(--warn);padding:26px 16px 14px;background:repeating-linear-gradient(-45deg,transparent 0 14px,rgba(154,100,0,.035) 14px 28px)}
+.sample .stag{position:absolute;top:-1px;left:-1px;font:700 10.5px var(--font-sans);letter-spacing:.14em;text-transform:uppercase;background:var(--warn);color:var(--paper);padding:3px 9px}
+.sample .stag span{font-weight:400;letter-spacing:.04em;text-transform:none}
+.fig .chips{margin:0 0 8px}
+.runsbar .dr{display:inline-flex;align-items:center;gap:5px}
+.runsbar .dr input{min-width:0;width:130px}
+.runsbar input[type=search]{min-width:200px;flex:1 1 200px}
+.runstab .meanbar{width:60px}
+.runstab td{white-space:nowrap}
+.pin{font:10px var(--font-sans);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);padding:0 5px;margin-left:8px;vertical-align:2px}
+.rl-more{margin-top:12px;display:flex;align-items:center;gap:12px}
+</style></head>
+<body><div class="sheet">
+<div class="masthead"><a class="t" href="#">bench<i>.</i></a><span class="sub" data-word="masthead.sub" data-default="the experiment record">the experiment record</span><span class="root has-def" id="root" data-tip="&lt;b&gt;Project root&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;The project folder this bench ui serves: its benchmarks, experiments, and results.&lt;/span&gt;&lt;br&gt;&lt;span class=&quot;mono small&quot;&gt;██████████████████████&lt;/span&gt;">benchmarks</span><a class="projset" id="proj-settings" href="#" data-word="nav.projectSettings" data-default="project settings">project settings</a><label class="projpick" hidden=""><select id="proj-pick" aria-label="Project"><option value="benchmarks" selected="">benchmarks</option></select></label><nav><a href="#" data-nav="projects" data-word="nav.projects" data-default="Projects">Projects</a><a href="#" data-to="/" data-nav="home" data-word="nav.home" class="inproj active" data-default="Experiments">Experiments</a><a href="#" data-to="/compare" data-nav="compare" data-word="nav.compare" class="inproj" data-default="Compare">Compare</a><a href="#" data-to="/run" data-nav="run" data-word="nav.run" class="inproj" data-default="Run">Run</a><a href="#" data-nav="settings" data-word="nav.settings" data-default="Settings">Settings</a><label class="themer"><span data-word="theme.label" data-default="Theme">Theme</span><select id="theme-pick" aria-label="Theme"><option value="broadsheet" selected="">Broadsheet</option><option value="metrics">Metrics</option><option value="faceoff">Face-off</option><option value="showdown">Showdown</option><option value="danceoff">Dance-off</option><option value="rapbattle">Rap battle</option></select></label></nav></div>
+<main id="main"><div class="hrow"><div style="flex:1 1 auto"><div class="kicker">Experiments<span data-win> · all time</span></div><h1>The standings</h1></div><div><div class="winsw"><span class="small has-def" data-tip="&lt;b&gt;Window&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Which experiment runs count, by start date. Applies to every number and figure on this page.&lt;/span&gt;">WINDOW</span><div class="mini-toggle"><button data-win="30 d">30 d</button><button data-win="90 d">90 d</button><button class="active" data-win="all">all</button></div></div><div class="winnote"></div></div></div><div class="takeaway"><b>gpt-6.2-sol</b> wins 75% of its head-to-heads (4-1-1); <b>qwen4-35b-a3b</b> has the best mean at 94.2; one run is live (36 of 60).</div><div class="statline st8"><div class="s"><span class="k"><span class="has-def" data-tip="&lt;b&gt;Experiment runs&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Experiment runs started in the window (header switch; all time by default), live ones included.&lt;/span&gt;">Experiment runs</span></span><span class="v">10<small> (1 live)</small></span></div><div class="s"><span class="k"><span class="has-def" data-tip="&lt;b&gt;Agent runs&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Runs (benchmark × subject × repeat) in the experiment runs started in the window, any status.&lt;/span&gt;">Agent runs</span></span><span class="v">341</span></div><div class="s"><span class="k"><span class="has-def" data-tip="&lt;b&gt;Spend&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Total spend of the experiment runs started in the window: subjects plus judges.&lt;/span&gt;">Spend</span></span><span class="v">$40.94</span><span class=u>subjects $13.42 · judges $27.52</span></div><div class="s"><span class="k"><span class="has-def" data-tip="&lt;b&gt;Live now&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Runs finished out of all runs in the experiment run going now. Failed, timed-out and cancelled runs count as finished.&lt;/span&gt;">Live now</span></span><span class="v"><span class="crim">36</span><small> of 60</small></span><span class=u>ergo-vs-gpt-sol</span></div><div class="s"><span class="k"><span class="has-def" data-tip="&lt;b&gt;Best model&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Highest head-to-head win rate among models with scores on at least 3 benchmarks. Win rate = (wins + ties/2) / comparisons. Per experiment run × benchmark, a model&#x27;s score is the mean over its setups there; every pair of different models on that benchmark is one comparison: higher wins, a gap under 1 point is a tie (half a win). Comparisons happen only inside one experiment run (same judges) on the same benchmark. Per benchmark, a setup&#x27;s score is the mean of its runs&#x27; final scores; runs that are judge failed, failed, timed out, cancelled or have no score are left out.&lt;/span&gt;">Best model</span></span><span class="v"><span class="nmv">gpt-6.2-sol</span><small> 75%</small></span><span class=u>4-1-1 · mean 91.1</span></div><div class="s"><span class="k"><span class="has-def" data-tip="&lt;b&gt;Worst model&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Lowest head-to-head win rate among models with scores on at least 3 benchmarks.&lt;/span&gt;">Worst model</span></span><span class="v"><span class="nmv">amazon-ergo</span><small> 25%</small></span><span class=u>1-4-1 · mean 88.7</span></div><div class="s"><span class="k"><span class="has-def" data-tip="&lt;b&gt;Best harness&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Highest harness win rate over same-model pairs (one model under two harnesses, same experiment run and benchmark). Harness effect: the mean score difference against the other harness over the same-model pairs, in points.&lt;/span&gt;">Best harness</span></span><span class="v"><span class="nmv q">—</span></span><span class=u>no pairs yet</span></div><div class="s"><span class="k"><span class="has-def" data-tip="&lt;b&gt;Worst harness&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Lowest harness win rate over same-model pairs.&lt;/span&gt;">Worst harness</span></span><span class="v"><span class="nmv q">—</span></span><span class=u>only omp has run</span></div></div><div class="tabs figtabs"><button class="" data-tabbtn="fig" data-pane="t-models">Models</button><button class="" data-tabbtn="fig" data-pane="t-harness">Harnesses</button><button class="active" data-tabbtn="fig" data-pane="t-setups">Setups</button><span class="tabnote">The tab sets both figures</span></div><div class="tabpane" id="t-models" data-tabgroup="fig"><div class="grid"><div class="fig" style="grid-column:span 7;"><div class="figtitle"><span class="fno">Fig. 1</span>Models — head-to-head win rate, all experiment runs</div><div class="figsub">Ranked by head-to-head win rate; mean score beside it · bar = win rate, tick = 50% · click a model for its setups</div><table class="bt rank"><thead><tr><th class="num">#</th><th>Model</th><th><span class="has-def" data-tip="&lt;b&gt;Win rate&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Win rate = (wins + ties/2) / comparisons. Per experiment run × benchmark, a model&#x27;s score is the mean over its setups there; every pair of different models on that benchmark is one comparison: higher wins, a gap under 1 point is a tie (half a win). Comparisons happen only inside one experiment run (same judges) on the same benchmark. Per benchmark, a setup&#x27;s score is the mean of its runs&#x27; final scores; runs that are judge failed, failed, timed out, cancelled or have no score are left out.&lt;/span&gt;">Win rate</span></th><th><span class="has-def" data-tip="&lt;b&gt;W-L-T&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Wins – losses – ties over every head-to-head comparison.&lt;/span&gt;">W-L-T</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Comp.&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Head-to-head comparisons: one per pair of rows on the same benchmark in the same experiment run.&lt;/span&gt;">Comp.</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Mean&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Mean over benchmarks of the model&#x27;s per-benchmark score across all experiment runs; each benchmark counts once. Shown beside the win rate, not used to rank.&lt;/span&gt;">Mean</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Bench · runs&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Benchmarks with a score · experiment runs it scored in. Fewer than 3 benchmarks shows “few runs”, and the row is never best or worst.&lt;/span&gt;">Bench · runs</span></th></tr></thead><tbody><tr class="row" data-open="1"><td class="num rk">1</td><td class="nm"><span class="sw" style="background:#8a7227" data-tip="&lt;b&gt;gpt-6.2-sol&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Merged model id. Raw ids: bedrock-dual/global.openai.gpt-6.2-sol&lt;/span&gt;"></span><b data-tip="&lt;b&gt;gpt-6.2-sol&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Merged model id. Raw ids: bedrock-dual/global.openai.gpt-6.2-sol&lt;/span&gt;">gpt-6.2-sol</b> <span class=caret>▸</span></td><td class="wr"><span class="wrbar"><i style="width:75.0%;background:#8a7227"></i><em></em></span><b>75%</b></td><td class="num">4-1-1</td><td class="num">6</td><td class="num"><b>91.1</b></td><td class="num small">6 · 1</td></tr><tr class="det" hidden><td></td><td colspan="6"><div class="dethead">Setups of gpt-6.2-sol <span class="small">— mean and win rate among all setups (Setups tab); click a setup for its experiment runs</span></div><table class="bt subt"><thead><tr><th>Harness</th><th>Agent</th><th>Thinking</th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Mean&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Mean over benchmarks of the setup&#x27;s per-benchmark score across all experiment runs; each benchmark counts once.&lt;/span&gt;">Mean</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Win rate&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Win rate = (wins + ties/2) / comparisons. A setup is harness + model + agent + thinking. Every pair of different setups on the same benchmark in the same experiment run is one comparison: higher wins, a gap under 1 point is a tie (half a win). Comparisons happen only inside one experiment run (same judges) on the same benchmark. Per benchmark, a setup&#x27;s score is the mean of its runs&#x27; final scores; runs that are judge failed, failed, timed out, cancelled or have no score are left out.&lt;/span&gt;">Win rate</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;W-L-T&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Wins – losses – ties over every head-to-head comparison.&lt;/span&gt;">W-L-T</span></th><th></th></tr></thead><tbody><tr class="srow" data-open="1"><td>omp</td><td>base</td><td>high</td><td class="num"><b>91.1</b></td><td class="num">75%</td><td class="num">4-1-1</td><td class="small">1 runs <span class="caret">▸</span></td></tr><tr class="sdet" hidden><td colspan="7"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;ergo-vs-gpt-sol/20261214-185834&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;10 benchmarks × 2 subjects · started 14 Dec 18:58&lt;/span&gt;"><b>ergo-vs-gpt-sol</b></a><span class="small">/20261214-185834</span><br><span class="k">Labels</span> <span class="mono small">gpt-6.2</span></td></tr></tbody></table><div class="detline"><span class="k">Benchmarks</span> <a class="bm" href="#">code-review/easy/clean-change</a> <b>72.2</b> · <a class="bm" href="#">code-review/hard/ts-security</a> <b>87.0</b> · <a class="bm" href="#">code-review/medium/python-planted-bugs</a> <b>96.4</b> · <a class="bm" href="#">coding/easy/csv-import-bug</a> <b>97.5</b> · <a class="bm" href="#">coding/hard/order-pricing-refactor</a> <b>93.8</b> · <a class="bm" href="#">coding/medium/token-bucket-limiter</a> <b>100.0</b></div><div class="detline"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;ergo-vs-gpt-sol/20261214-185834&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;10 benchmarks × 2 subjects · started 14 Dec 18:58&lt;/span&gt;"><b>ergo-vs-gpt-sol</b></a><span class="small">/20261214-185834</span></div><div class="detline"><span class="k">Raw ids merged</span> <span class="mono small">bedrock-dual/global.openai.gpt-6.2-sol</span></div></td></tr><tr class="row" data-open="1"><td class="num rk">2</td><td class="nm"><span class="sw" style="background:#bc5210" data-tip="&lt;b&gt;qwen4-35b-a3b&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Merged model id. Raw ids: devdesk-gpu/qwen4-35b-a3b&lt;/span&gt;"></span><b data-tip="&lt;b&gt;qwen4-35b-a3b&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Merged model id. Raw ids: devdesk-gpu/qwen4-35b-a3b&lt;/span&gt;">qwen4-35b-a3b</b> <span class=caret>▸</span></td><td class="wr"><span class="wrbar"><i style="width:70.0%;background:#bc5210"></i><em></em></span><b>70%</b></td><td class="num">5-1-4</td><td class="num">10</td><td class="num"><b>94.2</b></td><td class="num small">6 · 5</td></tr><tr class="det" hidden><td></td><td colspan="6"><div class="dethead">Setups of qwen4-35b-a3b <span class="small">— mean and win rate among all setups (Setups tab); click a setup for its experiment runs</span></div><table class="bt subt"><thead><tr><th>Harness</th><th>Agent</th><th>Thinking</th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Mean&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Mean over benchmarks of the setup&#x27;s per-benchmark score across all experiment runs; each benchmark counts once.&lt;/span&gt;">Mean</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Win rate&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Win rate = (wins + ties/2) / comparisons. A setup is harness + model + agent + thinking. Every pair of different setups on the same benchmark in the same experiment run is one comparison: higher wins, a gap under 1 point is a tie (half a win). Comparisons happen only inside one experiment run (same judges) on the same benchmark. Per benchmark, a setup&#x27;s score is the mean of its runs&#x27; final scores; runs that are judge failed, failed, timed out, cancelled or have no score are left out.&lt;/span&gt;">Win rate</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;W-L-T&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Wins – losses – ties over every head-to-head comparison.&lt;/span&gt;">W-L-T</span></th><th></th></tr></thead><tbody><tr class="srow" data-open="1"><td>omp</td><td>base</td><td>default</td><td class="num"><b>95.1</b></td><td class="num">72%</td><td class="num">9-1-8</td><td class="small">2 runs <span class="caret">▸</span></td></tr><tr class="sdet" hidden><td colspan="7"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-041941&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 04:19&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-041941</span> · <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-032034&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 03:20&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-032034</span><br><span class="k">Labels</span> <span class="mono small">qwen-base</span></td></tr><tr class="srow" data-open="1"><td>omp</td><td>free-developer</td><td>high</td><td class="num"><b>93.4</b></td><td class="num">45%</td><td class="num">3-5-11</td><td class="small">5 runs <span class="caret">▸</span></td></tr><tr class="sdet" hidden><td colspan="7"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-041941&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 04:19&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-041941</span> · <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-032034&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 03:20&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-032034</span> · <a href="#" data-tip="&lt;b&gt;smoke-docker/20261210-201331&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;1 benchmarks × 1 subjects · started 10 Dec 20:13&lt;/span&gt;"><b>smoke-docker</b></a><span class="small">/20261210-201331</span> · <a href="#" data-tip="&lt;b&gt;smoke/20261210-201331&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;1 benchmarks × 1 subjects · started 10 Dec 20:13&lt;/span&gt;"><b>smoke</b></a><span class="small">/20261210-201331</span> · <a href="#" data-tip="&lt;b&gt;smoke/20261210-200852&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;1 benchmarks × 1 subjects · started 10 Dec 20:08&lt;/span&gt;"><b>smoke</b></a><span class="small">/20261210-200852</span><br><span class="k">Labels</span> <span class="mono small">qwen</span></td></tr></tbody></table><div class="detline"><span class="k">Benchmarks</span> <a class="bm" href="#">code-review/easy/clean-change</a> <b>70.8</b> · <a class="bm" href="#">code-review/medium/python-planted-bugs</a> <b>98.8</b> · <a class="bm" href="#">coding/easy/csv-import-bug</a> <b>99.6</b> · <a class="bm" href="#">coding/medium/token-bucket-limiter</a> <b>100.0</b> · <a class="bm" href="#">docs/easy/cli-readme</a> <b>96.1</b> · <a class="bm" href="#">docs/medium/architecture-doc</a> <b>100.0</b></div><div class="detline"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-041941&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 04:19&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-041941</span> · <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-032034&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 03:20&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-032034</span> · <a href="#" data-tip="&lt;b&gt;smoke-docker/20261210-201331&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;1 benchmarks × 1 subjects · started 10 Dec 20:13&lt;/span&gt;"><b>smoke-docker</b></a><span class="small">/20261210-201331</span> · <a href="#" data-tip="&lt;b&gt;smoke/20261210-201331&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;1 benchmarks × 1 subjects · started 10 Dec 20:13&lt;/span&gt;"><b>smoke</b></a><span class="small">/20261210-201331</span> · <a href="#" data-tip="&lt;b&gt;smoke/20261210-200852&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;1 benchmarks × 1 subjects · started 10 Dec 20:08&lt;/span&gt;"><b>smoke</b></a><span class="small">/20261210-200852</span></div><div class="detline"><span class="k">Raw ids merged</span> <span class="mono small">devdesk-gpu/qwen4-35b-a3b</span></div></td></tr><tr class="row" data-open="1"><td class="num rk">3</td><td class="nm"><span class="sw" style="background:#27456b" data-tip="&lt;b&gt;grok-4.7&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Merged model id. Raw ids: kiro/grok-4.7&lt;/span&gt;"></span><b data-tip="&lt;b&gt;grok-4.7&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Merged model id. Raw ids: kiro/grok-4.7&lt;/span&gt;">grok-4.7</b> <span class=caret>▸</span></td><td class="wr"><span class="wrbar"><i style="width:30.0%;background:#27456b"></i><em></em></span><b>30%</b></td><td class="num">1-5-4</td><td class="num">10</td><td class="num"><b>83.1</b></td><td class="num small">7 · 2</td></tr><tr class="det" hidden><td></td><td colspan="6"><div class="dethead">Setups of grok-4.7 <span class="small">— mean and win rate among all setups (Setups tab); click a setup for its experiment runs</span></div><table class="bt subt"><thead><tr><th>Harness</th><th>Agent</th><th>Thinking</th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Mean&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Mean over benchmarks of the setup&#x27;s per-benchmark score across all experiment runs; each benchmark counts once.&lt;/span&gt;">Mean</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Win rate&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Win rate = (wins + ties/2) / comparisons. A setup is harness + model + agent + thinking. Every pair of different setups on the same benchmark in the same experiment run is one comparison: higher wins, a gap under 1 point is a tie (half a win). Comparisons happen only inside one experiment run (same judges) on the same benchmark. Per benchmark, a setup&#x27;s score is the mean of its runs&#x27; final scores; runs that are judge failed, failed, timed out, cancelled or have no score are left out.&lt;/span&gt;">Win rate</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;W-L-T&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Wins – losses – ties over every head-to-head comparison.&lt;/span&gt;">W-L-T</span></th><th></th></tr></thead><tbody><tr class="srow" data-open="1"><td>omp</td><td>grok</td><td>high</td><td class="num"><b>83.1</b></td><td class="num">34%</td><td class="num">2-8-9</td><td class="small">2 runs <span class="caret">▸</span></td></tr><tr class="sdet" hidden><td colspan="7"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-041941&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 04:19&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-041941</span> · <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-032034&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 03:20&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-032034</span><br><span class="k">Labels</span> <span class="mono small">grok, grok-author</span></td></tr></tbody></table><div class="detline"><span class="k">Benchmarks</span> <a class="bm" href="#">code-review/easy/clean-change</a> <b>60.4</b> · <a class="bm" href="#">code-review/medium/python-planted-bugs</a> <b>99.2</b> · <a class="bm" href="#">coding/easy/csv-import-bug</a> <b>98.1</b> · <a class="bm" href="#">coding/medium/token-bucket-limiter</a> <b>100.0</b> · <a class="bm" href="#">docs/easy/cli-readme</a> <b>98.4</b> · <a class="bm" href="#">docs/medium/architecture-doc</a> <b>95.3</b> · <a class="bm" href="#">workflows/medium/write-review-revise</a> <b>30.2</b></div><div class="detline"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-041941&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 04:19&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-041941</span> · <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-032034&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 03:20&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-032034</span></div><div class="detline"><span class="k">Raw ids merged</span> <span class="mono small">kiro/grok-4.7</span></div></td></tr><tr class="row" data-open="1"><td class="num rk">4</td><td class="nm"><span class="sw" style="background:#1f6f50" data-tip="&lt;b&gt;amazon-ergo&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Merged model id. Raw ids: kiro/amazon-ergo&lt;/span&gt;"></span><b data-tip="&lt;b&gt;amazon-ergo&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Merged model id. Raw ids: kiro/amazon-ergo&lt;/span&gt;">amazon-ergo</b> <span class=caret>▸</span></td><td class="wr"><span class="wrbar"><i style="width:25.0%;background:#1f6f50"></i><em></em></span><b>25%</b></td><td class="num">1-4-1</td><td class="num">6</td><td class="num"><b>88.7</b></td><td class="num small">6 · 1</td></tr><tr class="det" hidden><td></td><td colspan="6"><div class="dethead">Setups of amazon-ergo <span class="small">— mean and win rate among all setups (Setups tab); click a setup for its experiment runs</span></div><table class="bt subt"><thead><tr><th>Harness</th><th>Agent</th><th>Thinking</th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Mean&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Mean over benchmarks of the setup&#x27;s per-benchmark score across all experiment runs; each benchmark counts once.&lt;/span&gt;">Mean</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Win rate&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Win rate = (wins + ties/2) / comparisons. A setup is harness + model + agent + thinking. Every pair of different setups on the same benchmark in the same experiment run is one comparison: higher wins, a gap under 1 point is a tie (half a win). Comparisons happen only inside one experiment run (same judges) on the same benchmark. Per benchmark, a setup&#x27;s score is the mean of its runs&#x27; final scores; runs that are judge failed, failed, timed out, cancelled or have no score are left out.&lt;/span&gt;">Win rate</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;W-L-T&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Wins – losses – ties over every head-to-head comparison.&lt;/span&gt;">W-L-T</span></th><th></th></tr></thead><tbody><tr class="srow" data-open="1"><td>omp</td><td>base</td><td>high</td><td class="num"><b>88.7</b></td><td class="num">25%</td><td class="num">1-4-1</td><td class="small">1 runs <span class="caret">▸</span></td></tr><tr class="sdet" hidden><td colspan="7"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;ergo-vs-gpt-sol/20261214-185834&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;10 benchmarks × 2 subjects · started 14 Dec 18:58&lt;/span&gt;"><b>ergo-vs-gpt-sol</b></a><span class="small">/20261214-185834</span><br><span class="k">Labels</span> <span class="mono small">amazon-ergo, subject-1</span></td></tr></tbody></table><div class="detline"><span class="k">Benchmarks</span> <a class="bm" href="#">code-review/easy/clean-change</a> <b>68.1</b> · <a class="bm" href="#">code-review/hard/ts-security</a> <b>88.5</b> · <a class="bm" href="#">code-review/medium/python-planted-bugs</a> <b>91.1</b> · <a class="bm" href="#">coding/easy/csv-import-bug</a> <b>93.3</b> · <a class="bm" href="#">coding/hard/order-pricing-refactor</a> <b>94.4</b> · <a class="bm" href="#">coding/medium/token-bucket-limiter</a> <b>96.7</b></div><div class="detline"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;ergo-vs-gpt-sol/20261214-185834&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;10 benchmarks × 2 subjects · started 14 Dec 18:58&lt;/span&gt;"><b>ergo-vs-gpt-sol</b></a><span class="small">/20261214-185834</span></div><div class="detline"><span class="k">Raw ids merged</span> <span class="mono small">kiro/amazon-ergo</span></div></td></tr><tr class="row more unr" hidden><td class="num rk">–</td><td class="nm"><span class="sw" style="background:#b3aa97" data-tip="&lt;b&gt;glm-5.4&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;No scored run: every run failed or its judges failed.&lt;/span&gt;"></span>glm-5.4</td><td colspan="5" class="small">unranked — ran in 1 experiment run (ergo-vs-glm/20261212-031051), none scored: every run failed or its judges failed</td></tr></tbody></table><div class="seeall"><button class="linkbtn" data-seeall="1" data-n="5">See all 5</button><span class="small"> · 4 ranked, 1 unranked</span></div><div class="figcap"><b>gpt-6.2-sol</b> wins most head-to-heads (75%, 4-1-1); <b>qwen4-35b-a3b</b> has the best mean (94.2) but ties 4 of its 10.</div></div><div class="fig" style="grid-column:span 5;"><div class="figtitle"><span class="fno">Fig. 2</span>The season — models across experiment runs</div><div class="figsub">Mean score per experiment run, in time order · hover a point · top 5 shown, toggle the rest</div><div class="chips"><button class="on" data-chip="0"><span class="sw" style="background:#8a7227" data-tip="&lt;b&gt;gpt-6.2-sol&lt;/b&gt;"></span>gpt-6.2-sol</button><button class="on" data-chip="1"><span class="sw" style="background:#bc5210" data-tip="&lt;b&gt;qwen4-35b-a3b&lt;/b&gt;"></span>qwen4-35b-a3b</button><button class="on" data-chip="2"><span class="sw" style="background:#27456b" data-tip="&lt;b&gt;grok-4.7&lt;/b&gt;"></span>grok-4.7</button><button class="on" data-chip="3"><span class="sw" style="background:#1f6f50" data-tip="&lt;b&gt;amazon-ergo&lt;/b&gt;"></span>amazon-ergo</button></div><svg viewBox="0 0 470 272" width="470" height="272" xmlns="http://www.w3.org/2000/svg" role="img"><line class="c-grid" x1="40" y1="232.0" x2="450" y2="232.0" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="236.0" text-anchor="end" font-size="11">75</text><line class="c-grid" x1="40" y1="188.8" x2="450" y2="188.8" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="192.8" text-anchor="end" font-size="11">80</text><line class="c-grid" x1="40" y1="145.6" x2="450" y2="145.6" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="149.6" text-anchor="end" font-size="11">85</text><line class="c-grid" x1="40" y1="102.4" x2="450" y2="102.4" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="106.4" text-anchor="end" font-size="11">90</text><line class="c-grid" x1="40" y1="59.2" x2="450" y2="59.2" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="63.2" text-anchor="end" font-size="11">95</text><line class="c-grid" x1="40" y1="16.0" x2="450" y2="16.0" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="20.0" text-anchor="end" font-size="11">100</text><line class="c-grid" x1="58.0" y1="16" x2="58.0" y2="232" stroke-width="1"></line><text class="c-axis" x="58.0" y="248" text-anchor="middle" font-size="11">10 Dec</text><text class="c-axis" x="58.0" y="262" text-anchor="middle" font-size="10.5">20:08</text><line class="c-grid" x1="132.8" y1="16" x2="132.8" y2="232" stroke-width="1"></line><text class="c-axis" x="132.8" y="248" text-anchor="middle" font-size="11">10 Dec</text><text class="c-axis" x="132.8" y="262" text-anchor="middle" font-size="10.5">20:13</text><line class="c-grid" x1="207.6" y1="16" x2="207.6" y2="232" stroke-width="1"></line><text class="c-axis" x="207.6" y="248" text-anchor="middle" font-size="11">10 Dec</text><text class="c-axis" x="207.6" y="262" text-anchor="middle" font-size="10.5">20:13</text><line class="c-grid" x1="282.4" y1="16" x2="282.4" y2="232" stroke-width="1"></line><text class="c-axis" x="282.4" y="248" text-anchor="middle" font-size="11">11 Dec</text><text class="c-axis" x="282.4" y="262" text-anchor="middle" font-size="10.5">03:20</text><line class="c-grid" x1="357.2" y1="16" x2="357.2" y2="232" stroke-width="1"></line><text class="c-axis" x="357.2" y="248" text-anchor="middle" font-size="11">11 Dec</text><text class="c-axis" x="357.2" y="262" text-anchor="middle" font-size="10.5">04:19</text><line class="c-grid" x1="432.0" y1="16" x2="432.0" y2="232" stroke-width="1"></line><text class="c-axis" x="432.0" y="248" text-anchor="middle" font-size="11">14 Dec</text><text class="c-axis" x="432.0" y="262" text-anchor="middle" font-size="10.5">18:58</text><g data-s="0"><path d="M432.0,92.6" fill="none" style="stroke:#8a7227" stroke-width="2"></path><circle cx="432.0" cy="92.6" r="4" style="fill:#8a7227" data-tip="&lt;b&gt;gpt-6.2-sol&lt;/b&gt;&lt;br&gt;&lt;b&gt;91.1&lt;/b&gt; mean score · ergo-vs-gpt-sol/20261214-185834"></circle></g><g data-s="1"><path d="M58.0,16.0 L132.8,16.0 L207.6,16.0 L282.4,32.2 L357.2,62.8" fill="none" style="stroke:#bc5210" stroke-width="2"></path><circle cx="58.0" cy="16.0" r="4" style="fill:#bc5210" data-tip="&lt;b&gt;qwen4-35b-a3b&lt;/b&gt;&lt;br&gt;&lt;b&gt;100.0&lt;/b&gt; mean score · smoke/20261210-200852"></circle><circle cx="132.8" cy="16.0" r="4" style="fill:#bc5210" data-tip="&lt;b&gt;qwen4-35b-a3b&lt;/b&gt;&lt;br&gt;&lt;b&gt;100.0&lt;/b&gt; mean score · smoke/20261210-201331"></circle><circle cx="207.6" cy="16.0" r="4" style="fill:#bc5210" data-tip="&lt;b&gt;qwen4-35b-a3b&lt;/b&gt;&lt;br&gt;&lt;b&gt;100.0&lt;/b&gt; mean score · smoke-docker/20261210-201331"></circle><circle cx="282.4" cy="32.2" r="4" style="fill:#bc5210" data-tip="&lt;b&gt;qwen4-35b-a3b&lt;/b&gt;&lt;br&gt;&lt;b&gt;98.1&lt;/b&gt; mean score · qwen-vs-grok/20261211-032034"></circle><circle cx="357.2" cy="62.8" r="4" style="fill:#bc5210" data-tip="&lt;b&gt;qwen4-35b-a3b&lt;/b&gt;&lt;br&gt;&lt;b&gt;94.6&lt;/b&gt; mean score · qwen-vs-grok/20261211-041941"></circle></g><g data-s="2"><path d="M282.4,34.9 L357.2,161.2" fill="none" style="stroke:#27456b" stroke-width="2"></path><circle cx="282.4" cy="34.9" r="4" style="fill:#27456b" data-tip="&lt;b&gt;grok-4.7&lt;/b&gt;&lt;br&gt;&lt;b&gt;97.8&lt;/b&gt; mean score · qwen-vs-grok/20261211-032034"></circle><circle cx="357.2" cy="161.2" r="4" style="fill:#27456b" data-tip="&lt;b&gt;grok-4.7&lt;/b&gt;&lt;br&gt;&lt;b&gt;83.2&lt;/b&gt; mean score · qwen-vs-grok/20261211-041941"></circle></g><g data-s="3"><path d="M432.0,113.6" fill="none" style="stroke:#1f6f50" stroke-width="2"></path><circle cx="432.0" cy="113.6" r="4" style="fill:#1f6f50" data-tip="&lt;b&gt;amazon-ergo&lt;/b&gt;&lt;br&gt;&lt;b&gt;88.7&lt;/b&gt; mean score · ergo-vs-gpt-sol/20261214-185834"></circle></g></svg><div class="figcap">Each model has met only one rival so far: qwen and grok in qwen-vs-grok, gpt-6.2-sol and amazon-ergo in the live ergo-vs-gpt-sol.</div></div></div></div><div class="tabpane" id="t-harness" data-tabgroup="fig"><div class="empty"><b>No experiment has run one model in two harnesses yet.</b> Add the same model under omp and claude to an experiment to see this.<span class="small">Every scored run so far used omp, so there is no same-model pair to compare. Below: what the tab will look like, with invented numbers.</span></div><div class="sample"><div class="stag">Sample <span>— invented numbers, not your data</span></div><div class="grid"><div class="fig" style="grid-column:span 7;"><div class="figtitle"><span class="fno">Fig. 1</span>Harnesses — same-model head-to-head</div><div class="figsub">Same model, two harnesses, same experiment run and benchmark · effect = mean score difference</div><table class="bt rank"><thead><tr><th class="num">#</th><th>Harness</th><th><span class="has-def" data-tip="&lt;b&gt;Win rate&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Win rate = (wins + ties/2) / pairs. Only pairs where the same model ran in two harnesses in the same experiment run on the same benchmark count; higher wins, a gap under 1 point is a tie.&lt;/span&gt;">Win rate</span></th><th><span class="has-def" data-tip="&lt;b&gt;W-L-T&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Wins – losses – ties over every head-to-head comparison.&lt;/span&gt;">W-L-T</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Pairs&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Same-model pairs: the same merged model under this harness and another, in one experiment run, on one benchmark.&lt;/span&gt;">Pairs</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Effect&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Harness effect: the mean score difference against the other harness over the same-model pairs, in points.&lt;/span&gt;">Effect</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Models · runs&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Models that ran under this harness and another · experiment runs with such a pair.&lt;/span&gt;">Models · runs</span></th></tr></thead><tbody><tr class="row" data-open="1"><td class="num rk">1</td><td class="nm"><span class="sw" style="background:#8a7227" data-tip="&lt;b&gt;claude&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Harness (Sample, invented numbers)&lt;/span&gt;"></span><b data-tip="&lt;b&gt;claude&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Harness (Sample, invented numbers)&lt;/span&gt;">claude</b></td><td class="wr"><span class="wrbar"><i style="width:64.0%;background:#8a7227"></i><em></em></span><b>64%</b></td><td class="num">8-4-2</td><td class="num">14</td><td class="num"><b>+2.6</b></td><td class="num small">2 · 3</td></tr><tr class="row" data-open="1"><td class="num rk">2</td><td class="nm"><span class="sw" style="background:#bc5210" data-tip="&lt;b&gt;omp&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Harness (Sample, invented numbers)&lt;/span&gt;"></span><b data-tip="&lt;b&gt;omp&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Harness (Sample, invented numbers)&lt;/span&gt;">omp</b></td><td class="wr"><span class="wrbar"><i style="width:50.0%;background:#bc5210"></i><em></em></span><b>50%</b></td><td class="num">9-9-4</td><td class="num">22</td><td class="num"><b>+0.0</b></td><td class="num small">3 · 4</td></tr><tr class="row" data-open="1"><td class="num rk">3</td><td class="nm"><span class="sw" style="background:#27456b" data-tip="&lt;b&gt;kiro&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Harness (Sample, invented numbers)&lt;/span&gt;"></span><b data-tip="&lt;b&gt;kiro&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Harness (Sample, invented numbers)&lt;/span&gt;">kiro</b></td><td class="wr"><span class="wrbar"><i style="width:29.0%;background:#27456b"></i><em></em></span><b>29%</b></td><td class="num">2-6-2</td><td class="num">10</td><td class="num"><b>-3.1</b></td><td class="num small">1 · 2</td></tr></tbody></table><div class="figcap"><b>claude</b> beats omp on the same model in 8 of 14 pairs, +2.6 points on average.</div></div><div class="fig" style="grid-column:span 5;"><div class="figtitle"><span class="fno">Fig. 2</span>The season — harnesses across experiment runs</div><div class="figsub">Mean score per experiment run, in time order · hover a point</div><div class="chips"><button class="on" data-chip="0"><span class="sw" style="background:#8a7227" data-tip="&lt;b&gt;claude&lt;/b&gt;"></span>claude</button><button class="on" data-chip="1"><span class="sw" style="background:#bc5210" data-tip="&lt;b&gt;omp&lt;/b&gt;"></span>omp</button><button class="on" data-chip="2"><span class="sw" style="background:#27456b" data-tip="&lt;b&gt;kiro&lt;/b&gt;"></span>kiro</button></div><svg viewBox="0 0 470 272" width="470" height="272" xmlns="http://www.w3.org/2000/svg" role="img"><line class="c-grid" x1="40" y1="232.0" x2="450" y2="232.0" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="236.0" text-anchor="end" font-size="11">80</text><line class="c-grid" x1="40" y1="178.0" x2="450" y2="178.0" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="182.0" text-anchor="end" font-size="11">85</text><line class="c-grid" x1="40" y1="124.0" x2="450" y2="124.0" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="128.0" text-anchor="end" font-size="11">90</text><line class="c-grid" x1="40" y1="70.0" x2="450" y2="70.0" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="74.0" text-anchor="end" font-size="11">95</text><line class="c-grid" x1="40" y1="16.0" x2="450" y2="16.0" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="20.0" text-anchor="end" font-size="11">100</text><line class="c-grid" x1="58.0" y1="16" x2="58.0" y2="232" stroke-width="1"></line><text class="c-axis" x="58.0" y="248" text-anchor="middle" font-size="11">1 Dec</text><text class="c-axis" x="58.0" y="262" text-anchor="middle" font-size="10.5"></text><line class="c-grid" x1="182.7" y1="16" x2="182.7" y2="232" stroke-width="1"></line><text class="c-axis" x="182.7" y="248" text-anchor="middle" font-size="11">5 Dec</text><text class="c-axis" x="182.7" y="262" text-anchor="middle" font-size="10.5"></text><line class="c-grid" x1="307.3" y1="16" x2="307.3" y2="232" stroke-width="1"></line><text class="c-axis" x="307.3" y="248" text-anchor="middle" font-size="11">9 Dec</text><text class="c-axis" x="307.3" y="262" text-anchor="middle" font-size="10.5"></text><line class="c-grid" x1="432.0" y1="16" x2="432.0" y2="232" stroke-width="1"></line><text class="c-axis" x="432.0" y="248" text-anchor="middle" font-size="11">13 Dec</text><text class="c-axis" x="432.0" y="262" text-anchor="middle" font-size="10.5"></text><g data-s="0"><path d="M58.0,113.2 L182.7,86.2 L307.3,98.1" fill="none" style="stroke:#8a7227" stroke-width="2"></path><circle cx="58.0" cy="113.2" r="4" style="fill:#8a7227" data-tip="&lt;b&gt;claude&lt;/b&gt;&lt;br&gt;&lt;b&gt;91.0&lt;/b&gt; mean score · run A"></circle><circle cx="182.7" cy="86.2" r="4" style="fill:#8a7227" data-tip="&lt;b&gt;claude&lt;/b&gt;&lt;br&gt;&lt;b&gt;93.5&lt;/b&gt; mean score · run B"></circle><circle cx="307.3" cy="98.1" r="4" style="fill:#8a7227" data-tip="&lt;b&gt;claude&lt;/b&gt;&lt;br&gt;&lt;b&gt;92.4&lt;/b&gt; mean score · run C"></circle></g><g data-s="1"><path d="M58.0,129.4 L182.7,121.8 L307.3,113.2 L432.0,101.3" fill="none" style="stroke:#bc5210" stroke-width="2"></path><circle cx="58.0" cy="129.4" r="4" style="fill:#bc5210" data-tip="&lt;b&gt;omp&lt;/b&gt;&lt;br&gt;&lt;b&gt;89.5&lt;/b&gt; mean score · run A"></circle><circle cx="182.7" cy="121.8" r="4" style="fill:#bc5210" data-tip="&lt;b&gt;omp&lt;/b&gt;&lt;br&gt;&lt;b&gt;90.2&lt;/b&gt; mean score · run B"></circle><circle cx="307.3" cy="113.2" r="4" style="fill:#bc5210" data-tip="&lt;b&gt;omp&lt;/b&gt;&lt;br&gt;&lt;b&gt;91.0&lt;/b&gt; mean score · run C"></circle><circle cx="432.0" cy="101.3" r="4" style="fill:#bc5210" data-tip="&lt;b&gt;omp&lt;/b&gt;&lt;br&gt;&lt;b&gt;92.1&lt;/b&gt; mean score · run D"></circle></g><g data-s="2"><path d="M182.7,156.4 L432.0,137.0" fill="none" style="stroke:#27456b" stroke-width="2"></path><circle cx="182.7" cy="156.4" r="4" style="fill:#27456b" data-tip="&lt;b&gt;kiro&lt;/b&gt;&lt;br&gt;&lt;b&gt;87.0&lt;/b&gt; mean score · run B"></circle><circle cx="432.0" cy="137.0" r="4" style="fill:#27456b" data-tip="&lt;b&gt;kiro&lt;/b&gt;&lt;br&gt;&lt;b&gt;88.8&lt;/b&gt; mean score · run D"></circle></g></svg><div class="figcap">Only experiment runs with a same-model pair get a point.</div></div></div></div></div><div class="tabpane active" id="t-setups" data-tabgroup="fig"><div class="grid"><div class="fig" style="grid-column:span 7;"><div class="figtitle"><span class="fno">Fig. 1</span>Setups — head-to-head win rate, all experiment runs</div><div class="figsub">Setup = harness + model + agent + thinking; labels with the same config merge · click a setup for its experiment runs</div><table class="bt rank"><thead><tr><th class="num">#</th><th>Setup</th><th><span class="has-def" data-tip="&lt;b&gt;Win rate&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Win rate = (wins + ties/2) / comparisons. A setup is harness + model + agent + thinking. Every pair of different setups on the same benchmark in the same experiment run is one comparison: higher wins, a gap under 1 point is a tie (half a win). Comparisons happen only inside one experiment run (same judges) on the same benchmark. Per benchmark, a setup&#x27;s score is the mean of its runs&#x27; final scores; runs that are judge failed, failed, timed out, cancelled or have no score are left out.&lt;/span&gt;">Win rate</span></th><th><span class="has-def" data-tip="&lt;b&gt;W-L-T&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Wins – losses – ties over every head-to-head comparison.&lt;/span&gt;">W-L-T</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Comp.&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Head-to-head comparisons: one per pair of rows on the same benchmark in the same experiment run.&lt;/span&gt;">Comp.</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Mean&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Mean over benchmarks of the setup&#x27;s per-benchmark score across all experiment runs; each benchmark counts once.&lt;/span&gt;">Mean</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Bench · runs&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Benchmarks with a score · experiment runs it scored in. Fewer than 3 benchmarks shows “few runs”, and the row is never best or worst.&lt;/span&gt;">Bench · runs</span></th></tr></thead><tbody><tr class="row" data-open="1"><td class="num rk">1</td><td class="nm"><span class="sw" style="background:#8a7227" data-tip="&lt;b&gt;gpt-6.2-sol · omp · base · high&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Setup: harness · agent · thinking. Labels: gpt-6.2&lt;/span&gt;"></span><b data-tip="&lt;b&gt;gpt-6.2-sol · omp · base · high&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Setup: harness · agent · thinking. Labels: gpt-6.2&lt;/span&gt;">gpt-6.2-sol</b> <span class=caret>▸</span><span class='small sub'>omp · base · high</span></td><td class="wr"><span class="wrbar"><i style="width:75.0%;background:#8a7227"></i><em></em></span><b>75%</b></td><td class="num">4-1-1</td><td class="num">6</td><td class="num"><b>91.1</b></td><td class="num small">6 · 1</td></tr><tr class="det" hidden><td></td><td colspan="6"><div class="detline"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;ergo-vs-gpt-sol/20261214-185834&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;10 benchmarks × 2 subjects · started 14 Dec 18:58&lt;/span&gt;"><b>ergo-vs-gpt-sol</b></a><span class="small">/20261214-185834</span></div><div class="detline"><span class="k">Benchmarks</span> <a class="bm" href="#">code-review/easy/clean-change</a> <b>72.2</b> · <a class="bm" href="#">code-review/hard/ts-security</a> <b>87.0</b> · <a class="bm" href="#">code-review/medium/python-planted-bugs</a> <b>96.4</b> · <a class="bm" href="#">coding/easy/csv-import-bug</a> <b>97.5</b> · <a class="bm" href="#">coding/hard/order-pricing-refactor</a> <b>93.8</b> · <a class="bm" href="#">coding/medium/token-bucket-limiter</a> <b>100.0</b></div><div class="detline"><span class="k">Labels merged</span> <span class="mono small">gpt-6.2</span> <span class="small">(same harness, model, agent and thinking)</span> · <span class="k">Raw id</span> <span class="mono small">bedrock-dual/global.openai.gpt-6.2-sol</span></div></td></tr><tr class="row" data-open="1"><td class="num rk">2</td><td class="nm"><span class="sw" style="background:#bc5210" data-tip="&lt;b&gt;qwen4-35b-a3b · omp · base · default&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Setup: harness · agent · thinking. Labels: qwen-base&lt;/span&gt;"></span><b data-tip="&lt;b&gt;qwen4-35b-a3b · omp · base · default&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Setup: harness · agent · thinking. Labels: qwen-base&lt;/span&gt;">qwen4-35b-a3b</b> <span class=caret>▸</span><span class='small sub'>omp · base · default</span></td><td class="wr"><span class="wrbar"><i style="width:72.2%;background:#bc5210"></i><em></em></span><b>72%</b></td><td class="num">9-1-8</td><td class="num">18</td><td class="num"><b>95.1</b></td><td class="num small">6 · 2</td></tr><tr class="det" hidden><td></td><td colspan="6"><div class="detline"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-041941&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 04:19&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-041941</span> · <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-032034&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 03:20&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-032034</span></div><div class="detline"><span class="k">Benchmarks</span> <a class="bm" href="#">code-review/easy/clean-change</a> <b>75.0</b> · <a class="bm" href="#">code-review/medium/python-planted-bugs</a> <b>98.4</b> · <a class="bm" href="#">coding/easy/csv-import-bug</a> <b>100.0</b> · <a class="bm" href="#">coding/medium/token-bucket-limiter</a> <b>100.0</b> · <a class="bm" href="#">docs/easy/cli-readme</a> <b>96.9</b> · <a class="bm" href="#">docs/medium/architecture-doc</a> <b>100.0</b></div><div class="detline"><span class="k">Labels merged</span> <span class="mono small">qwen-base</span> <span class="small">(same harness, model, agent and thinking)</span> · <span class="k">Raw id</span> <span class="mono small">devdesk-gpu/qwen4-35b-a3b</span></div></td></tr><tr class="row" data-open="1"><td class="num rk">3</td><td class="nm"><span class="sw" style="background:#27456b" data-tip="&lt;b&gt;qwen4-35b-a3b · omp · free-developer · high&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Setup: harness · agent · thinking. Labels: qwen&lt;/span&gt;"></span><b data-tip="&lt;b&gt;qwen4-35b-a3b · omp · free-developer · high&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Setup: harness · agent · thinking. Labels: qwen&lt;/span&gt;">qwen4-35b-a3b</b> <span class=caret>▸</span><span class='small sub'>omp · free-developer · high</span></td><td class="wr"><span class="wrbar"><i style="width:44.7%;background:#27456b"></i><em></em></span><b>45%</b></td><td class="num">3-5-11</td><td class="num">19</td><td class="num"><b>93.4</b></td><td class="num small">6 · 5</td></tr><tr class="det" hidden><td></td><td colspan="6"><div class="detline"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-041941&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 04:19&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-041941</span> · <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-032034&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 03:20&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-032034</span> · <a href="#" data-tip="&lt;b&gt;smoke-docker/20261210-201331&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;1 benchmarks × 1 subjects · started 10 Dec 20:13&lt;/span&gt;"><b>smoke-docker</b></a><span class="small">/20261210-201331</span> · <a href="#" data-tip="&lt;b&gt;smoke/20261210-201331&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;1 benchmarks × 1 subjects · started 10 Dec 20:13&lt;/span&gt;"><b>smoke</b></a><span class="small">/20261210-201331</span> · <a href="#" data-tip="&lt;b&gt;smoke/20261210-200852&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;1 benchmarks × 1 subjects · started 10 Dec 20:08&lt;/span&gt;"><b>smoke</b></a><span class="small">/20261210-200852</span></div><div class="detline"><span class="k">Benchmarks</span> <a class="bm" href="#">code-review/easy/clean-change</a> <b>66.7</b> · <a class="bm" href="#">code-review/medium/python-planted-bugs</a> <b>99.2</b> · <a class="bm" href="#">coding/easy/csv-import-bug</a> <b>99.2</b> · <a class="bm" href="#">coding/medium/token-bucket-limiter</a> <b>100.0</b> · <a class="bm" href="#">docs/easy/cli-readme</a> <b>95.3</b> · <a class="bm" href="#">docs/medium/architecture-doc</a> <b>100.0</b></div><div class="detline"><span class="k">Labels merged</span> <span class="mono small">qwen</span> <span class="small">(same harness, model, agent and thinking)</span> · <span class="k">Raw id</span> <span class="mono small">devdesk-gpu/qwen4-35b-a3b</span></div></td></tr><tr class="row" data-open="1"><td class="num rk">4</td><td class="nm"><span class="sw" style="background:#1f6f50" data-tip="&lt;b&gt;grok-4.7 · omp · grok · high&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Setup: harness · agent · thinking. Labels: grok, grok-author&lt;/span&gt;"></span><b data-tip="&lt;b&gt;grok-4.7 · omp · grok · high&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Setup: harness · agent · thinking. Labels: grok, grok-author&lt;/span&gt;">grok-4.7</b> <span class=caret>▸</span><span class='small sub'>omp · grok · high</span></td><td class="wr"><span class="wrbar"><i style="width:34.2%;background:#1f6f50"></i><em></em></span><b>34%</b></td><td class="num">2-8-9</td><td class="num">19</td><td class="num"><b>83.1</b></td><td class="num small">7 · 2</td></tr><tr class="det" hidden><td></td><td colspan="6"><div class="detline"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-041941&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 04:19&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-041941</span> · <a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-032034&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 03:20&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-032034</span></div><div class="detline"><span class="k">Benchmarks</span> <a class="bm" href="#">code-review/easy/clean-change</a> <b>60.4</b> · <a class="bm" href="#">code-review/medium/python-planted-bugs</a> <b>99.2</b> · <a class="bm" href="#">coding/easy/csv-import-bug</a> <b>98.1</b> · <a class="bm" href="#">coding/medium/token-bucket-limiter</a> <b>100.0</b> · <a class="bm" href="#">docs/easy/cli-readme</a> <b>98.4</b> · <a class="bm" href="#">docs/medium/architecture-doc</a> <b>95.3</b> · <a class="bm" href="#">workflows/medium/write-review-revise</a> <b>30.2</b></div><div class="detline"><span class="k">Labels merged</span> <span class="mono small">grok, grok-author</span> <span class="small">(same harness, model, agent and thinking)</span> · <span class="k">Raw id</span> <span class="mono small">kiro/grok-4.7</span></div></td></tr><tr class="row" data-open="1"><td class="num rk">5</td><td class="nm"><span class="sw" style="background:#6d3f6b" data-tip="&lt;b&gt;amazon-ergo · omp · base · high&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Setup: harness · agent · thinking. Labels: amazon-ergo, subject-1&lt;/span&gt;"></span><b data-tip="&lt;b&gt;amazon-ergo · omp · base · high&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Setup: harness · agent · thinking. Labels: amazon-ergo, subject-1&lt;/span&gt;">amazon-ergo</b> <span class=caret>▸</span><span class='small sub'>omp · base · high</span></td><td class="wr"><span class="wrbar"><i style="width:25.0%;background:#6d3f6b"></i><em></em></span><b>25%</b></td><td class="num">1-4-1</td><td class="num">6</td><td class="num"><b>88.7</b></td><td class="num small">6 · 1</td></tr><tr class="det" hidden><td></td><td colspan="6"><div class="detline"><span class="k">Experiment runs</span> <a href="#" data-tip="&lt;b&gt;ergo-vs-gpt-sol/20261214-185834&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;10 benchmarks × 2 subjects · started 14 Dec 18:58&lt;/span&gt;"><b>ergo-vs-gpt-sol</b></a><span class="small">/20261214-185834</span></div><div class="detline"><span class="k">Benchmarks</span> <a class="bm" href="#">code-review/easy/clean-change</a> <b>68.1</b> · <a class="bm" href="#">code-review/hard/ts-security</a> <b>88.5</b> · <a class="bm" href="#">code-review/medium/python-planted-bugs</a> <b>91.1</b> · <a class="bm" href="#">coding/easy/csv-import-bug</a> <b>93.3</b> · <a class="bm" href="#">coding/hard/order-pricing-refactor</a> <b>94.4</b> · <a class="bm" href="#">coding/medium/token-bucket-limiter</a> <b>96.7</b></div><div class="detline"><span class="k">Labels merged</span> <span class="mono small">amazon-ergo, subject-1</span> <span class="small">(same harness, model, agent and thinking)</span> · <span class="k">Raw id</span> <span class="mono small">kiro/amazon-ergo</span></div></td></tr><tr class="row more unr" hidden><td class="num rk">–</td><td class="nm"><span class="sw" style="background:#b3aa97" data-tip="&lt;b&gt;glm-5.4 · omp · base · high&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;No scored run: every run failed or its judges failed.&lt;/span&gt;"></span>glm-5.4 · omp · base · high</td><td colspan="5" class="small">unranked — ran in 1 experiment run (ergo-vs-glm/20261212-031051), none scored: every run failed or its judges failed</td></tr></tbody></table><div class="seeall"><button class="linkbtn" data-seeall="1" data-n="6">See all 6</button><span class="small"> · 5 ranked, 1 unranked</span></div><div class="figcap">The two qwen4-35b-a3b setups part ways: <b>base</b> wins 72% at 95.1, <b>free-developer · high</b> 45% at 93.4.</div></div><div class="fig" style="grid-column:span 5;"><div class="figtitle"><span class="fno">Fig. 2</span>The season — setups across experiment runs</div><div class="figsub">Mean score per experiment run, in time order · hover a point · top 5 shown, toggle the rest</div><div class="chips"><button class="on" data-chip="0"><span class="sw" style="background:#8a7227" data-tip="&lt;b&gt;gpt-6.2-sol · omp · base · high&lt;/b&gt;"></span>gpt-6.2-sol · omp · base · high</button><button class="on" data-chip="1"><span class="sw" style="background:#bc5210" data-tip="&lt;b&gt;qwen4-35b-a3b · omp · base · default&lt;/b&gt;"></span>qwen4-35b-a3b · omp · base · default</button><button class="on" data-chip="2"><span class="sw" style="background:#27456b" data-tip="&lt;b&gt;qwen4-35b-a3b · omp · free-developer · high&lt;/b&gt;"></span>qwen4-35b-a3b · omp · free-developer · high</button><button class="on" data-chip="3"><span class="sw" style="background:#1f6f50" data-tip="&lt;b&gt;grok-4.7 · omp · grok · high&lt;/b&gt;"></span>grok-4.7 · omp · grok · high</button><button class="on" data-chip="4"><span class="sw" style="background:#6d3f6b" data-tip="&lt;b&gt;amazon-ergo · omp · base · high&lt;/b&gt;"></span>amazon-ergo · omp · base · high</button></div><svg viewBox="0 0 470 272" width="470" height="272" xmlns="http://www.w3.org/2000/svg" role="img"><line class="c-grid" x1="40" y1="232.0" x2="450" y2="232.0" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="236.0" text-anchor="end" font-size="11">75</text><line class="c-grid" x1="40" y1="188.8" x2="450" y2="188.8" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="192.8" text-anchor="end" font-size="11">80</text><line class="c-grid" x1="40" y1="145.6" x2="450" y2="145.6" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="149.6" text-anchor="end" font-size="11">85</text><line class="c-grid" x1="40" y1="102.4" x2="450" y2="102.4" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="106.4" text-anchor="end" font-size="11">90</text><line class="c-grid" x1="40" y1="59.2" x2="450" y2="59.2" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="63.2" text-anchor="end" font-size="11">95</text><line class="c-grid" x1="40" y1="16.0" x2="450" y2="16.0" stroke-width="1" opacity=".5"></line><text class="c-axis" x="34" y="20.0" text-anchor="end" font-size="11">100</text><line class="c-grid" x1="58.0" y1="16" x2="58.0" y2="232" stroke-width="1"></line><text class="c-axis" x="58.0" y="248" text-anchor="middle" font-size="11">10 Dec</text><text class="c-axis" x="58.0" y="262" text-anchor="middle" font-size="10.5">20:08</text><line class="c-grid" x1="132.8" y1="16" x2="132.8" y2="232" stroke-width="1"></line><text class="c-axis" x="132.8" y="248" text-anchor="middle" font-size="11">10 Dec</text><text class="c-axis" x="132.8" y="262" text-anchor="middle" font-size="10.5">20:13</text><line class="c-grid" x1="207.6" y1="16" x2="207.6" y2="232" stroke-width="1"></line><text class="c-axis" x="207.6" y="248" text-anchor="middle" font-size="11">10 Dec</text><text class="c-axis" x="207.6" y="262" text-anchor="middle" font-size="10.5">20:13</text><line class="c-grid" x1="282.4" y1="16" x2="282.4" y2="232" stroke-width="1"></line><text class="c-axis" x="282.4" y="248" text-anchor="middle" font-size="11">11 Dec</text><text class="c-axis" x="282.4" y="262" text-anchor="middle" font-size="10.5">03:20</text><line class="c-grid" x1="357.2" y1="16" x2="357.2" y2="232" stroke-width="1"></line><text class="c-axis" x="357.2" y="248" text-anchor="middle" font-size="11">11 Dec</text><text class="c-axis" x="357.2" y="262" text-anchor="middle" font-size="10.5">04:19</text><line class="c-grid" x1="432.0" y1="16" x2="432.0" y2="232" stroke-width="1"></line><text class="c-axis" x="432.0" y="248" text-anchor="middle" font-size="11">14 Dec</text><text class="c-axis" x="432.0" y="262" text-anchor="middle" font-size="10.5">18:58</text><g data-s="0"><path d="M432.0,92.6" fill="none" style="stroke:#8a7227" stroke-width="2"></path><circle cx="432.0" cy="92.6" r="4" style="fill:#8a7227" data-tip="&lt;b&gt;gpt-6.2-sol · omp · base · high&lt;/b&gt;&lt;br&gt;&lt;b&gt;91.1&lt;/b&gt; mean score · ergo-vs-gpt-sol/20261214-185834"></circle></g><g data-s="1"><path d="M282.4,34.0 L357.2,54.2" fill="none" style="stroke:#bc5210" stroke-width="2"></path><circle cx="282.4" cy="34.0" r="4" style="fill:#bc5210" data-tip="&lt;b&gt;qwen4-35b-a3b · omp · base · default&lt;/b&gt;&lt;br&gt;&lt;b&gt;97.9&lt;/b&gt; mean score · qwen-vs-grok/20261211-032034"></circle><circle cx="357.2" cy="54.2" r="4" style="fill:#bc5210" data-tip="&lt;b&gt;qwen4-35b-a3b · omp · base · default&lt;/b&gt;&lt;br&gt;&lt;b&gt;95.6&lt;/b&gt; mean score · qwen-vs-grok/20261211-041941"></circle></g><g data-s="2"><path d="M58.0,16.0 L132.8,16.0 L207.6,16.0 L282.4,34.9 L357.2,71.4" fill="none" style="stroke:#27456b" stroke-width="2"></path><circle cx="58.0" cy="16.0" r="4" style="fill:#27456b" data-tip="&lt;b&gt;qwen4-35b-a3b · omp · free-developer · high&lt;/b&gt;&lt;br&gt;&lt;b&gt;100.0&lt;/b&gt; mean score · smoke/20261210-200852"></circle><circle cx="132.8" cy="16.0" r="4" style="fill:#27456b" data-tip="&lt;b&gt;qwen4-35b-a3b · omp · free-developer · high&lt;/b&gt;&lt;br&gt;&lt;b&gt;100.0&lt;/b&gt; mean score · smoke/20261210-201331"></circle><circle cx="207.6" cy="16.0" r="4" style="fill:#27456b" data-tip="&lt;b&gt;qwen4-35b-a3b · omp · free-developer · high&lt;/b&gt;&lt;br&gt;&lt;b&gt;100.0&lt;/b&gt; mean score · smoke-docker/20261210-201331"></circle><circle cx="282.4" cy="34.9" r="4" style="fill:#27456b" data-tip="&lt;b&gt;qwen4-35b-a3b · omp · free-developer · high&lt;/b&gt;&lt;br&gt;&lt;b&gt;97.8&lt;/b&gt; mean score · qwen-vs-grok/20261211-032034"></circle><circle cx="357.2" cy="71.4" r="4" style="fill:#27456b" data-tip="&lt;b&gt;qwen4-35b-a3b · omp · free-developer · high&lt;/b&gt;&lt;br&gt;&lt;b&gt;93.6&lt;/b&gt; mean score · qwen-vs-grok/20261211-041941"></circle></g><g data-s="3"><path d="M282.4,34.9 L357.2,161.2" fill="none" style="stroke:#1f6f50" stroke-width="2"></path><circle cx="282.4" cy="34.9" r="4" style="fill:#1f6f50" data-tip="&lt;b&gt;grok-4.7 · omp · grok · high&lt;/b&gt;&lt;br&gt;&lt;b&gt;97.8&lt;/b&gt; mean score · qwen-vs-grok/20261211-032034"></circle><circle cx="357.2" cy="161.2" r="4" style="fill:#1f6f50" data-tip="&lt;b&gt;grok-4.7 · omp · grok · high&lt;/b&gt;&lt;br&gt;&lt;b&gt;83.2&lt;/b&gt; mean score · qwen-vs-grok/20261211-041941"></circle></g><g data-s="4"><path d="M432.0,113.6" fill="none" style="stroke:#6d3f6b" stroke-width="2"></path><circle cx="432.0" cy="113.6" r="4" style="fill:#6d3f6b" data-tip="&lt;b&gt;amazon-ergo · omp · base · high&lt;/b&gt;&lt;br&gt;&lt;b&gt;88.7&lt;/b&gt; mean score · ergo-vs-gpt-sol/20261214-185834"></circle></g></svg><div class="figcap">grok and grok-author share one setup (omp · grok · high), so they are one line.</div></div></div></div><div class="sechead" id="runs">Experiment runs <span class="small">— every experiment run in the window, newest first</span></div><div class="runsbar"><span class="rchips"><button class="on" data-rchip="all">All <span class="n">10</span></button><button class="" data-rchip="live">Live <span class="n">1</span></button><button class="" data-rchip="done">Done <span class="n">4</span></button><button class="" data-rchip="judge">Judge failed <span class="n">2</span></button><button class="" data-rchip="failcan">Failed or cancelled <span class="n">3</span></button></span><select data-rf="exp" aria-label="Experiment"><option value="">All experiments</option><option value="ergo-vs-glm">ergo-vs-glm (3)</option><option value="ergo-vs-gpt-sol">ergo-vs-gpt-sol (2)</option><option value="qwen-vs-grok">qwen-vs-grok (2)</option><option value="smoke">smoke (2)</option><option value="smoke-docker">smoke-docker (1)</option></select><label class="small dr">from <input type="date" value="2026-12-10" aria-label="From"></label><label class="small dr">to <input type="date" value="2026-12-15" aria-label="To"></label><input type="search" placeholder="Search runs, subjects, models" aria-label="Search"></div><div class="wrapx"><table class="bt runstab"><thead><tr><th>Experiment run</th><th><span class="has-def" data-tip="&lt;b&gt;Status&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Live: going now. Done: finished with scores. Judge failed: finished, but every judge failed, so no score. Failed or cancelled: every run failed, or it was stopped.&lt;/span&gt;">Status</span></th><th>Matrix</th><th><span class="has-def" data-tip="&lt;b&gt;Mean score&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;The mean of the subjects&#x27; final scores in the experiment run, each subject counted once.&lt;/span&gt;">Mean score</span></th><th><span class="has-def" data-tip="&lt;b&gt;Best subject&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;The subject with the highest final score in the experiment run.&lt;/span&gt;">Best subject</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Spend&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Total spend of the experiment run: subjects plus judges.&lt;/span&gt;">Spend</span></th><th class="num"><span class="has-def" data-tip="&lt;b&gt;Wall&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Clock time from the start of the experiment run to its finish.&lt;/span&gt;">Wall</span></th><th><span class="has-def" data-tip="&lt;b&gt;Started&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;When the experiment run started.&lt;/span&gt;">Started</span></th></tr></thead><tbody><tr data-cls="live" data-exp="ergo-vs-gpt-sol"><td style="white-space:nowrap"><a href="#" data-tip="&lt;b&gt;ergo-vs-gpt-sol/20261214-185834&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;10 benchmarks × 2 subjects · started 14 Dec 18:58&lt;/span&gt;"><b>ergo-vs-gpt-sol</b></a><span class="small">/20261214-185834</span> <span class="pin" data-tip="&lt;b&gt;Pinned&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Live experiment runs stay at the top whatever the filter.&lt;/span&gt;">pinned</span></td><td><span class="small"><span class="live"></span>live — 36 of 60</span></td><td class="small">10 bm × 2 subj × 3</td><td><b style="font-size:16.5px">89.9</b> <span class="meanbar"><span style="width:90%"></span></span></td><td style="white-space:nowrap"><span class="sw" style="background:#bc5210" data-tip="&lt;b&gt;gpt-6.2&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;model gpt-6.2-sol&lt;/span&gt;&lt;br&gt;best of this run: 91.1"></span>gpt-6.2 <b>91.1</b></td><td class="num">$7.03</td><td class="num"><span class=small>going</span></td><td class="small" style="white-space:nowrap">14 Dec 18:58</td></tr><tr data-cls="judge" data-exp="ergo-vs-gpt-sol"><td style="white-space:nowrap"><a href="#" data-tip="&lt;b&gt;ergo-vs-gpt-sol/20261214-185833&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;10 benchmarks × 2 subjects · started 14 Dec 18:58&lt;/span&gt;"><b>ergo-vs-gpt-sol</b></a><span class="small">/20261214-185833</span> <span class="actions small"><button class="btn ghost mini" data-tip="&lt;b&gt;Retry&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Runs again, in the same folder, only the runs that are not done: failed, timed out, cancelled, or never started. Done runs stay.&lt;/span&gt;">Retry</button></span></td><td><span class="small">no score</span> <span class="small neg">7 failed</span> <span class="small warnc has-def" data-tip="&lt;b&gt;judge failed&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Every judge of the run failed, so it has no final score and is left out of means, best, and win rates.&lt;/span&gt;">53 judge failed</span></td><td class="small">10 bm × 2 subj × 3</td><td>—</td><td style="white-space:nowrap">—</td><td class="num">$5.34</td><td class="num">2h 15m</td><td class="small" style="white-space:nowrap">14 Dec 18:58</td></tr><tr data-cls="failcan" data-exp="ergo-vs-glm"><td style="white-space:nowrap"><a href="#" data-tip="&lt;b&gt;ergo-vs-glm/20261214-185753&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;10 benchmarks × 2 subjects · started 14 Dec 18:57&lt;/span&gt;"><b>ergo-vs-glm</b></a><span class="small">/20261214-185753</span> <span class="actions small"><button class="btn ghost mini" data-tip="&lt;b&gt;Retry&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Runs again, in the same folder, only the runs that are not done: failed, timed out, cancelled, or never started. Done runs stay.&lt;/span&gt;">Retry</button></span></td><td><span class="small">no score</span> <span class="small">cancelled</span></td><td class="small">10 bm × 2 subj × 3</td><td>—</td><td style="white-space:nowrap">—</td><td class="num">$0.00</td><td class="num">33s</td><td class="small" style="white-space:nowrap">14 Dec 18:57</td></tr><tr data-cls="failcan" data-exp="ergo-vs-glm"><td style="white-space:nowrap"><a href="#" data-tip="&lt;b&gt;ergo-vs-glm/20261212-031051&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;10 benchmarks × 2 subjects · started 12 Dec 03:10&lt;/span&gt;"><b>ergo-vs-glm</b></a><span class="small">/20261212-031051</span> <span class="actions small"><button class="btn ghost mini" data-tip="&lt;b&gt;Retry&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Runs again, in the same folder, only the runs that are not done: failed, timed out, cancelled, or never started. Done runs stay.&lt;/span&gt;">Retry</button></span></td><td><span class="small">no score</span> <span class="small neg">60 failed</span></td><td class="small">10 bm × 2 subj × 3</td><td>—</td><td style="white-space:nowrap">—</td><td class="num">$0.00</td><td class="num">31m 20s</td><td class="small" style="white-space:nowrap">12 Dec 03:10</td></tr><tr data-cls="judge" data-exp="ergo-vs-glm"><td style="white-space:nowrap"><a href="#" data-tip="&lt;b&gt;ergo-vs-glm/20261212-031052&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;10 benchmarks × 2 subjects · started 12 Dec 03:10&lt;/span&gt;"><b>ergo-vs-glm</b></a><span class="small">/20261212-031052</span> <span class="actions small"><button class="btn ghost mini" data-tip="&lt;b&gt;Retry&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Runs again, in the same folder, only the runs that are not done: failed, timed out, cancelled, or never started. Done runs stay.&lt;/span&gt;">Retry</button></span></td><td><span class="small">no score</span> <span class="small neg">5 failed</span> <span class="small warnc has-def" data-tip="&lt;b&gt;judge failed&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Every judge of the run failed, so it has no final score and is left out of means, best, and win rates.&lt;/span&gt;">55 judge failed</span></td><td class="small">10 bm × 2 subj × 3</td><td>—</td><td style="white-space:nowrap">—</td><td class="num">$6.01</td><td class="num">65h 54m</td><td class="small" style="white-space:nowrap">12 Dec 03:10</td></tr><tr data-cls="done" data-exp="qwen-vs-grok"><td style="white-space:nowrap"><a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-041941&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 04:19&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-041941</span></td><td><span class="small">done</span></td><td class="small">7 bm × 4 subj × 1</td><td><b style="font-size:16.5px">77.8</b> <span class="meanbar"><span style="width:78%"></span></span></td><td style="white-space:nowrap"><span class="sw" style="background:#bc5210" data-tip="&lt;b&gt;qwen-base&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;model qwen4-35b-a3b&lt;/span&gt;&lt;br&gt;best of this run: 95.6"></span>qwen-base <b>95.6</b></td><td class="num">$14.45</td><td class="num">59m 07s</td><td class="small" style="white-space:nowrap">11 Dec 04:19</td></tr><tr data-cls="failcan" data-exp="qwen-vs-grok"><td style="white-space:nowrap"><a href="#" data-tip="&lt;b&gt;qwen-vs-grok/20261211-032034&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;7 benchmarks × 4 subjects · started 11 Dec 03:20&lt;/span&gt;"><b>qwen-vs-grok</b></a><span class="small">/20261211-032034</span> <span class="actions small"><button class="btn ghost mini" data-tip="&lt;b&gt;Retry&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;Runs again, in the same folder, only the runs that are not done: failed, timed out, cancelled, or never started. Done runs stay.&lt;/span&gt;">Retry</button></span></td><td><span class="small">cancelled</span></td><td class="small">7 bm × 4 subj × 1</td><td><b style="font-size:16.5px">97.8</b> <span class="meanbar"><span style="width:98%"></span></span></td><td style="white-space:nowrap"><span class="sw" style="background:#bc5210" data-tip="&lt;b&gt;qwen-base&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;model qwen4-35b-a3b&lt;/span&gt;&lt;br&gt;best of this run: 97.9"></span>qwen-base <b>97.9</b></td><td class="num">$8.11</td><td class="num">26m 59s</td><td class="small" style="white-space:nowrap">11 Dec 03:20</td></tr><tr data-cls="done" data-exp="smoke-docker"><td style="white-space:nowrap"><a href="#" data-tip="&lt;b&gt;smoke-docker/20261210-201331&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;1 benchmarks × 1 subjects · started 10 Dec 20:13&lt;/span&gt;"><b>smoke-docker</b></a><span class="small">/20261210-201331</span></td><td><span class="small">done</span></td><td class="small">1 bm × 1 subj × 1</td><td><b style="font-size:16.5px">100.0</b> <span class="meanbar"><span style="width:100%"></span></span></td><td style="white-space:nowrap"><span class="sw" style="background:#bc5210" data-tip="&lt;b&gt;qwen&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;model qwen4-35b-a3b&lt;/span&gt;&lt;br&gt;best of this run: 100.0"></span>qwen <b>100.0</b></td><td class="num">$0.00</td><td class="num">7m 44s</td><td class="small" style="white-space:nowrap">10 Dec 20:13</td></tr><tr data-cls="done" data-exp="smoke"><td style="white-space:nowrap"><a href="#" data-tip="&lt;b&gt;smoke/20261210-201331&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;1 benchmarks × 1 subjects · started 10 Dec 20:13&lt;/span&gt;"><b>smoke</b></a><span class="small">/20261210-201331</span></td><td><span class="small">done</span></td><td class="small">1 bm × 1 subj × 1</td><td><b style="font-size:16.5px">100.0</b> <span class="meanbar"><span style="width:100%"></span></span></td><td style="white-space:nowrap"><span class="sw" style="background:#bc5210" data-tip="&lt;b&gt;qwen&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;model qwen4-35b-a3b&lt;/span&gt;&lt;br&gt;best of this run: 100.0"></span>qwen <b>100.0</b></td><td class="num">$0.00</td><td class="num">4m 00s</td><td class="small" style="white-space:nowrap">10 Dec 20:13</td></tr><tr data-cls="done" data-exp="smoke"><td style="white-space:nowrap"><a href="#" data-tip="&lt;b&gt;smoke/20261210-200852&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;1 benchmarks × 1 subjects · started 10 Dec 20:08&lt;/span&gt;"><b>smoke</b></a><span class="small">/20261210-200852</span></td><td><span class="small">done</span></td><td class="small">1 bm × 1 subj × 1</td><td><b style="font-size:16.5px">100.0</b> <span class="meanbar"><span style="width:100%"></span></span></td><td style="white-space:nowrap"><span class="sw" style="background:#bc5210" data-tip="&lt;b&gt;qwen&lt;/b&gt;&lt;br&gt;&lt;span class=&quot;tdef&quot;&gt;model qwen4-35b-a3b&lt;/span&gt;&lt;br&gt;best of this run: 100.0"></span>qwen <b>100.0</b></td><td class="num">$0.00</td><td class="num">2m 46s</td><td class="small" style="white-space:nowrap">10 Dec 20:08</td></tr></tbody></table></div><div class="rl-more"><button class="btn ghost" disabled>Show more</button> <span class="small" id="rcount">10 of 10 shown · 25 rows at a time; live rows always on top</span></div></main>
+<div class="footer"><span id="foot-root">bench — benchmarks/experiment-runs/</span><span id="theme-name">Broadsheet · mockup: experiments-setups.html</span></div>
+</div>
+<div class="tip"></div>
+<script>
+(function(){
+var tip=document.querySelector('.tip');
+function place(x,y){var l=x+14,t=y+14;if(l+tip.offsetWidth>innerWidth-8)l=x-tip.offsetWidth-10;if(t+tip.offsetHeight>innerHeight-8)t=y-tip.offsetHeight-10;tip.style.left=Math.max(4,l)+'px';tip.style.top=Math.max(4,t)+'px';}
+document.addEventListener('mouseover',function(e){var el=e.target.closest&&e.target.closest('[data-tip]');if(el){tip.innerHTML=el.getAttribute('data-tip');tip.style.display='block';place(e.clientX,e.clientY);}else tip.style.display='none';});
+document.addEventListener('mousemove',function(e){if(tip.style.display==='block')place(e.clientX,e.clientY);});
+document.addEventListener('click',function(e){
+ var b=e.target.closest('[data-tabbtn]');
+ if(b){var g=b.getAttribute('data-tabbtn');document.querySelectorAll('[data-tabbtn="'+g+'"]').forEach(function(x){x.classList.toggle('active',x===b)});document.querySelectorAll('[data-tabgroup="'+g+'"]').forEach(function(p){p.classList.toggle('active',p.id===b.getAttribute('data-pane'))});return;}
+ b=e.target.closest('[data-win]');
+ if(b&&b.tagName==='BUTTON'){document.querySelectorAll('button[data-win]').forEach(function(x){x.classList.toggle('active',x===b)});var w=b.getAttribute('data-win');document.querySelectorAll('span[data-win]').forEach(function(s){s.textContent=' · '+(w==='all'?'all time':w)});document.querySelector('.winnote').textContent=w==='all'?'':'Same numbers: every experiment run started 10–14 Dec, inside the last 30 days.';return;}
+ b=e.target.closest('[data-seeall]');
+ if(b){var t=b.closest('.tabpane')||document;var open=b.textContent.indexOf('See all')===0;t.querySelectorAll('tr.more').forEach(function(r){r.hidden=!open;if(!open&&r.nextElementSibling&&r.nextElementSibling.classList.contains('det'))r.nextElementSibling.hidden=true});b.textContent=open?'Top 5 only':'See all '+b.getAttribute('data-n');return;}
+ b=e.target.closest('[data-chip]');
+ if(b){b.classList.toggle('on');var svg=b.closest('.fig').querySelector('svg');svg.querySelector('g[data-s="'+b.getAttribute('data-chip')+'"]').style.display=b.classList.contains('on')?'':'none';return;}
+ b=e.target.closest('[data-rchip]');
+ if(b){document.querySelectorAll('[data-rchip]').forEach(function(x){x.classList.toggle('on',x===b)});filt();return;}
+ if(e.target.closest('a,button'))return;
+ var r=e.target.closest('tr.srow');
+ if(r){r.classList.toggle('on');r.nextElementSibling.hidden=!r.nextElementSibling.hidden;return;}
+ r=e.target.closest('tr.row[data-open]');
+ if(r&&r.nextElementSibling&&r.nextElementSibling.classList.contains('det')){r.classList.toggle('open');r.nextElementSibling.hidden=!r.classList.contains('open');}
+});
+function filt(){var on=document.querySelector('[data-rchip].on');if(!on)return;var c=on.getAttribute('data-rchip');var ex=document.querySelector('[data-rf="exp"]').value;var q=document.querySelector('.runsbar input[type=search]').value.toLowerCase();var n=0,all=0;
+ document.querySelectorAll('.runstab tbody tr').forEach(function(r){all++;var k=r.getAttribute('data-cls');var v=k==='live'||((c==='all'||k===c)&&(!ex||r.getAttribute('data-exp')===ex)&&(!q||r.textContent.toLowerCase().indexOf(q)>=0));r.hidden=!v;n+=v});
+ document.getElementById('rcount').textContent=n+' of '+all+' shown · 25 rows at a time; live rows always on top';}
+document.addEventListener('input',function(e){if(e.target.closest('.runsbar'))filt();});
+})();
+</script>
+</body></html>
