@@ -57,9 +57,10 @@ function usageCell(u, f, harness) {
   return html`<td class="num"><span class="has-def muted" data-tip="${def("notReported", { harness: harness ?? "The harness" })}">—</span></td>`;
 }
 
-function usageTable(rows, withPeak) {
+/** `heads`: the two leading column headers; each row carries `who` and `what` for them. */
+function usageTable(rows, withPeak, heads) {
   const fields = withPeak ? [...FIELDS, PEAK] : FIELDS;
-  return html`<div class="wrapx"><table class="bt usage"><thead><tr><th>${t("usage.who", "Who")}</th><th>${t("usage.model", "Harness · model")}</th>${fields.map((f) => defTh(f.def, f.label(), "num"))}</tr></thead><tbody>${rows.map((r) => html`<tr${r.judge ? html` class="judge"` : ""}><td class="nowrap">${r.who}</td><td class="small mono">${r.harness ?? "—"}${r.model ? ` · ${r.model}` : ""}</td>${fields.map((f) => usageCell(r.u, f, r.harness))}</tr>`)}</tbody></table></div>`;
+  return html`<div class="wrapx"><table class="bt usage"><thead><tr><th>${heads[0]}</th><th>${heads[1]}</th>${fields.map((f) => defTh(f.def, f.label(), "num"))}</tr></thead><tbody>${rows.map((r) => html`<tr${r.judge ? html` class="judge"` : ""}><td class="nowrap">${r.who}</td><td class="small${r.whatMono ? " mono" : ""}">${r.what}</td>${fields.map((f) => usageCell(r.u, f, r.harness))}</tr>`)}</tbody></table></div>`;
 }
 
 /** Fig: usage per subject and judge, or per model; "—" with a hover where the harness reports nothing. */
@@ -68,11 +69,13 @@ export function usageFig(rep) {
   if (!u) return "";
   const info = (l) => rep.subject_info?.[l] ?? null;
   const judgeOf = (l) => (rep.judges ?? []).find((j) => j.label === l) ?? null;
+  const place = (harness, model) => `${harness ?? "—"}${model ? ` · ${model}` : ""}`;
   const bySubject = [
-    ...Object.entries(u.subjects ?? {}).map(([l, x]) => ({ who: html`${swatch(l, info(l))}<b>${l}</b>`, harness: info(l)?.harness, model: info(l)?.model, u: x })),
-    ...Object.entries(u.judges ?? {}).map(([l, x]) => ({ who: html`<span class="small">${t("word.judge", "judge")}</span> <b>${l}</b>`, harness: judgeOf(l)?.harness, model: judgeOf(l)?.model, u: x, judge: true })),
+    ...Object.entries(u.subjects ?? {}).map(([l, x]) => ({ who: html`${swatch(l, info(l))}<b>${l}</b>`, what: place(info(l)?.harness, info(l)?.model), whatMono: true, harness: info(l)?.harness, u: x })),
+    ...Object.entries(u.judges ?? {}).map(([l, x]) => ({ who: html`<span class="small">${t("word.judge", "judge")}</span> <b>${l}</b>`, what: place(judgeOf(l)?.harness, judgeOf(l)?.model), whatMono: true, harness: judgeOf(l)?.harness, u: x, judge: true })),
   ];
-  const byModel = (u.models ?? []).map((m) => ({ who: html`${m.role === "judge" ? t("word.judges", "judges") : t("word.subjects", "subjects")} <span class="small">· ${count(m.runs, "run")}</span>`, harness: m.harness, model: m.model, u: m.usage, judge: m.role === "judge" }));
+  // One row per harness and model; the second column says which role it played and in how many runs.
+  const byModel = (u.models ?? []).map((m) => ({ who: html`<b class="mono">${m.model ?? "—"}</b>`, what: html`${m.harness ?? "—"} · ${m.role === "judge" ? t("usage.asJudge", "as judge") : t("usage.asSubject", "as subject")} · ${count(m.runs, "run")}`, harness: m.harness, u: m.usage, judge: m.role === "judge" }));
   const all = [...bySubject, ...byModel].map((r) => r.u);
   const withPeak = all.some((x) => isNum(x?.peak_context_tokens));
   const hasCredits = all.some((x) => isNum(x?.credits) && x.credits > 0);
@@ -87,7 +90,7 @@ export function usageFig(rep) {
     id: "usage",
     tools: byModel.length ? tabbar("fu", [{ id: "fus", label: t("usage.bySubject", "by subject") }, { id: "fum", label: t("usage.byModel", "by model") }], "fus", "mini-toggle") : "",
     sub: t("usage.sub", "Summed over the runs, as each harness reported it · — where it reports nothing; hover for why"),
-    body: html`${pane("fu", "fus", "fus", usageTable(bySubject, withPeak))}${byModel.length ? pane("fu", "fum", "fus", usageTable(byModel, withPeak)) : ""}`,
+    body: html`${pane("fu", "fus", "fus", usageTable(bySubject, withPeak, [t("usage.who", "Who"), t("usage.model", "Harness · model")]))}${byModel.length ? pane("fu", "fum", "fus", usageTable(byModel, withPeak, [t("usage.modelCol", "Model"), t("usage.usedAs", "Harness · used as")])) : ""}`,
     cap,
   });
 }
@@ -99,6 +102,7 @@ const CHIPS = [
   { id: "failed", label: () => t("status.failed", "failed"), match: (r) => r.status === "failed" || r.status === "timeout" },
   { id: "judge_failed", label: () => t("status.judge_failed", "judge failed"), match: (r) => r.status === "judge_failed" },
   { id: "done", label: () => t("status.done", "done"), match: (r) => r.status === "done" },
+  { id: "unfinished", label: () => t("runs.unfinished", "not finished"), match: (r) => !["done", "failed", "timeout", "judge_failed"].includes(r.status) },
 ];
 
 function shown(rep, f) {
