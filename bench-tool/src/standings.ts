@@ -120,12 +120,14 @@ const VENDOR = /^(openai|anthropic|zai|meta|mistral|amazon|cohere|ai21|deepseek|
 
 /**
  * A model id without its provider (`<provider>/`), region (`global.`, `us.` …), vendor
- * (`openai.` …) and version suffix (`-v1`, `-v1:0`), so that one model served by several
- * providers is one model. Claude Code aliases (`opus`) stay as they are.
+ * (`openai.` …), version suffix (`-v1`, `-v1:0`) and Claude Code's context-window suffix
+ * (`[1m]`), so that one model served by several providers or harnesses is one model. Claude
+ * Code aliases (`opus`) stay as they are.
  */
 export function mergedModel(id: string): string {
   return id
     .slice(id.lastIndexOf("/") + 1)
+    .replace(/\[[^\]]*\]$/, "")
     .replace(REGION, "")
     .replace(VENDOR, "")
     .replace(/-v\d+(:\d+)?$/, "");

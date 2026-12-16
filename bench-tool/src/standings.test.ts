@@ -29,6 +29,7 @@ describe("model ids", () => {
     expect(mergedModel("amazon-bedrock/us.openai.gpt-6.2-sol")).toBe("gpt-6.2-sol");
     expect(mergedModel("kiro/amazon-ergo")).toBe("amazon-ergo");
     expect(mergedModel("amazon-bedrock/global.anthropic.claude-fable-5-v1:0")).toBe("claude-fable-5");
+    expect(mergedModel("global.anthropic.claude-opus-5-5[1m]")).toBe(mergedModel("bedrock-dual/global.anthropic.claude-opus-5-5"));
     expect(mergedModel("opus")).toBe("opus");
   });
 

@@ -2,7 +2,7 @@
 // win rate, its row panels and the who-met-whom grid), Fig. 2 (the season), and the pieces they
 // share. Pure drawing over GET standings; home.js holds the state and the events.
 import { seqCell, slope } from "./charts.js";
-import { bmHref, color, count, esc, html, isNum, levelName, levelRank, num, shortDate, stampLabel } from "./format.js";
+import { bmHref, color, count, esc, html, isNum, levelName, levelRank, num, shortDate, signed, stampLabel } from "./format.js";
 import { def, defLabel, defTh, defTip } from "./glossary.js";
 import { empty, fig } from "./parts.js";
 import { base } from "./project.js";
@@ -67,7 +67,7 @@ export function fig1(S, st) {
     }
     const rank = r.provisional ? html`<span class="has-def" data-tip="${provisionalTip(r, rows)}">${r.rank}<sup>?</sup></span>` : r.rank;
     const toggle = harness ? "" : html` <span class="caret">${open ? "▾" : "▸"}</span>`;
-    const tr = html`<tr class="rrow${open ? " open" : ""}"${harness ? "" : html` data-strow="${r.key}"`}><td class="rk num">${rank}</td><td class="nowrap"><span class="sw" style="background:${c}" data-tip="${rowTip(r, tab)}"></span><b class="rname" data-tip="${rowTip(r, tab)}">${r.name}</b>${toggle}${tab === "setups" && r.labels?.length ? html`<div class="small">(${r.labels.join(", ")})</div>` : ""}</td><td class="wr">${wrBar(r, c)}</td><td class="num">${wlt(r)}</td><td class="num">${r.comparisons ?? 0}</td><td class="num">${harness ? html`<b>${isNum(r.effect) ? `${r.effect >= 0 ? "+" : ""}${r.effect.toFixed(1)}` : "—"}</b>` : html`<b>${num(r.mean)}</b>`}</td><td class="num small">${harness ? `${r.models ?? 0} · ${r.runs ?? 0}` : `${r.benchmarks ?? 0} · ${r.runs ?? 0}`}</td></tr>`;
+    const tr = html`<tr class="rrow${open ? " open" : ""}"${harness ? "" : html` data-strow="${r.key}"`}><td class="rk num">${rank}</td><td class="nowrap"><span class="sw" style="background:${c}" data-tip="${rowTip(r, tab)}"></span><b class="rname" data-tip="${rowTip(r, tab)}">${r.name}</b>${toggle}${tab === "setups" && r.labels?.length ? html`<div class="small">(${r.labels.join(", ")})</div>` : ""}</td><td class="wr">${wrBar(r, c)}</td><td class="num">${wlt(r)}</td><td class="num">${r.comparisons ?? 0}</td><td class="num">${harness ? html`<b>${isNum(r.effect) ? `${signed(r.effect)}` : "—"}</b>` : html`<b>${num(r.mean)}</b>`}</td><td class="num small">${harness ? `${r.models ?? 0} · ${r.runs ?? 0}` : `${r.benchmarks ?? 0} · ${r.runs ?? 0}`}</td></tr>`;
     return open ? html`${tr}<tr class="panelrow"><td></td><td colspan="6">${tab === "models" ? modelPanel(S, r, st) : setupPanel(S, r)}</td></tr>` : tr;
   });
   const more = rows.length > ranked.slice(0, TOP).length
